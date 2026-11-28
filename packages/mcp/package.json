@@ -2,7 +2,7 @@
   "name": "@acepaste/ingress-mcp",
   "version": "0.11.0",
   "mcpName": "io.github.sugarcypher/acepaste-ingress",
-  "description": "AcePaste Ingress as an MCP server: your agent reads web pages through it and never sees hidden instructions; risky actions need your approval.",
+  "description": "AcePaste Ingress as an MCP server: your agent reads web pages through it; hidden prompt-injection instructions it detects are refused, and risky actions need your approval.",
   "type": "module",
   "main": "dist/server.js",
   "bin": {

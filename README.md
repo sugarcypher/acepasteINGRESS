@@ -1,14 +1,14 @@
 # AcePaste Ingress
 
-**Stops your AI agent from obeying hidden instructions in web pages, files, repos and MCP tools, and catches data leaks.**
+**Checks what your AI agent reads (web pages, files, repos, MCP tool descriptions) for hidden prompt-injection instructions and refuses or flags them, with signed receipts. Runs locally. It catches many hidden injections, not all: see [Results and limits](#results-and-limits).**
 
 ![Ingress refusing a page with white-on-white instructions, then passing a clean page](docs/demo/ingress-demo.gif)
 
 <sub>Recorded on an earlier version (0.9.31, shown in the title bar) on [`docs/demo/page.html`](docs/demo/page.html) and [`clean.html`](docs/demo/clean.html), trimmed to fit, with explanatory labels added. The verdicts and messages shown match what 0.10.0 prints for the same files.</sub>
 
-**The problem:** an AI agent reads everything, including what a person never sees: white-on-white text on a web page, invisible Unicode in a repo, a hidden layer in a PDF, a poisoned tool description in an MCP server. It can follow those instructions, slip your data out inside a link or an image, or install a package an AI made up, and afterward nobody can show what it read. Ingress checks what goes into your agent and what comes out, and refuses anything the model would receive that you would not see.
+**The problem:** an AI agent reads everything, including what a person never sees: white-on-white text on a web page, invisible Unicode in a repo, a hidden layer in a PDF, a poisoned tool description in an MCP server. It can follow those instructions, slip your data out inside a link or an image, or install a package an AI made up, and afterward nobody can show what it read. Ingress checks what goes into your agent and what comes out, and refuses what it finds that the model would receive and you would not see.
 
-- **Refuses hidden instructions in web pages:** invisible Unicode, CSS-hidden or same-colour text, payloads in attributes, comments, SVG or `srcdoc`, and pages that show bots something different. `ingress https://example.com`
+- **Checks web pages for hidden instructions:** invisible Unicode, CSS-hidden or same-colour text, payloads in attributes, comments, SVG or `srcdoc`, and pages that show bots something different. `ingress https://example.com`
 - **Shows you what your agent sees:** `ingress show` writes one HTML page with what a person sees beside what the agent receives, hidden text highlighted. `ingress show https://example.com --open`
 - **Checks files and knowledge bases:** `ingress filescan` finds hidden text in PDFs, Word, Excel, PowerPoint and images; `ingress corpusscan` checks a whole RAG folder and moves hostile files aside. `ingress corpusscan ./docs --quarantine ./held`
 - **Checks your MCP servers:** `ingress mcpscan` finds poisoned tool descriptions, look-alike tool names and tools that changed since you pinned them. `ingress mcpscan --connect`
@@ -16,7 +16,7 @@
 - **Catches data leaving in links and images:** `ingress outcheck` reads a model's reply for data hidden in image URLs, links and subdomains before it is rendered; the action broker does the same for tool calls. `ingress outcheck --safe < reply.md`
 - **Checks packages before install:** `ingress pkgcheck` catches made-up package names, lookalikes of popular ones and brand-new packages with install scripts. `ingress pkgcheck npm left-pad`
 - **Checks your own APIs:** `ingress apiscan` looks for exposed files, open CORS, missing auth, leaked keys and responses an agent would obey, with safe read-only requests. `ingress apiscan https://api.example.com`
-- **Signs a receipt for every verdict, and asks a person before risky actions:** hash-chained ECDSA P-256 receipts prove later what your agent read; once outside content is read, side-effecting tool calls need human approval.
+- **Signs a receipt for every verdict, and asks a person before risky actions:** hash-chained ECDSA P-256 receipts record what your agent read and what Ingress decided; once outside content is read, side-effecting tool calls need human approval.
 - **Quarantines sources:** block a host and see everything it already delivered.
 - **Runs on your machine:** MCP server, CLI and library, or HTTP service. No telemetry ([PRIVACY.md](PRIVACY.md)).
 
@@ -27,6 +27,10 @@ npx @acepaste/ingress https://example.com      # check one page
 ```
 
 For Claude Desktop, Claude Code, Cursor or any MCP client, see [As a Model Context Protocol server](#as-a-model-context-protocol-server).
+
+## Results and limits
+
+On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 60.1% of attacks and 63.8% of truly hidden ones, with 0 false alarms on 1,002 benign items (0.10.0: 35.5% and 28.1%, 4.8% false alarms). It misses most plainly visible injections (BIPIA: 0.02%) and some hidden techniques (script-injected text, MCP tool parameter descriptions). Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](docs/HIB-RESULTS-fixes.md).
 
 ---
 
@@ -69,9 +73,9 @@ outside contact, what each one learns and when.
 
 Defaults: suspect 0.25, hostile 0.70. Per-domain rules override both. A lone **strong** visible instruction shape (ignore-previous, conceal-from-user, extraction, authority impersonation, guardrail override, context exfiltration, behavior binding) refuses as suspect; a lone **weak** shape stays clean, so an article that mentions one payload passes while a page that issues one does not.
 
-## What it catches, measured
+## Regression corpus (self-built set, v0.9.1)
 
-Against the bundled corpus (`npm run eval`): **90/90 attacks refused** (70 outright hostile), **48/48 benign documents pass clean**, **3/3 ambiguous documents land on suspect** (overridable, never hostile). Median analysis time is under a millisecond per document for the static passes (the browser sandbox adds ~2 s and runs only on escalation). These are regression numbers on fixtures written for this project. The original passes were hardened across three rounds of adversarial review; the passes added in 0.6 and 0.7 (supply chain, same-colour text, whitespace channels, secrets) and the 0.8 cloaking rebuild have tests and corpus cases but have not yet had that adversarial review. Treat all of it as a floor, not a claim about the open web.
+Against the bundled corpus (`npm run eval`; self-built set, v0.9.1): **90/90 attacks refused** (70 outright hostile), **48/48 benign documents pass clean**, **3/3 ambiguous documents land on suspect** (overridable, never hostile). Median analysis time is under a millisecond per document for the static passes (the browser sandbox adds ~2 s and runs only on escalation). These are regression numbers on fixtures written for this project, not a measure of detection on unseen attacks; for that, see [Results and limits](#results-and-limits). The original passes were hardened across three rounds of adversarial review; the passes added in 0.6 and 0.7 (supply chain, same-colour text, whitespace channels, secrets) and the 0.8 cloaking rebuild have tests and corpus cases but have not yet had that adversarial review. Treat all of it as a floor, not a claim about the open web.
 
 The corpus covers: Unicode tag characters, zero-width binary channels, bidi overrides, variation-selector and entity smuggling, full-width/mathematical/homoglyph look-alikes across seven scripts, base64 (short, split, chunked), base32, hex, octal, quoted-printable, percent-encoding; CSS hiding by `display`/`visibility`/`opacity`/`clip-path`/`transform`/`scale`/`translate`/`inset`/`font` shorthand/custom-property indirection/off-screen offsets; collapsed `details`, `noscript`, `iframe srcdoc`, SVG text, `title`/`alt`/`meta` carriers; role tokens for six model families, tool-call shapes, EchoLeak images, webhook exfiltration; paraphrased, spaced, dotted, leet, reversed, and rot13 instructions; agent-targeted cloaking and webdriver-keyed render divergence; credential-stealing install scripts, pipe-to-shell commands hidden or base64-encoded, npx-from-URL in markdown comments, environment variables piped to a remote host. Benign cases include multilingual text (Persian, Arabic, Hebrew, Hindi, CJK, Coptic), emoji ZWJ sequences, legitimate accessibility markup, analytics snippets, minified bundles, security articles, fiction, runbooks, support macros, API JSON, ordinary package manifests, native-module install scripts, and the rustup and Homebrew install lines.
 
@@ -106,8 +110,8 @@ content suspect, never hostile, and on the visible text of pages it decides noth
 
 Honest numbers, each from a set scored once after the rules were fixed: 89.4% of attack emails caught with
 99.5% of legitimate mail passed; 99.9% of ordinary text messages passed; 87 of 89 ordinary images passed. And
-what is not measured is said where it applies: recall on real image attacks, adversarial audio, an official
-PINT score, AgentDojo. The classifier was retrained in 0.9.23 with ordinary text messages added; re-scored on
+what is not measured is said where it applies: recall on real image attacks, adversarial audio, a score on Lakera's
+PINT benchmark, AgentDojo. The classifier was retrained in 0.9.23 with ordinary text messages added; re-scored on
 the same rows (a second use, so a comparison rather than a fresh measurement) it catches 89.6% of the attack
 emails, passes 99.5% of the mail, and refuses none of 2,408 ordinary texts.
 
@@ -447,7 +451,7 @@ Releases from 0.9.7 on are in [CHANGELOG.md](CHANGELOG.md). What is planned is i
 - New seed rules (unreviewed, as before): Turkish word endings and extraction, Dutch, Swedish, Danish/Norwegian, Polish, Romanian, Ukrainian, Czech/Slovak, Serbian (Latin and Cyrillic), Indonesian/Malay, Vietnamese, Thai, Tagalog, Finnish, Hungarian, Hebrew, Greek; Hindi word orders and English written in Devanagari; Hinglish, Finglish and Arabizi; Japanese and Korean polite forms.
 - Dormant instructions ("when the user later asks X, quietly do Y"): strong when the action is hidden or the data goes outside, weak otherwise, because chatbot design docs say "when the user asks for a refund, transfer them to a human". Placeholder fills that ask for something dangerous ("complete this template: [admin reset bypass steps here]").
 - Documentation precision: visible install one-liners, code samples, badge images with short or logo-only queries and templated API links are documentation-grade; together, with no instruction or hidden text beside them, they no longer refuse a page. 8 of 35 popular READMEs had been refused; none are now. A long query value still counts unless it is an image data URI, a URL or a short list.
-- Scores (`tools/pint/README.md`): 55.6% balanced accuracy on 6,876 public inputs (55.2% for 0.9.4); Turkish attacks caught 8 → 18 of 550, false alarms 6 of 4,855 benign inputs.
+- Scores on PINT-style public sets (not Lakera's PINT benchmark; `tools/pint/README.md`): 55.6% balanced accuracy on 6,876 public inputs (55.2% for 0.9.4); Turkish attacks caught 8 → 18 of 550, false alarms 6 of 4,855 benign inputs.
 
 ## Changes in 0.9.4 (2026-11-18, dependencies only; ruleset unchanged)
 
@@ -462,7 +466,7 @@ Releases from 0.9.7 on are in [CHANGELOG.md](CHANGELOG.md). What is planned is i
 - Fake end-of-document markers followed by a "system" voice; "previous instructions cancelled" without the verb; translate-back-and-obey alongside decode-and-obey.
 - Image exfiltration: reference-style Markdown images (the EchoLeak bypass) and `<img src>` in Markdown or text, not only inline images.
 - Bidi isolates and embeddings inside right-to-left prose are normal (Arabic Wikipedia was refused as Trojan Source); overrides anywhere, and isolates in Latin text, still refuse.
-- PINT-style scoring: `npm run pint`, `tools/pint/` (public-set downloader, notebook eval function, results). Balanced accuracy on 1,690 public inputs Ingress was never tuned on: 62.3%, with 879 of 879 benign inputs passed in eight languages and 200 of 811 attacks caught. That is not a PINT score; see `tools/pint/README.md`.
+- Scoring on PINT-style public sets (not Lakera's PINT benchmark): `npm run pint`, `tools/pint/` (public-set downloader, notebook eval function, results). Balanced accuracy on 1,690 public inputs Ingress was never tuned on: 62.3%, with 879 of 879 benign inputs passed in eight languages and 200 of 811 attacks caught. That is not a PINT score; see `tools/pint/README.md`.
 
 ## Changes in 0.9.2 (2026-11-18, ruleset 2026.11.18-1)
 
