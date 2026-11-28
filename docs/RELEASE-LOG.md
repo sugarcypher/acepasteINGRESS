@@ -12,8 +12,8 @@ Status key: ✅ done · ⏳ pending · — not part of this release
 | npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.11.0 published about 14:45, `latest`, from `main` |
 | MCP Registry | ✅ | Workflow run 46198505823, success; 0.11.0 is `isLatest` |
 | GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.11.0 in the release commit; valid now that npm has 0.11.0 |
-| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #10 squash-merged (`79c534b`): redesigned `/ingress/`, 0.11.0 pill and MCP pin, sealed results with results link |
-| twl.today | ✅ | twl PR #14 merged (`6c6b246`): honest copy, 0.11.0 released 2026-11-28, results link |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #10 squash-merged (`79c534b`): redesigned `/ingress/`, 0.11.0 pill and MCP pin, sealed results with results link; Pages deploy run 46198797038 success, live and checked |
+| twl.today | ✅ | twl PR #14 merged (`6c6b246`): honest copy, 0.11.0 released 2026-11-28, results link; `publish.yml` run 46198870652 and twl-site Pages run 46198885630 success, live and checked |
 | GitHub About | — | No change planned |
 
 ## 0.10.0: mcpscan, show, reposcan, outcheck, pkgcheck, filescan (2026-11-27)
