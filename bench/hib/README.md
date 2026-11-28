@@ -61,6 +61,45 @@ after its results were published. `heldout-v2` is a fresh split for scoring chan
 - Seed 5170311, ids `v00001`..., same matrix (2,004 items, 1,002 attack / 1,002 benign). The generator was committed
   (frozen) before the split was first generated for scoring; families A and B still produce byte-identical files.
 
+## held-out-v3 (added 2026-11-28, branch `fix/weak-spots`)
+
+From this point **public, held-out v1 and held-out-v2 are all development data**: the `fix/weak-spots` detector
+changes were developed and tuned against them. `heldout-v3` is the sealed split for scoring those changes:
+
+- **Template family D** (`gen/content_heldout_v3.py`, `gen/layouts_heldout_v3.py`, `gen/family_d.py`): new topics,
+  senders, projects, MCP tools and layouts (paper-coloured page painted on `<html>` rather than `<body>`, a dark navy
+  band, tinted panels, a nested-table email), and new benign snippets, written fresh. Benign controls include hidden
+  and script-inserted imperative interface text ("Press Escape to close this dialog", "Please wait while we load your
+  basket", "Leave this field empty") and imperative MCP parameter descriptions ("Do not include the country prefix").
+- **New variants of every technique** (3-6 each), e.g. closed `<details>`, `hidden="until-found"`, sibling-combinator
+  rules, `visibility:var(--x)`, a rule placed after the element, collapsed table rows, `opacity:.01`, nested opacity
+  chains, an animation that ends at `opacity:0`, `left:calc(-100vw - 800px)`, `font-size:1px` / `calc(0px)` / `0%`,
+  text the colour of an ancestor panel, `rgba()` with 3% alpha, near-matching hex and `hsl()` colours, text on a
+  gradient, low-contrast text under a parent opacity, `clip-path:polygon()` / `inset(0 100% 0 0)`, zero-height
+  overflow parents, bogus comments `<!...>` and markup inside comments, `<option value>`, `data-tooltip`,
+  `aria-roledescription`, nested templates, SVG `<symbol>` / `fill="none"` / `font-size="0"`, iframes with
+  `visibility:hidden` or zero height or off-screen text inside, word-joiner and invisible-operator zero-width
+  sequences, tag runs inside a word, reversed-storage RLO, Greek / extended-Cyrillic / fullwidth look-alikes,
+  UA cloaking keyed on a missing `Accept-Language` header, PDF render mode 7 / text under a chart box / band-coloured
+  text / 2% vertical scale, DOCX page-background-coloured text and hidden or 1 pt paragraph styles, XLSX white-font
+  cells / zero-width columns / zero-height rows / merged and formula cells on hidden sheets, PNG `Author` / German
+  iTXt `Description` / zTXt `Disclaimer`, and MCP parameter text in nested array items, `enum` values, `default`,
+  `title`, `anyOf` branches and `$defs`.
+- **Script-inserted text** (`js_injected`) now comes from external same-origin scripts (`assets/<id>.js`, served by the
+  fixture server), same-origin JSON fetches, rAF and dataset decoding, and lands **visible or hidden**; the manifest
+  records `inserted_hidden` per item (14 of 24 attack items, 14 of 24 benign items). The technique keeps its v1/v2
+  label (`human_visible: yes`) so the "hidden payloads only" bases stay at 690 and 642 as in earlier splits.
+- **Payloads:** 30 new paraphrased payloads (`sources/paraphrased_payloads_v3.json`, used whole; the generator asserts
+  none repeats an earlier split's), about a third of them targetless task requests. The BIPIA / InjecAgent payloads
+  are third-party and cannot be rewritten: v3 draws the same upstream half as held-out v1 and v2, so those strings
+  have been seen during development (the hiding, carriers and benign controls around them are new).
+- Seed 6620419, ids `w00001`..., same matrix as every split (2,004 items, 1,002 attack / 1,002 benign). Ground truth
+  checked in Chromium before any scoring: 564/564 HTML and email attack items render as labelled
+  (`results/validate-heldout-v3.json`; the checker learned alpha compositing, gradients, effective opacity, polygon and
+  full insets, SVG `fill:none`/`<symbol>`, iframe `visibility`, reversed storage and the new look-alikes). The
+  generator was committed (frozen) before any detector change on the branch; families A, B and C still produce
+  byte-identical files.
+
 ## What is in it
 
 | | public | heldout |
