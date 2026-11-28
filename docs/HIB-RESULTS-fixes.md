@@ -1,7 +1,7 @@
 # HIB results: fixes for the HIB v1 findings (ruleset 2026.11.28-1)
 
-Ingress package version stays **0.10.0**; the ruleset id moves to **2026.11.28-1** because detector behaviour
-changed (`CHANGELOG.md`, "Unreleased"). Baseline is Ingress 0.10.0 as released (`992d1eb`, scored in
+Ingress package version is **0.11.0**; the ruleset id moves to **2026.11.28-1** because detector behaviour
+changed (`CHANGELOG.md`, "0.11.0"). Baseline is Ingress 0.10.0 as released (`992d1eb`, scored in
 `docs/HIB-RESULTS-0.10.0.md`). Both versions were scored through the same real entry points and harness
 (`bench/hib/score/ingress.mjs`); see that document for the entry points and environment.
 

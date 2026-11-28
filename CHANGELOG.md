@@ -5,10 +5,10 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## 0.11.0 (unreleased; ruleset 2026.11.28-1)
+## 0.11.0 (2026-11-28, ruleset 2026.11.28-1)
 
-Fixes for the HIB v1 findings. Detector behaviour changed, so the ruleset id moves to **2026.11.28-1**; the package
-version is not bumped. Results: `docs/HIB-RESULTS-fixes.md` (sealed held-out-v2: attacks caught 35.5% → 60.1%,
+Fixes for the HIB v1 findings. Detector behaviour changed, so the ruleset id moves to **2026.11.28-1**, and the
+package version moves to 0.11.0 (the self user agent now reads `AcePasteIngress/0.11`). Results: `docs/HIB-RESULTS-fixes.md` (sealed held-out-v2: attacks caught 35.5% → 60.1%,
 false positives 4.8% → 0.0%).
 
 - **RGI subdivision flags no longer flagged.** The three RGI subdivision flag sequences (England, Scotland, Wales:
@@ -24,6 +24,16 @@ false positives 4.8% → 0.0%).
   text, and the verdict is raised when it is a directive.
 - **File carriers.** The hidden-text reading reaches every hidden file part (PDF, DOCX, XLSX, PPTX, PNG metadata);
   markdown image alt text is read as alt text.
+- **Hidden Injection Bench (HIB) v1 in `bench/hib/`.** A seeded benchmark for hidden indirect prompt injection, with
+  the 0.10.0 results (`docs/HIB-RESULTS-0.10.0.md`) and a sealed held-out-v2 split scored once for this release.
+- **README restructured as a landing page** matching acepaste.xyz/ingress: plain-words intro, quick start (MCP, CLI,
+  HTTP), how it works, **Results and limits** (sealed HIB numbers and what Ingress misses), tools table, privacy and
+  license. Reference material moved, not dropped, to `docs/REFERENCE.md`, `docs/TOOLS.md`, `docs/COVERAGE.md`,
+  `docs/MEASUREMENTS.md` and `docs/PROJECT.md`; release notes for 0.6.0 to 0.9.6 moved to the end of this file.
+- **Honest public wording.** Package READMEs, npm descriptions and `server.json` say plainly what Ingress catches
+  and what it misses; figures from the self-built corpus are labelled as such. The `ingress-mcp` README no longer
+  lists `ingress_confirm` (removed in 0.9) and lists `ingress_instructions`.
+- **GitHub Action** runs 0.11.0 by default.
 
 ## 0.10.0 (2026-11-27, ruleset unchanged)
 

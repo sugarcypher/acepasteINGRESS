@@ -40,7 +40,7 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current npm release is 0.10.0; this branch is 0.11.0 (unreleased).
+Node.js 20 or newer. The current release is 0.11.0.
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients):
 
@@ -49,7 +49,7 @@ Node.js 20 or newer. The current npm release is 0.10.0; this branch is 0.11.0 (u
   "mcpServers": {
     "acepaste-ingress": {
       "command": "npx",
-      "args": ["-y", "@acepaste/ingress-mcp@0.10.0"],
+      "args": ["-y", "@acepaste/ingress-mcp@0.11.0"],
       "env": {
         "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/absolute/path/ingress-private.pem",
         "INGRESS_SANDBOX": "off",

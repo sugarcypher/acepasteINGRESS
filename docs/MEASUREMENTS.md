@@ -1,6 +1,6 @@
 # AcePaste Ingress: other measurements
 
-> Part of the [AcePaste Ingress](../README.md) documentation. The headline result is the sealed Hidden Injection Bench test in the README's [Results and limits](../README.md#results-and-limits), with full detail in [HIB-RESULTS-fixes.md](HIB-RESULTS-fixes.md) (0.11.0, unreleased) and [HIB-RESULTS-0.10.0.md](HIB-RESULTS-0.10.0.md). The numbers on this page come from other sets and are labelled with what they are.
+> Part of the [AcePaste Ingress](../README.md) documentation. The headline result is the sealed Hidden Injection Bench test in the README's [Results and limits](../README.md#results-and-limits), with full detail in [HIB-RESULTS-fixes.md](HIB-RESULTS-fixes.md) (0.11.0) and [HIB-RESULTS-0.10.0.md](HIB-RESULTS-0.10.0.md). The numbers on this page come from other sets and are labelled with what they are.
 
 ## Regression corpus (self-built set, v0.9.1)
 

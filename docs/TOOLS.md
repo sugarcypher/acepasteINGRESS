@@ -45,7 +45,7 @@ ingress apiscan https://api.example.com/v1 --spec openapi.json --auth-header "Au
 ingress apiscan https://api.example.com --burst --json --max-requests 80
 ```
 
-It is gentle by design: only `GET`, `HEAD` and `OPTIONS` requests, never a request body, never an attack payload, never a password guess. It sends about 60 requests at most (`--max-requests` sets the ceiling), pauses between them, gives up on a slow request after 10 seconds, and names itself honestly as `AcePasteIngress/0.10`. It talks only to the host in the URL you give (and the spec URL, if you give one) and never follows a redirect elsewhere.
+It is gentle by design: only `GET`, `HEAD` and `OPTIONS` requests, never a request body, never an attack payload, never a password guess. It sends about 60 requests at most (`--max-requests` sets the ceiling), pauses between them, gives up on a slow request after 10 seconds, and names itself honestly as `AcePasteIngress/0.11`. It talks only to the host in the URL you give (and the spec URL, if you give one) and never follows a redirect elsewhere.
 
 What it checks, each finding marked high, review or info, with the endpoint, a short piece of evidence (credentials redacted) and a one-line fix:
 
