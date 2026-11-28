@@ -4,16 +4,16 @@ What was actually updated, where and when, for each version. Times are Pacific. 
 
 Status key: ✅ done · ⏳ pending · — not part of this release
 
-## 0.11.0: HIB v1 fixes, honest copy, README restructure (ruleset 2026.11.28-1) (in progress)
+## 0.11.0: HIB v1 fixes, honest copy, README restructure (ruleset 2026.11.28-1) (2026-11-28)
 
 | Place | Status | Detail |
 |---|---|---|
-| Release PR | ⏳ | #33 (`fix/hib-v1-findings`; includes and supersedes #32). Tests: core 542 pass, 0 fail, 3 skipped; mcp 9/9 |
-| npm (3 packages) | ⏳ | Not published yet. Publish after the merge, from `main` |
-| MCP Registry | ⏳ | Run `mcp-registry.yml` after npm |
-| GitHub Action default | ⏳ | `action.yml` default moves to 0.11.0 in the release commit; valid once npm has 0.11.0 |
-| acepaste.xyz | ⏳ | Separate step, after npm |
-| twl.today | ⏳ | Separate step, after npm |
+| Release PR | ✅ | #33 (`fix/hib-v1-findings`; includes and supersedes #32), squash-merged (`ae60038`). Tests: core 542 pass, 0 fail, 3 skipped; mcp 9/9. Results: `docs/HIB-RESULTS-fixes.md` |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.11.0 published about 14:45, `latest`, from `main` |
+| MCP Registry | ✅ | Workflow run 46198505823, success; 0.11.0 is `isLatest` |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.11.0 in the release commit; valid now that npm has 0.11.0 |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #10 squash-merged (`79c534b`): redesigned `/ingress/`, 0.11.0 pill and MCP pin, sealed results with results link |
+| twl.today | ✅ | twl PR #14 merged (`6c6b246`): honest copy, 0.11.0 released 2026-11-28, results link |
 | GitHub About | — | No change planned |
 
 ## 0.10.0: mcpscan, show, reposcan, outcheck, pkgcheck, filescan (2026-11-27)
