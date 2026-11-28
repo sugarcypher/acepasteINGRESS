@@ -14,7 +14,7 @@
 - **Catches data leaving in links and images:** `ingress outcheck` reads a model's reply for data hidden in image URLs, links and subdomains before it is rendered; the action broker does the same for tool calls. `ingress outcheck --safe < reply.md`
 - **Checks packages before install:** `ingress pkgcheck` catches made-up package names, lookalikes of popular ones and brand-new packages with install scripts. `ingress pkgcheck npm left-pad`
 - **Checks your own APIs:** `ingress apiscan` looks for exposed files, open CORS, missing auth, leaked keys and responses an agent would obey, with safe read-only requests. `ingress apiscan https://api.example.com`
-- **Signs a receipt for every verdict, and asks a person before risky actions:** hash-chained ECDSA P-256 receipts record what your agent read and what Ingress decided; once outside content is read, side-effecting tool calls need human approval.
+- **Keeps a receipt for every verdict, and asks a person before risky actions:** hash-chained receipts, signed with ECDSA P-256 when a key is set, record what your agent read and what Ingress decided; once outside content is read, side-effecting tool calls need human approval.
 - **Quarantines sources:** block a host and see everything it already delivered.
 - **Runs on your machine:** MCP server, CLI and library, or HTTP service. No telemetry ([PRIVACY.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/PRIVACY.md)).
 
@@ -28,7 +28,7 @@ On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held
 
 ---
 
-AcePaste Ingress as a Model Context Protocol server. Put it in front of an agent's web access: pages it rates hostile are refused and never reach the model; every verdict leaves a signed receipt.
+AcePaste Ingress as a Model Context Protocol server. Put it in front of an agent's web access: pages it rates hostile are refused and never reach the model; every verdict leaves a hash-chained receipt, signed when a key is set.
 
 ```json
 {

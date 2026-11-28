@@ -4,6 +4,19 @@ What was actually updated, where and when, for each version. Times are Pacific. 
 
 Status key: ✅ done · ⏳ pending · — not part of this release
 
+## 0.11.1: npm funding link, receipt wording (no detection changes; ruleset 2026.11.28-1) (2026-11-28)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ⏳ | #36 (`release/0.11.1-funding`), to be squash-merged |
+| npm (3 packages) | ⏳ | `@acepaste/ingress`, `-http` and `-mcp` 0.11.1, `latest`, from `main` |
+| npm funding | ⏳ | `npm view @acepaste/ingress funding` should show the Stripe link |
+| MCP Registry | ⏳ | `mcp-registry.yml` run after npm |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.11.1 in the release commit; valid once npm has 0.11.1 |
+| acepaste.xyz | ⏳ | Version pill and MCP install pin to 0.11.1; the 0.11.0 results section stays (no detection changes) |
+| twl.today | — | No change |
+| GitHub About | — | No change planned |
+
 ## 0.11.0: HIB v1 fixes, honest copy, README restructure (ruleset 2026.11.28-1) (2026-11-28)
 
 | Place | Status | Detail |
