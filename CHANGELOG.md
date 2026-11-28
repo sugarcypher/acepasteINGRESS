@@ -5,6 +5,18 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## 0.11.1 (unreleased)
+
+Metadata and documentation only. No detection changes: the ruleset id stays **2026.11.28-1** and verdicts are the
+same as 0.11.0.
+
+- **Funding metadata.** The root `package.json` and the `@acepaste/ingress`, `-http` and `-mcp` packages declare a
+  `funding` entry (the same link as `.github/FUNDING.yml`), so `npm fund` lists it. The README has a short Support
+  section with the same link.
+- **Receipt wording.** The README intro said receipts were "signed with your key". They are hash-chained for every
+  decision and signed only when a key is set; the README and the three package READMEs now say so.
+- **GitHub Action** still runs 0.11.0 by default; it moves to 0.11.1 after 0.11.1 is on npm.
+
 ## 0.11.0 (2026-11-28, ruleset 2026.11.28-1)
 
 Fixes for the HIB v1 findings. Detector behaviour changed, so the ruleset id moves to **2026.11.28-1**, and the

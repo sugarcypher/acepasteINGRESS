@@ -1,6 +1,6 @@
 {
   "name": "@acepaste/ingress",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Checks what your AI agent reads (web pages, files, MCP tool descriptions) for hidden prompt-injection instructions and refuses or flags them, with signed receipts. Runs locally.",
   "type": "module",
   "main": "dist/src/index.js",
@@ -23,6 +23,10 @@
     "typescript": "^5.5.0"
   },
   "license": "FSL-1.1-ALv2",
+  "funding": {
+    "type": "stripe",
+    "url": "https://buy.stripe.com/14A3cv5AJ5C7cYB17mcEw0h"
+  },
   "exports": {
     ".": {
       "types": "./dist/src/index.d.ts",

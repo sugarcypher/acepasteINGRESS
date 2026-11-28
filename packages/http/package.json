@@ -1,6 +1,6 @@
 {
   "name": "@acepaste/ingress-http",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "AcePaste Ingress as an HTTP service: checks pages and text for hidden prompt-injection instructions before your AI agent reads them, and refuses or flags what it finds, with signed receipts.",
   "type": "module",
   "main": "dist/server.js",
@@ -12,13 +12,17 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
-    "@acepaste/ingress": "0.11.0"
+    "@acepaste/ingress": "0.11.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.5.0"
   },
   "license": "FSL-1.1-ALv2",
+  "funding": {
+    "type": "stripe",
+    "url": "https://buy.stripe.com/14A3cv5AJ5C7cYB17mcEw0h"
+  },
   "files": [
     "dist",
     "public",
