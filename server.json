@@ -2,19 +2,19 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.sugarcypher/acepaste-ingress",
   "title": "AcePaste Ingress",
-  "description": "Stops AI agents obeying hidden instructions in web pages, files, repos and MCP tools; catches leaks.",
+  "description": "Checks what AI agents read (pages, files, MCP tools) for hidden prompt injections; refuses or flags.",
   "repository": {
     "url": "https://github.com/sugarcypher/acepasteINGRESS",
     "source": "github",
     "subfolder": "packages/mcp"
   },
-  "version": "0.10.0",
+  "version": "0.11.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@acepaste/ingress-mcp",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "transport": {
         "type": "stdio"
       }

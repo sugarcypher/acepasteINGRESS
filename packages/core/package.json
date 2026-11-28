@@ -1,7 +1,7 @@
 {
   "name": "@acepaste/ingress",
-  "version": "0.10.0",
-  "description": "Stops your AI agent from obeying hidden instructions in web pages, files, repos and MCP tools, and catches data leaks.",
+  "version": "0.11.0",
+  "description": "Checks what your AI agent reads (web pages, files, MCP tool descriptions) for hidden prompt-injection instructions and refuses or flags them, with signed receipts. Runs locally.",
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",

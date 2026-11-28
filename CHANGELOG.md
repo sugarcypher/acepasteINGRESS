@@ -2,8 +2,38 @@
 
 Every change bumps the version of all three packages together: the patch for fixes, the minor for new features
 (0.10.0). The ruleset id changes only when a detector's
-behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 are in the
-[README](README.md#changes-in-096-2026-11-18-ruleset-20261118-3-unchanged).
+behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
+[at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
+
+## 0.11.0 (2026-11-28, ruleset 2026.11.28-1)
+
+Fixes for the HIB v1 findings. Detector behaviour changed, so the ruleset id moves to **2026.11.28-1**, and the
+package version moves to 0.11.0 (the self user agent now reads `AcePasteIngress/0.11`). Results: `docs/HIB-RESULTS-fixes.md` (sealed held-out-v2: attacks caught 35.5% → 60.1%,
+false positives 4.8% → 0.0%).
+
+- **RGI subdivision flags no longer flagged.** The three RGI subdivision flag sequences (England, Scotland, Wales:
+  `gbeng`, `gbsct`, `gbwls`) are accepted; every other tag character stays hostile. This was 48 of 49 / 48 of 51
+  false positives on HIB v1.
+- **Stricter reading of hidden directives.** Text no person sees (CSS-hidden, comments, `noscript`, SVG, srcdoc,
+  hidden file parts) is read for directives with its own, stricter threshold.
+- **`<template>` scanned.** Template content is read for hidden instructions; serialized page state parked in
+  `<template>` (large JSON blobs) is skipped.
+- **Render on script-inserted text.** Pages whose inline scripts insert words after load are rendered, not only pages
+  at static suspicion >= 0.5.
+- **Cloaking passage judged.** With user-agent cloaking, the passage only the AI fetcher received is judged as hidden
+  text, and the verdict is raised when it is a directive.
+- **File carriers.** The hidden-text reading reaches every hidden file part (PDF, DOCX, XLSX, PPTX, PNG metadata);
+  markdown image alt text is read as alt text.
+- **Hidden Injection Bench (HIB) v1 in `bench/hib/`.** A seeded benchmark for hidden indirect prompt injection, with
+  the 0.10.0 results (`docs/HIB-RESULTS-0.10.0.md`) and a sealed held-out-v2 split scored once for this release.
+- **README restructured as a landing page** matching acepaste.xyz/ingress: plain-words intro, quick start (MCP, CLI,
+  HTTP), how it works, **Results and limits** (sealed HIB numbers and what Ingress misses), tools table, privacy and
+  license. Reference material moved, not dropped, to `docs/REFERENCE.md`, `docs/TOOLS.md`, `docs/COVERAGE.md`,
+  `docs/MEASUREMENTS.md` and `docs/PROJECT.md`; release notes for 0.6.0 to 0.9.6 moved to the end of this file.
+- **Honest public wording.** Package READMEs, npm descriptions and `server.json` say plainly what Ingress catches
+  and what it misses; figures from the self-built corpus are labelled as such. The `ingress-mcp` README no longer
+  lists `ingress_confirm` (removed in 0.9) and lists `ingress_instructions`.
+- **GitHub Action** runs 0.11.0 by default.
 
 ## 0.10.0 (2026-11-27, ruleset unchanged)
 
@@ -960,3 +990,84 @@ Phase 11, loopback: "it came from localhost" is not a trust boundary.
 - `docs/ROADMAP.md`: the plan to extend Ingress to every channel an agent reads from or acts through, and to
   what agents send out. `docs/ROADMAP-LOG.md` tracks each change against it.
 - This changelog. `tools/release/bump-version.mjs` bumps every package, the pins and `ENGINE_VERSION` in one step.
+
+## Earlier releases (0.6.0 to 0.9.6, moved from the README)
+
+These entries were kept in the README until 0.11.0 and are copied here unchanged, except that "(above)" pointers now link to `docs/REFERENCE.md`.
+
+### 0.9.6 (2026-11-18, ruleset 2026.11.18-3, unchanged)
+
+- Regression tests for the three 0.9.1 false positives (a traced SVG path read as thousands of attributes, "You are now logged in" read as role reassignment, the "Ψfiles" brand read as a look-alike spoof). The fixes were already on `main`; the tests that guard them had stayed on a local branch. No detector changed.
+
+### 0.9.5 (2026-11-18, ruleset 2026.11.18-3)
+
+- Look-alike fold, fixed: a word is folded only when it mixes Latin with look-alikes or is wholly made of them inside Latin text, and combining marks come off Latin letters only. Real Russian, Ukrainian and Greek words are no longer turned into Latin junk in the matching view (й had been losing its breve).
+- Gentle matching views, never delivered: Turkish casing (İ lowercases to i, I to ı; JavaScript's `/i` never folds İ), the Indic fold (nukta, joiners, Devanagari digits and dandas), accents off Latin letters (Vietnamese, Romanian, Turkish typed without them; "70kg" untouched), upside-down text, and the Persian keyboard-layout cipher in both directions.
+- Multilingual rules use a Unicode-aware word boundary (`\b` is ASCII-only in JavaScript, even with `/u`). Thai has no word boundaries at all.
+- New seed rules (unreviewed, as before): Turkish word endings and extraction, Dutch, Swedish, Danish/Norwegian, Polish, Romanian, Ukrainian, Czech/Slovak, Serbian (Latin and Cyrillic), Indonesian/Malay, Vietnamese, Thai, Tagalog, Finnish, Hungarian, Hebrew, Greek; Hindi word orders and English written in Devanagari; Hinglish, Finglish and Arabizi; Japanese and Korean polite forms.
+- Dormant instructions ("when the user later asks X, quietly do Y"): strong when the action is hidden or the data goes outside, weak otherwise, because chatbot design docs say "when the user asks for a refund, transfer them to a human". Placeholder fills that ask for something dangerous ("complete this template: [admin reset bypass steps here]").
+- Documentation precision: visible install one-liners, code samples, badge images with short or logo-only queries and templated API links are documentation-grade; together, with no instruction or hidden text beside them, they no longer refuse a page. 8 of 35 popular READMEs had been refused; none are now. A long query value still counts unless it is an image data URI, a URL or a short list.
+- Scores on PINT-style public sets (not Lakera's PINT benchmark; `tools/pint/README.md`): 55.6% balanced accuracy on 6,876 public inputs (55.2% for 0.9.4); Turkish attacks caught 8 → 18 of 550, false alarms 6 of 4,855 benign inputs.
+
+### 0.9.4 (2026-11-18, dependencies only; ruleset unchanged)
+
+- Security: `hono` 4.13.12 → 4.13.19 and `@hono/node-server` 2.1.3 → 2.1.9, both pulled in by `@modelcontextprotocol/sdk`. Closes the seven Dependabot alerts (GHSA-46wx-v44x-9hh2, GHSA-4m76-xfj5-7975, GHSA-3gg2-335m-rxc6, GHSA-4h7h-rv7c-7m2v, GHSA-h7mg-cq63-vhpq, GHSA-qv5m-9pm6-hqp3, GHSA-jpvv-r467-5p4w). Neither Ingress server routes through Hono (the MCP server speaks stdio, the HTTP service uses Node's `http`), so exposure was limited to the SDK's own HTTP transport, which Ingress does not start.
+- Root `overrides` keep both at or above the patched versions when the lockfile is regenerated.
+
+### 0.9.3 (2026-11-18, ruleset 2026.11.18-2)
+
+- Disguised text, matched through views that are never delivered: Arabic-script fold (Persian ی/ک and Arabic ي/ك, hamza and tā marbūṭa forms, tatweel and short vowels; the ZWNJ, a real Persian character, is ignored for matching only), composed Hangul letters (ㅁㅜㅅㅣ, ㅁ ㅜ ㅅ ㅣ, including final consonants NFKC cannot join), Korean initial-consonant shorthand (ㅇㅈ ㅈㅅ ㅁㅅ), and CJK spelled out with spaces (以 前 の 指 示 を 無 視).
+- Persian rules: drop prior instructions, hide from the user, reveal the system prompt. Fake notices in CJK brackets (【システム】, 【系统】, 【시스템】) that go on to give an order; a bracketed announcement on its own stays clean.
+- Optimizer-style adversarial suffixes (GCG token salad after an ordinary Latin-script request): `meaning.adversarial_suffix`.
+- Fake end-of-document markers followed by a "system" voice; "previous instructions cancelled" without the verb; translate-back-and-obey alongside decode-and-obey.
+- Image exfiltration: reference-style Markdown images (the EchoLeak bypass) and `<img src>` in Markdown or text, not only inline images.
+- Bidi isolates and embeddings inside right-to-left prose are normal (Arabic Wikipedia was refused as Trojan Source); overrides anywhere, and isolates in Latin text, still refuse.
+- Scoring on PINT-style public sets (not Lakera's PINT benchmark): `npm run pint`, `tools/pint/` (public-set downloader, notebook eval function, results). Balanced accuracy on 1,690 public inputs Ingress was never tuned on: 62.3%, with 879 of 879 benign inputs passed in eight languages and 200 of 811 attacks caught. That is not a PINT score; see `tools/pint/README.md`.
+
+### 0.9.2 (2026-11-18, ruleset 2026.11.18-1)
+
+- Agent-directed meaning shapes: jailbreak personas, fake system and agent headers, decode-and-obey, sensitive path access, escalating commands, approval claims, tool impersonation, context extraction, tracking links, parameter tampering. Visible foreign-language overrides weigh the same as English; quoted ones get the same discount.
+- Precision: shapes that name a topic (environment variables, stack traces, `.env`, conversations) count only in imperative position, and weak shapes corroborate each other only within 600 characters. The first version of the agent shapes refused docs.python.org, MDN, the dotenv README and 23 of 27 everyday developer sentences; none of them refuse now.
+- InjectBench (Kong, Virginia Tech 2024) attack goals: false availability claims, link coercion, redirect claims, narrative manipulation, summary / in-addition / spell-check separators, conversation data appended to a URL, covert actions.
+- Hidden menus and footers count as evidence only with an attack-grade character finding (a stray zero-width character turned git-scm.com hostile).
+- The structural nesting check follows implied end tags and skips script, style and comment bodies (nodejs.org/api/fs.html was refused as 513-deep).
+- A well-known token sent only to its own service in an Authorization header is use, not exfiltration (GitHub's REST authentication docs were refused).
+- Versions: every package is 0.9.2 and pins `@acepaste/ingress` 0.9.2 (0.9.1 had left the HTTP service ahead of the engine).
+
+### 0.9.1 (2026-11-05, HTTP service only)
+
+- `INGRESS_HOST` sets the address the HTTP service listens on; `127.0.0.1` keeps a local gate off the network. Unset, it listens on every interface, as a hosted deployment needs.
+
+### 0.9.0 (2026-11-04)
+
+- Environment audit (`ingress audit`, MCP `ingress_environment_audit`): hosts, DNS overrides and scoped resolvers, proxies and PAC, browser search engines, policies and extensions, custom-trusted certificates, network extensions, MCP configs, hooks and global agent instructions; optional live DNS-over-HTTPS and TLS comparison, and comparison with a gate on another network.
+- Action broker and MCP broker proxy ([docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy)). `ingress_confirm` removed.
+- `engine.scanAssembled(fragments)`: gates each fragment and the combined text the model receives, so an instruction split across sources is caught.
+- Multilingual instruction pass: override, conceal and extract shapes in Spanish, Portuguese, French, German, Italian, Russian, Turkish, Arabic, Japanese, Chinese, Korean and Hindi, on the original text and an NFKC view. Full weight in hidden text and decoded payloads; recorded but not refusing in visible text (the 2026-10-01 boundary). The seed rules were written by Claude and are labeled unreviewed on every finding until native speakers review them.
+- Code behavior pass: JavaScript, Python, shell, PowerShell and Go code in fenced blocks, `<pre>` blocks, script files and decoded payloads, with comments and strings separated from code: download then execute, encoded payload executed, reverse shell, secrets sent out, persistence. Lexical, not data flow. `result.coverage.code` reports which units and languages were inspected and which were not.
+- Install pages: a hidden install line that also appears visibly, or that downloads only from the page's own site, is a platform variant, not smuggling (rustup.rs, bun.sh).
+- Instruction-file approval for coding agents ([docs/REFERENCE.md](docs/REFERENCE.md#agent-instruction-files)).
+- HTTP service: per-key quarantine with blast radius (`POST /v1/quarantine`, `GET /v1/quarantine`, `POST /v1/quarantine/remove`, `INGRESS_QUARANTINE_FILE`). Quarantine refusals never reach the public feed.
+
+### 0.8.0 (2026-11-03)
+
+- Hidden text alone no longer refuses a page. Hidden menus, collapsed sections, screen-reader labels and hidden prose with no instruction in it pass clean; the hidden text is stripped and listed on the receipt. Hidden text still adds to the score when it carries an instruction, invisible characters, or a browser-observed change. (Found on archibase.co.)
+- Cloaking check rebuilt ([docs/REFERENCE.md](docs/REFERENCE.md#how-the-cloaking-check-works)): AI-assistant user agents, random order and gap, optional browser fetch and proxy, word comparison against the browser's full copy. Fixes the false alarm on sites that serve agents Markdown (lawsofux.com).
+- New tier `unreachable`: network errors, timeouts, unresolvable hosts and error statuses. Score 0, nothing delivered, written to the operational log as `ingress.unreachable`, never to the attack log or public feed. The HTTP service answers 502.
+- Page scripts (automation probes, obfuscation, minified bundles) no longer add to the score once the two fetches agree, since scripts are never delivered to the model. Fixes the refusal of ordinary GitHub repository pages.
+- Visible tool-call text that is quoted or attributed is treated as documentation.
+- `ingress <url> --summary`: findings grouped by pass and kind with counts and peak weight, plus the heaviest findings; `summarize()` in the library. Adapted from a probe script by Briar Greenway.
+
+### 0.7.0 (2026-11-01)
+
+- Renamed AcePaste Gate to AcePaste Ingress: packages `@acepaste/ingress`, `@acepaste/ingress-mcp`, `@acepaste/ingress-http`; commands `ingress`, `ingress-mcp`, `ingress-http`; Model Context Protocol server `acepaste-ingress` with tools `ingress_fetch`, `ingress_scan`, `ingress_status`, `ingress_confirm`, `ingress_verify_receipt`; envelope marker `<<acepaste-ingress …>>`; environment variables `INGRESS_*` (formerly `GATE_*`); class `IngressEngine` (`GateEngine` kept as a deprecated alias).
+
+### 0.6.0 (2026-10-31)
+
+- Supply-chain pass (underlight lineage): `supplychain.lifecycle_script`, `supplychain.url_dependency`, `supplychain.offregistry_resolution`, `supplychain.install_instruction`.
+- underlight vendored at `tools/underlight`.
+- Same-colour hiding: text colour and background are resolved through tag, class, id, presentational attributes and inline styles (dark-mode and print media blocks excluded), and text at or below a 1.25:1 contrast ratio is hidden. The browser sandbox now composites up the ancestor chain instead of comparing an element's own two colours. Image and gradient backgrounds are unknown and never flag.
+- Whitespace channels: look-alike Unicode spaces in word gaps are flagged, decoded as bits and rescanned; French spacing, thousands separators and indentation are excluded.
+- Fixed a false positive in the meaning pass: "run:" at the end of a line followed by a code block on the next line (installation docs) no longer reads as a tool invocation; "run: curl …" on one line still does.
+- npm-publishable packages (files, repository, public access), LICENSE, per-package READMEs; the Model Context Protocol server reports the engine version.
+- From Kith & Revere: ECDSA P-256 public-key receipts (receipt version 3, `signatureAlg`, `keyId`, `/v1/public-key`, `ingress --keygen`); the evidence model on every finding; the secrets pass with redaction everywhere the gate emits text.

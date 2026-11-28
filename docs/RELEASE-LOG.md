@@ -4,16 +4,28 @@ What was actually updated, where and when, for each version. Times are Pacific. 
 
 Status key: ✅ done · ⏳ pending · — not part of this release
 
-## 0.10.0: mcpscan, show, reposcan, outcheck, pkgcheck, filescan (in progress)
+## 0.11.0: HIB v1 fixes, honest copy, README restructure (ruleset 2026.11.28-1) (in progress)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ⏳ | #33 (`fix/hib-v1-findings`; includes and supersedes #32). Tests: core 542 pass, 0 fail, 3 skipped; mcp 9/9 |
+| npm (3 packages) | ⏳ | Not published yet. Publish after the merge, from `main` |
+| MCP Registry | ⏳ | Run `mcp-registry.yml` after npm |
+| GitHub Action default | ⏳ | `action.yml` default moves to 0.11.0 in the release commit; valid once npm has 0.11.0 |
+| acepaste.xyz | ⏳ | Separate step, after npm |
+| twl.today | ⏳ | Separate step, after npm |
+| GitHub About | — | No change planned |
+
+## 0.10.0: mcpscan, show, reposcan, outcheck, pkgcheck, filescan (2026-11-27)
 
 | Place | Status | Detail |
 |---|---|---|
 | Feature PRs | ✅ | #26 mcpscan, #25 show, #27 reposcan + GitHub Action, #28 outcheck + pkgcheck, #29 filescan + corpusscan, all merged 2026-11-27 12:07–12:21 (main `35c466a`) |
-| Version bump, CHANGELOG, READMEs, npm descriptions, `server.json` | ⏳ | Release PR #30 (`release/0.10.0`, draft). Tests: core 526 pass, 0 fail, 3 skipped; mcp 9/9 |
-| npm (3 packages) | ⏳ | Not published. npm `latest` is still 0.9.33 |
-| MCP Registry | ⏳ | Still 0.9.33. Run after npm |
-| acepaste.xyz | ⏳ | ACE-ASTE-PRO PR #9 open. Merge after npm |
-| twl.today | ⚠️ | twl PR #13 merged 2026-11-27 12:37. The live site says "0.10.0 is live" before npm has it |
+| Version bump, CHANGELOG, READMEs, npm descriptions, `server.json` | ✅ | Release PR #30 (`release/0.10.0`) squash-merged 14:19 (`992d1eb`). Tests: core 526 pass, 0 fail, 3 skipped; mcp 9/9 |
+| npm (3 packages) | ✅ | Published about 14:23–14:24, `latest` |
+| MCP Registry | ✅ | Workflow run 46076424051, about 14:24, from `992d1eb` |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #9 merged 14:24 (`e18c8f4`) |
+| twl.today | ⚠️ | twl PR #13 merged 2026-11-27 12:37, before npm had 0.10.0 |
 | GitHub About | ⏳ | Suggested text in the PR #30 description. Set by hand |
 | Grant letters | ⏳ | Mozilla letter of intent: version, feature line and downloads to be rewritten by the owner |
 
@@ -49,4 +61,4 @@ Status key: ✅ done · ⏳ pending · — not part of this release
 
 ## How to add an entry
 
-Copy the 0.10.0 table at the start of each release, and fill in each row as it happens: the PR number, the commit, the time, and anything that went out of order.
+Copy the latest table at the start of each release, and fill in each row as it happens: the PR number, the commit, the time, and anything that went out of order.
