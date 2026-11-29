@@ -48,6 +48,9 @@ import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloaking
 import { JsonlReceiptStore, toStored, type ReceiptStore } from "./store.js";
 
 const env = process.env;
+// a long service: every scan's heavy passes go to worker threads, so one large scan does not stall other clients
+// (INGRESS_OFFTHREAD=0 keeps them on the main thread)
+env.INGRESS_OFFTHREAD ??= "1";
 const PORT = Number(env.PORT ?? 8787);
 const MAX_BODY = 6 * 1024 * 1024;
 /** POST /v1/scan-video carries the file as base64: about 45 MB of video */

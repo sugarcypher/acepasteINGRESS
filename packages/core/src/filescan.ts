@@ -399,7 +399,7 @@ export function parseFileScanArgs(a: string[]): FileScanArgs {
   return out;
 }
 
-export const FILESCAN_USAGE = `usage: ingress filescan <file...> [--clean-out <dir>] [--json] [--max-bytes N] [--no-vision]
+export const FILESCAN_USAGE = `usage: ingress filescan <file...> [--clean-out <dir>] [--json] [--max-bytes N] [--no-vision] [--concurrency N]
   Gate files before an agent reads them: PDF, Word, Excel, PowerPoint, images, audio, video, HTML, Markdown,
   text, CSV and JSON. Finds text a person does not see (white or tiny text, hidden runs, hidden sheets and rows,
   text off the page, notes, comments, alt text, metadata, scripts) and runs everything through the gate.

@@ -34,6 +34,7 @@ import { show, renderShowHtml, renderShowTerm, parseShowArgs, SHOW_USAGE } from 
 import { reposcan, formatReposcan, toSarif, parseReposcanArgs } from "./reposcan.js";
 import { outcheck, formatOutcheck } from "./exfil.js";
 import { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parseInstallCommands, pkgcheckHookReply } from "./pkgcheck.js";
+import { closeBrowserPool } from "./sandbox.js";
 import { filescan, corpusscan, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE } from "./filescan.js";
 import { IngressEngine } from "./engine.js";
 import { HONEST_USER_AGENT } from "./acquire.js";
@@ -273,7 +274,8 @@ async function main() {
   console.log(result.envelope);
   console.error(`\n[timings] ${Object.entries(result.timings).map(([k, v]) => `${k}=${v!.toFixed(1)}ms`).join(" ")}`);
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+// the shared headless browser (sandbox.ts) is closed as soon as the command is done, so the process exits at once
+main().then(() => closeBrowserPool()).catch((e) => { console.error(e); process.exit(1); });
 
 /** the gate's exit code for a verdict: 0 only for clean; a suspect, hostile or unchecked page is non-zero */
 function gateExitCode(tier: string): number { return tier === "clean" ? 0 : 1; }
@@ -877,9 +879,16 @@ async function pkgcheckCommand(a: string[], stdin: string) {
 async function filescanCommand(a: string[]) {
   const p = parseFileScanArgs(a);
   if (p.error || !p.files.length || p.quarantine || p.copy || p.includeSuspect) { console.error(`${p.error ? `ingress filescan: ${p.error}\n` : ""}${FILESCAN_USAGE}`); process.exit(2); }
-  const results = [];
-  for (const f of p.files) {
-    const r = await filescan(f, { cleanOutDir: p.cleanOut, maxBytes: p.maxBytes, vision: p.noVision ? false : undefined, keepResult: p.json });
+  // several files are scanned at once (each on its own engine, as before) and reported in the order given
+  const results: Awaited<ReturnType<typeof filescan>>[] = [];
+  const pending = new Map<number, Promise<Awaited<ReturnType<typeof filescan>>>>();
+  const start = (i: number) => { if (i < p.files.length) pending.set(i, filescan(p.files[i], { cleanOutDir: p.cleanOut, maxBytes: p.maxBytes, vision: p.noVision ? false : undefined, keepResult: p.json })); };
+  const width = Math.max(1, Math.min(8, p.concurrency ?? 4));
+  for (let i = 0; i < width; i++) start(i);
+  for (let i = 0; i < p.files.length; i++) {
+    const r = await pending.get(i)!;
+    pending.delete(i);
+    start(i + width);
     results.push(r);
     if (!p.json) console.log(formatFileScan(r));
   }
