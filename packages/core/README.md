@@ -14,7 +14,7 @@
 - **Catches data leaving in links and images:** `ingress outcheck` reads a model's reply for data hidden in image URLs, links and subdomains before it is rendered; the action broker does the same for tool calls. `ingress outcheck --safe < reply.md`
 - **Checks packages before install:** `ingress pkgcheck` catches made-up package names, lookalikes of popular ones and brand-new packages with install scripts. `ingress pkgcheck npm left-pad`
 - **Checks your own APIs:** `ingress apiscan` looks for exposed files, open CORS, missing auth, leaked keys and responses an agent would obey, with safe read-only requests. `ingress apiscan https://api.example.com`
-- **Signs a receipt for every verdict, and asks a person before risky actions:** hash-chained ECDSA P-256 receipts record what your agent read and what Ingress decided; once outside content is read, side-effecting tool calls need human approval.
+- **Keeps a receipt for every verdict, and asks a person before risky actions:** hash-chained receipts, signed with ECDSA P-256 when a key is set, record what your agent read and what Ingress decided; once outside content is read, side-effecting tool calls need human approval.
 - **Quarantines sources:** block a host and see everything it already delivered.
 - **Runs on your machine:** MCP server, CLI and library, or HTTP service. No telemetry ([PRIVACY.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/PRIVACY.md)).
 
@@ -36,7 +36,7 @@ const r = await ingress.fetch("https://example.com/doc");   // or ingress.scan(t
 model.push(r.envelope);   // clean text in a provenance envelope, or a refusal with the reason
 ```
 
-Verdicts: `clean` (delivered with a signed receipt), `suspect` (refused, human-overridable), `hostile` (refused, not overridable). Passes: acquire, policy, visibility, character (the production AcePaste invisible alphabet), script and supply-chain (underlight lineage), sandbox (optional headless Chromium), meaning, plugins.
+Verdicts: `clean` (delivered with a receipt, signed when a key is set), `suspect` (refused, human-overridable), `hostile` (refused, not overridable). Passes: acquire, policy, visibility, character (the production AcePaste invisible alphabet), script and supply-chain (underlight lineage), sandbox (optional headless Chromium), meaning, plugins.
 
 CLI: `npx @acepaste/ingress https://example.com` or `ingress --text < page.html`.
 

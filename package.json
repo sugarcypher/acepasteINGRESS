@@ -1,8 +1,8 @@
 {
   "name": "acepaste-ingress",
   "private": true,
-  "version": "0.11.0",
-  "description": "AcePaste Ingress: checks what your AI agent reads (web pages, files, MCP tool descriptions) for hidden prompt-injection instructions and refuses or flags them, with signed receipts. Runs locally.",
+  "version": "0.11.1",
+  "description": "AcePaste Ingress: checks what your AI agent reads (web pages, files, MCP tool descriptions) for hidden prompt-injection instructions and refuses or flags them, with hash-chained receipts. Runs locally.",
   "workspaces": [
     "packages/*"
   ],
@@ -22,5 +22,9 @@
     "hono": "^4.13.16",
     "@hono/node-server": "^2.1.6"
   },
-  "license": "FSL-1.1-ALv2"
+  "license": "FSL-1.1-ALv2",
+  "funding": {
+    "type": "stripe",
+    "url": "https://buy.stripe.com/14A3cv5AJ5C7cYB17mcEw0h"
+  }
 }

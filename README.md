@@ -20,7 +20,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-A local gate in front of your agent's web fetch. It refuses or flags pages that hide instructions from people, and keeps a hash-chained receipt for every decision, signed with your key. One layer of defense, not the whole thing: it catches many hidden injections, not all (see [Results and limits](#results-and-limits)).
+A local gate in front of your agent's web fetch. It refuses or flags pages that hide instructions from people, and keeps a hash-chained receipt for every decision, signed when a key is set. One layer of defense, not the whole thing: it catches many hidden injections, not all (see [Results and limits](#results-and-limits)).
 
 ![Ingress refusing a page with white-on-white instructions, then passing a clean page](docs/demo/ingress-demo.gif)
 
@@ -40,7 +40,7 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.11.0.
+Node.js 20 or newer. The current release is 0.11.1.
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients):
 
@@ -49,7 +49,7 @@ Node.js 20 or newer. The current release is 0.11.0.
   "mcpServers": {
     "acepaste-ingress": {
       "command": "npx",
-      "args": ["-y", "@acepaste/ingress-mcp@0.11.0"],
+      "args": ["-y", "@acepaste/ingress-mcp@0.11.1"],
       "env": {
         "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/absolute/path/ingress-private.pem",
         "INGRESS_SANDBOX": "off",
@@ -144,6 +144,10 @@ Every command exits non-zero when it finds something, so a script or CI step can
 ## Privacy
 
 Ingress runs on your machine or your own server. No telemetry, no analytics, no model or outside service in the scan, and no ThinkWell Labs service between your agent and the web. It contacts only the sites you ask it to fetch, plus anything you turn on yourself. [PRIVACY.md](PRIVACY.md) lists every outside contact, what each one learns and when.
+
+## Support
+
+If Ingress is useful to you, you can support its development: https://buy.stripe.com/14A3cv5AJ5C7cYB17mcEw0h
 
 ## License
 

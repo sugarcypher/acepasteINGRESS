@@ -4,6 +4,19 @@ What was actually updated, where and when, for each version. Times are Pacific. 
 
 Status key: ✅ done · ⏳ pending · — not part of this release
 
+## 0.11.1: npm funding link, receipt wording (no detection changes; ruleset 2026.11.28-1) (2026-11-28)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #36 (`release/0.11.1-funding`), squash-merged 15:22 (`d416584`). Tests: core 542 pass, 0 fail, 3 skipped (a first run had one timing-only failure, "pathological inputs stay linear", 1.23 s against a 1 s budget on a busy machine; it passed alone and on a full rerun); mcp 9/9. `npm pack --dry-run` shows 0.11.1 and `README.md` for all three |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.11.1 published about 15:23 in that order from `main` (`d416584`), `latest`. The registry lists http and mcp at 15:25 and core at 15:27 (its document lagged a few minutes) |
+| npm funding | ✅ | `npm view @acepaste/ingress funding` shows `https://buy.stripe.com/14A3cv5AJ5C7cYB17mcEw0h` (type stripe); http and mcp carry the same entry. Smoke test: `npm i @acepaste/ingress@0.11.1` then `npm fund` lists the Stripe link; `filescan docs/demo/page.html` HOSTILE (exit 1), `filescan docs/demo/clean.html` clean (exit 0) |
+| MCP Registry | ✅ | Workflow run 46201602665, success, from `d416584`; 0.11.1 is `isLatest` |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.11.1 in the release commit; valid now that npm has 0.11.1 |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #11 squash-merged (`83358bb`): version pill and MCP install pin to 0.11.1; the "Results: version 0.11.0" section stays (no detection changes). Pages deploy run 46201848638 success, live and checked with a cache-buster |
+| twl.today | — | No change |
+| GitHub About | — | No change planned |
+
 ## 0.11.0: HIB v1 fixes, honest copy, README restructure (ruleset 2026.11.28-1) (2026-11-28)
 
 | Place | Status | Detail |
