@@ -115,6 +115,8 @@ export interface AssembledResult {
 
 /** analyses running in this process right now (any engine): above one, the post passes go to worker threads */
 let inFlight = 0;
+/** how often the post passes started early were used (segments unchanged by the render) or recomputed; measurements */
+export const postPassStats = { early: 0, earlyUsed: 0, earlyRedone: 0, offThread: 0, inline: 0 };
 /** inputs at least this large (characters) have their post passes on a worker, so the event loop stays free */
 const OFF_THREAD_CHARS = 256 * 1024;
 /**
@@ -685,6 +687,7 @@ export class IngressEngine {
     const specSegments = cleanedSegments;
     const specLength = cleanedSegments.length;
     const spec = a.kind === "html" && this.config.sandbox === "escalate" && !escalatedEarly && workersEnabled() ? runPostPassesOffThread(postInput()) : undefined;
+    if (spec) postPassStats.early++;
 
     // sandbox
     // Escalation at static suspicion, as before; and, since HIB v1, also when an inline script puts words into the
@@ -760,9 +763,11 @@ export class IngressEngine {
     // supply-chain, code behaviour, meaning, classifier (and the secrets scan, pushed after plugins below): pure
     // functions of the final segments, computed in postpasses.ts, on a worker thread when one is useful. The findings
     // are pushed here in the same order as when these passes ran inline.
-    const post = (spec && cleanedSegments === specSegments && cleanedSegments.length === specLength)
-      ? await spec
-      : offThread(a.raw.length) ? await runPostPassesOffThread(postInput()) : runPostPasses(postInput());
+    const useEarly = !!spec && cleanedSegments === specSegments && cleanedSegments.length === specLength;
+    if (spec) { if (useEarly) postPassStats.earlyUsed++; else postPassStats.earlyRedone++; }
+    const late = !useEarly && offThread(a.raw.length);
+    if (!useEarly) { if (late) postPassStats.offThread++; else postPassStats.inline++; }
+    const post = useEarly ? await spec! : late ? await runPostPassesOffThread(postInput()) : runPostPasses(postInput());
     findings.push(...post.supplychain);
     timings.supplychain = post.t.supplychain;
     passesRun.push("supplychain");
