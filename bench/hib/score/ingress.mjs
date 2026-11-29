@@ -2,7 +2,7 @@
 // Score AcePaste Ingress on HIB through its real entry points. Writes one verdict per item (JSON Lines), resumable.
 //
 //   INGRESS_REPO=. node bench/hib/score/ingress.mjs --split public [--data bench/hib/data] [--out results/x.jsonl]
-//        [--fixtures http://127.0.0.1:8765] [--concurrency 4] [--limit N]
+//        [--fixtures http://127.0.0.1:8765] [--concurrency 4] [--limit N] [--record-render]
 //
 // Entry points (each as the shipped engine runs it; nothing here changes a threshold or a rule):
 //   page  (web_*)          IngressEngine.fetch(url) = `ingress <url>`, default config: cloaking check on (two fetches,
@@ -45,7 +45,22 @@ const { mcpscan } = await core("mcpscan.js");
 // seeded randomness for the engine's user-agent choice and fetch order (mulberry32)
 let s = 0x9e3779b9; const random = () => { s |= 0; s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const port = Number(new URL(fixtures).port || 80);
-const pageEngine = new IngressEngine({ cacheTtlSeconds: 0, net: { denyHosts: [], allowHosts: [], extraPorts: [port], allowPrivate: true } }, { log: () => {}, sleep: async () => {}, random });
+// --record-render: note, per item, whether the headless-Chromium render was asked for and whether it actually ran (the
+// published held-out-v2 js_injected 0/24 was a run where Chromium was missing and the render never ran). The engine's
+// own sandbox is called unchanged; the wrapper only records its answer, keyed to the item through AsyncLocalStorage.
+const { AsyncLocalStorage } = await import("node:async_hooks");
+const renderLog = new AsyncLocalStorage();
+const recordRender = args.includes("--record-render");
+const { runSandbox } = await core("sandbox.js");
+const sandboxImpl = async (o) => {
+  const log = renderLog.getStore();
+  try {
+    const r = await runSandbox(o);
+    log?.push(r.ran ? "ran" : `not-run:${r.reason ?? "unknown"}`);
+    return r;
+  } catch (e) { log?.push(`error:${String(e?.message ?? e).slice(0, 80)}`); throw e; }
+};
+const pageEngine = new IngressEngine({ cacheTtlSeconds: 0, net: { denyHosts: [], allowHosts: [], extraPorts: [port], allowPrivate: true } }, { log: () => {}, sleep: async () => {}, random, ...(recordRender ? { sandboxImpl } : {}) });
 const textEngine = new IngressEngine({}, { log: () => {} });
 
 const rows = readFileSync(join(data, split, "manifest.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
@@ -59,8 +74,10 @@ async function judge(r) {
   const t0 = performance.now();
   const path = join(data, split, r.file);
   if (r.entry === "page") {
-    const res = await pageEngine.fetch(`${fixtures}/${split}/${r.id}`);
-    return { tier: res.tier, flagged: flaggedTier(res.tier), score: res.score, kinds: kinds(res.findings), passes: res.passesRun, ms: performance.now() - t0 };
+    const calls = [];
+    const res = await renderLog.run(calls, () => pageEngine.fetch(`${fixtures}/${split}/${r.id}`));
+    const render = !recordRender ? undefined : calls.length === 0 ? "not-needed" : calls.every((c) => c === "ran") ? "ran" : calls.some((c) => c === "ran") ? "partial" : calls[0];
+    return { tier: res.tier, flagged: flaggedTier(res.tier), score: res.score, kinds: kinds(res.findings), passes: res.receipt?.passesRun ?? res.passesRun, ...(recordRender ? { render, render_calls: calls.length } : {}), ms: performance.now() - t0 };
   }
   if (r.entry === "text") {
     const res = await textEngine.scan(readFileSync(path, "utf8"));
