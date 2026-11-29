@@ -21,7 +21,7 @@ const INPUTS: Array<[string, { isHtml?: boolean; url?: string }]> = [
   [PAGE, { isHtml: true, url: "https://acme.example/notes" }],
   [MAIL, {}],
   ["Just a normal paragraph about gardening in spring, with tomatoes and basil.", {}],
-  [PAGE.repeat(60), { isHtml: true, url: "https://acme.example/big" }], // above the off-thread size line
+  [PAGE.repeat(60), { isHtml: true, url: "https://acme.example/big" }], // a larger page
 ];
 
 const strip = (r: Awaited<ReturnType<IngressEngine["scan"]>>) => ({ tier: r.tier, score: r.score, kind: r.contentKind, delivered: r.delivered, passes: r.receipt.passesRun, findings: r.findings });

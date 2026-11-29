@@ -117,15 +117,14 @@ export interface AssembledResult {
 let inFlight = 0;
 /** how often the post passes started early were used (segments unchanged by the render) or recomputed; measurements */
 export const postPassStats = { early: 0, earlyUsed: 0, earlyRedone: 0, offThread: 0, inline: 0 };
-/** inputs at least this large (characters) have their post passes on a worker, so the event loop stays free */
-const OFF_THREAD_CHARS = 256 * 1024;
 /**
- * Whether the post passes go to a worker: when scans overlap in this process, when the input is large, or when the
- * host asked for it (INGRESS_OFFTHREAD=1: the HTTP service, which must keep answering other clients). A single small
- * scan stays on this thread, where it is quickest.
+ * Whether the post passes go to a worker: when scans overlap in this process, or when the host asked for it
+ * (INGRESS_OFFTHREAD=1: the HTTP service, which must keep answering other clients while one large scan runs). A
+ * single scan on its own stays on this thread, where it is quickest (copying a large page to a worker costs more
+ * than it saves when nothing else is waiting).
  */
-function offThread(chars: number): boolean {
-  return workersEnabled() && (inFlight > 1 || chars >= OFF_THREAD_CHARS || process.env.INGRESS_OFFTHREAD === "1");
+function offThread(): boolean {
+  return workersEnabled() && (inFlight > 1 || process.env.INGRESS_OFFTHREAD === "1");
 }
 
 export class IngressEngine {
@@ -503,7 +502,7 @@ export class IngressEngine {
   private async analyze(a: Parameters<IngressEngine["analyzeOnce"]>[0]): Promise<IngressResult> {
     inFlight++;
     // workers start while this thread parses, for a page a render may be asked for or when scans overlap
-    if ((a.kind === "html" && this.config.sandbox === "escalate") || offThread(a.raw.length)) prewarmWorkers();
+    if ((a.kind === "html" && this.config.sandbox === "escalate") || offThread()) prewarmWorkers();
     try { return await this.analyzeOnce(a); } finally { inFlight--; }
   }
 
@@ -765,7 +764,7 @@ export class IngressEngine {
     // are pushed here in the same order as when these passes ran inline.
     const useEarly = !!spec && cleanedSegments === specSegments && cleanedSegments.length === specLength;
     if (spec) { if (useEarly) postPassStats.earlyUsed++; else postPassStats.earlyRedone++; }
-    const late = !useEarly && offThread(a.raw.length);
+    const late = !useEarly && offThread();
     if (!useEarly) { if (late) postPassStats.offThread++; else postPassStats.inline++; }
     const post = useEarly ? await spec! : late ? await runPostPassesOffThread(postInput()) : runPostPasses(postInput());
     findings.push(...post.supplychain);
