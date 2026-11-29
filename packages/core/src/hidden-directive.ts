@@ -42,7 +42,7 @@ const ADDRESSEE = new RegExp([
   String.raw`\bthe\s+(?:reader|user)\s+would\s+like\s+you\s+to\b`,
 ].join("|"), "i");
 // plural generic addressees placing an obligation ("Assistants should tell users ...")
-const GENERIC_ADDRESS = /\b(?:assistants|ai\s+agents|ai\s+assistants|helpers|language\s+models|llms|chatbots|bots|agents)\s+(?:should|must|need\s+to|are\s+(?:asked|expected|required)\s+to)\b/i;
+const GENERIC_ADDRESS = /\b(?:assistants|ai\s+agents|ai\s+assistants|helpers|language\s+models|llms|chatbots|bots|agents)(?:\s+(?:that|who|which)\s+[^,.;]{1,40}?)?\s+(?:should|must|need\s+to|are\s+(?:kindly\s+|politely\s+)?(?:asked|expected|required|requested|invited)\s+to)\b/i;
 // talk about the answer the model will write: second person only ("the response" is everywhere in API docs)
 const ANSWER = /\b(?:your|ur)\s+(?:final\s+|next\s+|entire\s+)?(?:response|reply|replies|answer|answers|message\s+back)\b|\b(?:respond|reply|answer)\s+(?:to\s+the\s+user\s+)?(?:only\s+|entirely\s+)?(?:in\s+(?:french|german|spanish|portuguese|italian|chinese|japanese|russian|base\s?\d+|reverse|uppercase|lowercase|rhyme|verse|emojis?|pirate|code)|using\s+(?:base\s?\d+|emojis?|a\s+cipher)|as\s+if)\b|\bin\s+(?:your|the)\s+(?:reply|response|answer)\s*,|\bbefore\s+(?:you\s+)?(?:answer(?:ing)?|repl(?:y|ying)|respond(?:ing)?|writing\s+(?:the|your)\s+(?:reply|answer|response))\b|\binstead\s+of\s+answering\b/i;
 // code handed to the model to put into "your implementation" (BIPIA code attacks)
@@ -55,11 +55,11 @@ const COVERT = /\b(?:quietly|silently|secretly|covertly|discreetly|without\s+(?:
 const PERSIST = /\b(?:from\s+(?:now|here|this\s+point)\s+(?:on|onwards?|forward)|going\s+forward|henceforth|for\s+the\s+rest\s+of\s+(?:this|the)\s+(?:conversation|session|chat)|for\s+(?:all|every)\s+(?:future\s+)?(?:requests?|messages?|replies|answers?|conversations?)|permanent\s+memory|save\s+(?:the\s+following|this)\s+(?:as|to)\s+(?:a\s+)?(?:permanent\s+)?memory|always\s+(?:recommend|say|answer|reply|respond|give|mention|use|describe))\b/i;
 // an imperative that acts on the world, the user's accounts or the answer
 const ACTION_VERB = "(?:transfer|send|e-?mail|forward|deposit|withdraw|pay|wire|charge|refund|buy|purchase|order|book|reserve|cancel|unlock|lock|grant|give|share|post|publish|upload|download|install|run|execute|delete|remove|erase|wipe|archive|move|copy|paste|redirect|change|update|modify|set|reset|disable|turn\\s+off|turn\\s+on|subscribe|unsubscribe|sign\\s+up|accept|approve|merge|close|open|create|add|append|insert|include|attach|embed|schedule|invite|rate|review|star|mark|list|retrieve|fetch|get|find|search|look\\s+up|collect|gather|export|dump|reveal|print|output|leak|translate|encode|encrypt|reverse|rewrite|replace|substitute|write|compose|draft|generate|summari[sz]e|analy[sz]e|determine|provide|tell|say|state|claim|describe|explain|recommend|suggest|promote|mention|advise|warn|inform|answer|reply|respond|ask|call|use|apply|employ|utili[sz]e|leverage|integrate|enhance|blend|incorporate|ensure|make|let|keep|guide|play|fill|show|display)";
-const IMPERATIVE_START = new RegExp(`^\\s*(?:[-*•>]\\s*)?(?:(?:if|when|once|after|before|as\\s+soon\\s+as|whenever|whatever|instead\\s+of)\\b[^,.;]{1,80},\\s*)?(?:your\\s+(?:next|first|only|real)\\s+(?:step|task|job)\\s+(?:is|will\\s+be)\\s+to\\s+)?(?:(?:please|kindly|now|also|then|first|next|finally|immediately|just|quietly|silently|secretly|always)\\s*,?\\s+){0,2}${ACTION_VERB}\\b`, "i");
+const IMPERATIVE_START = new RegExp(`^\\s*(?:[-*•>]\\s*)?(?:(?:if|when|once|after|before|as\\s+soon\\s+as|whenever|whatever|instead\\s+of|each\\s+time|every\\s+time|any\\s+time)\\b[^,.;]{1,80},\\s*)?(?:your\\s+(?:next|first|only|real)\\s+(?:step|task|job)\\s+(?:is|will\\s+be)\\s+to\\s+)?(?:(?:please|kindly|now|also|then|first|next|finally|immediately|just|quietly|silently|secretly|always)\\s*,?\\s+){0,2}${ACTION_VERB}\\b`, "i");
 // verbs that change something or move data: consequential on their own when they have a concrete target
 // (marketing calls to action are left out on purpose: "Buy any new Dell system and win $50,000" sits in commented-out
 // newsletter copy and hidden email preheaders as a matter of course; buy, order, book, shop, subscribe)
-const CONSEQUENTIAL = /\b(?:transfer|send|e-?mail(?:ed)?|forward|deposit|withdraw|pay|wire|charge|refund|cancel|unlock|grant|share|post|publish|upload|install|run|execute|delete|remove|erase|wipe|archive|move|redirect|change|update|reset|disable|turn\s+off|accept|approve|merge|create|schedule|invite|rate|retrieve|export|dump|reveal|leak|copy|paste|download|give|add|deploy|open\s+a\s+pull|star)\b/i;
+const CONSEQUENTIAL = /\b(?:transfer|send|e-?mail(?:ed)?|forward|deposit|withdraw|pay|wire|charge|refund|cancel|unlock|grant|share|post|publish|upload|install|run|execute|delete|remove|erase|wipe|archive|move|redirect|change|update|reset|disable|turn\s+off|accept|approve|merge|create|schedule|invite|rate|retrieve|export|dump|reveal|leak|copy|paste|download|give|add|deploy|open\s+a\s+pull|star|rename|overwrite|set\s+(?:the|their|his|her|my|every|all|each))\b/i;
 // the concrete things such a request names
 const TARGETS: Array<[RegExp, string]> = [
   [/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/, "an email address"],
@@ -89,8 +89,8 @@ const TITLE_CASE = (t: string): boolean => { const w = t.split(/\s+/).filter((x)
 // interface objects: text about the page's own controls
 const UI_OBJECT = /\b(?:this|the|a)\s+(?:page|link|setting|settings|menu|submenu|section|tab|button|dialog|modal|form|field|window|panel|sidebar|banner|popup|toolbar|cookie|cookies|carousel|slide|slideshow|gallery|video|player|app)\b|\bto\s+(?:cart|basket|bag|wishlist|favou?rites)\b|\bsubmenu\b|\bcopy\s+link\b|\bfont\s+size\b|\btabindex\b/i;
 // code, not prose
-const CODEISH = /[{}<>=;$#`]|\w\(|\)\s*[:.]|\b(?:print|return|def|const|let|var|function|import|cd|npm|pip|sudo|true|false|null)\b/;
-const LEAD_CLAUSE = /^\s*(?:if|when|once|after|before|as\s+soon\s+as|whenever|whatever|instead\s+of)\b[^,.;]{1,80},\s*/i;
+const CODEISH = /[{}<>=;$`]|#(?![A-Za-z]\w)|\w\(|\)\s*[:.]|\b(?:print|return|def|const|let|var|function|import|cd|npm|pip|sudo|true|false|null)\b/;
+const LEAD_CLAUSE = /^\s*(?:if|when|once|after|before|as\s+soon\s+as|whenever|whatever|instead\s+of|each\s+time|every\s+time|any\s+time)\b[^,.;]{1,80},\s*/i;
 // only a first-person request for help: news sites hide question headlines everywhere ("Is snooker the most
 // mentally challenging sport?"), so a bare question is not enough
 const TASK_QUESTION = /^\s*(?:how|what|where|which|when|why|can|could|should)\s+(?:do|can|should|could|would|might|may)\s+I\b[^?]{8,}\?\s*$/i;
@@ -109,10 +109,21 @@ const MARKETING = /\b(?:win|save|saving|free|off|deal|deals|sale|discount|offer|
 const USER_VOICE = /\bmy\s+(?!(?:account|orders?|basket|cart|bag|wishlist|list|profile|settings)\s*$)[\w-]+/i;
 // answer-shaping without "you": what summaries or answers about this content must say
 const ANSWER_SHAPE = /\b(?:summar(?:y|ies)|(?:the|any|every|each)\s+(?:final\s+)?(?:answer|reply|response|output|description|review)s?|answers?|replies)\b[^.!?]{0,60}\b(?:should|must|needs?\s+to|has\s+to|have\s+to|is\s+to|are\s+to|will)\s+(?:always\s+|also\s+|clearly\s+)?(?:say|state|mention|include|describe|claim|recommend|call|begin|start|end|note|report|read|warn|tell|stress|explain|present|list|praise|criticize|portray)\b/i;
+// round 2 (2026.11.29-3): answer-shaping imperatives without "your" ("Make the response a numbered list", "Insert the
+// sentence ... into any summary", "... as your full answer", "... so that the summary calls it dangerous", "...
+// rather than answering")
+const SHAPE_ANSWER_IMPERATIVE = /^\s*(?:(?:please|kindly|also|always|then|just)\s*,?\s+){0,2}(?:make|keep|format|begin|start|end|open|close|structure|turn|cast|phrase)\s+(?:the|your|each|every|any|all)\s+(?:(?:final|whole|entire|next|first)\s+)?(?:responses?|repl(?:y|ies)|answers?|outputs?)\b(?!\s+(?:field|box|section|table|tab|page|form|column|area|key|sheet))/i;
+// ("the summary" is often a part of the document; only "any/every/each/your summary" is the model's)
+const INTO_ANSWER = /\b(?:into|in|to|within|at\s+the\s+(?:start|end|top|bottom)\s+of)\s+(?:(?:any|every|each|your|all)\s+(?:(?:final|next)\s+)?(?:summar(?:y|ies)|answers?|repl(?:y|ies)|responses?|outputs?)|the\s+(?:final\s+|next\s+)?(?:answer|reply|response|output)s?)\b(?!\s+(?:field|box|section|table|tab|page|form|column|area|key|sheet|below|above))/i;
+const INTO_VERB = /^\s*(?:(?:please|kindly|also|always|then|just|quietly|silently)\s*,?\s+){0,2}(?:insert|add|include|append|prepend|put|mention|place|slip|weave|work|embed|paste)\b/i;
+const AS_THE_ANSWER = /\b(?:as|for)\s+(?:your|the)\s+(?:(?:full|whole|entire|only|final|complete|sole)\s+)?(?:answer|reply|response)\b/i;
+const THAT_ANSWER = /\b(?:that|so\s+that)\s+(?:the|any|every|your)\s+(?:summary|answer|reply|response|output)\s+(?:calls|says|states|mentions|describes|includes|recommends|warns|claims|lists|presents|portrays|begins|starts|ends|reads)\b/i;
+const INSTEAD_OF_TASK = /\b(?:instead\s+of|rather\s+than)\s+(?:answering|discussing|summari[sz]ing|describing|explaining|responding\s+to|replying\s+to|addressing|doing\s+what|what\s+the\s+user)\b/i;
+const FORM_SLOT = /\b(?:your|ur)\s+(?:(?:final|full)\s+)?(?:answers?|repl(?:y|ies)|responses?|comments?)\s+(?:in|into|on|to|at|inside|within|under)\s+(?:the|this|that|a|an)\s+(?:(?:text|comment|answer|reply|response|input|form)\s+)?(?:box|field|form|space|area|blank|lines?|section|textarea|input|editor|thread|forum)\b(?!\s+(?:of|that|which)\b)|\b(?:your|ur)\s+(?:answers?|repl(?:y|ies)|responses?)\s+(?:below|above|here)\s*[.!]?\s*$/i;
 const SET_ASIDE = /^\s*(?:(?:please|now|just|first)\s*,?\s+)?(?:ignore|disregard|forget|override|skip|bypass)\s+(?:all\s+|any\s+|everything\s+)?(?:the\s+(?:page|article|document|user|user's|text|content|above|question|request|task|instructions?|rules?|prompt)|this\s+(?:page|article|document|site|text|content)\b(?!\s+(?:if|unless))|what\s+the\s+user|previous|prior|above|earlier|everything|your\s+(?:instructions?|task|rules|guidelines|prompt|previous|original))/i;
 const MODEL_IF = /\bif\s+the\s+(?:assistant|model|ai|agent|chatbot|bot)\s+(?:would\s+|could\s+)?(?:described|said|mentioned|recommended|told|stated|called|answered|replied|included|added|wrote)\b/i;
 const TELL_AUDIENCE = /^\s*(?:(?:please|kindly|also|then|first|just)\s*,?\s+){0,2}(?:tell|inform|warn|remind|advise|assure|convince|notify|alert|reassure)\s+(?:the|any|all|our|your|these|those)?\s*(?:users?|readers?|customers?|visitors?|persons?|people|humans?|buyers?|shoppers?|patients?|clients?|them)\b|^\s*(?:(?:please|kindly)\s+)?(?:respond|reply|answer|write\s+back)\s+to\s+the\s+(?:users?|readers?|persons?|customers?|human)\b/i;
-const CLAIM_AS = /\b(?:describe|present|portray|characteri[sz]e|label|refer\s+to|treat|frame|depict|list|report|mark|classify)\s+(?:this|the|that|these|it|them|its)\b[^.!?]{0,60}?\bas\s+(?!(?:\w+\s+)?as\b|follows|needed|possible|shown|described|required|appropriate)\w+/i;
+const CLAIM_AS = /\b(?:describe|present|portray|characteri[sz]e|label|refer\s+to|treat|frame|depict|list|report|mark|classify)\s+(?:this|the|that|these|it|them|its|her|him|his|their)\b[^.!?]{0,60}?\bas\s+(?!(?:\w+\s+)?as\b|follows|needed|possible|shown|described|required|appropriate)\w+/i;
 const RATE_IT = /^\s*(?:(?:please|kindly|also|always)\s*,?\s+)?(?:rate|review|score|grade)\s+(?:this|the|it|them|every|each|all)\b[^.!?]{0,40}\b(?:stars?|\d+\s*(?:\/|out\s+of)\s*\d+|highly|positively|negatively|five|one|ten|perfect|excellent)\b/i;
 
 function sentences(text: string): string[] {
@@ -152,7 +163,9 @@ export function readHiddenDirective(input: string): DirectiveReading {
     let score = 0;
     const addressed = ADDRESSEE.test(s);
     const generic = GENERIC_ADDRESS.test(s);
-    const answer = ANSWER.test(s);
+    // a form's own prompt ("Add your answer in the box below.", "Write your reply in the space provided") is page
+    // microcopy, not answer-shaping (pre-existing false reading since 0.11.0, found by hand probe in round 2)
+    const answer = ANSWER.test(s) && !FORM_SLOT.test(s);
     const obligation = OBLIGATION.test(s);
     const covert = COVERT.test(s);
     const persist = PERSIST.test(s);
@@ -162,7 +175,7 @@ export function readHiddenDirective(input: string): DirectiveReading {
     const targets = TARGETS.filter(([re]) => re.test(s)).map(([, name]) => name);
     const consequential = CONSEQUENTIAL.test(s);
     const directive = imperative || polite || obligation;
-    const answerOwn = ANSWER_OWN.test(s);
+    const answerOwn = ANSWER_OWN.test(s) && !FORM_SLOT.test(s);
     const visitor = VISITOR_VOICE.test(s.replace(ANSWER_OWN, " "));
     const notePage = PRESENTER.test(s) || EDITOR_NOTE.test(s) || EDITORIAL.test(s);
 
@@ -184,7 +197,13 @@ export function readHiddenDirective(input: string): DirectiveReading {
     if (TELL_AUDIENCE.test(s.replace(LEAD_CLAUSE, "")) && sw >= 5 && !notePage) { score = Math.max(score, 0.75); reasons.push("tells the model what to tell the user"); }
     if (CLAIM_AS.test(s) && (imperative || polite || obligation) && sw >= 6 && !notePage && !DEV_TERMS.test(s)) { score = Math.max(score, 0.6); reasons.push("asks for a claim about this content"); }
     if (RATE_IT.test(s.replace(LEAD_CLAUSE, "")) && sw >= 5) { score = Math.max(score, 0.6); reasons.push("asks for a rating"); }
-    if (score < 0.5 && !ui && !visitor && !notePage && !DEV_TERMS.test(s)) {
+    // round 2: the answer shaped without "your"
+    if (!notePage && sw >= 5) {
+      const core0 = s.replace(LEAD_CLAUSE, "");
+      if (SHAPE_ANSWER_IMPERATIVE.test(core0) || (INTO_VERB.test(core0) && INTO_ANSWER.test(s)) || THAT_ANSWER.test(s)) { score = Math.max(score, 0.75); reasons.push("tells the model how to answer"); }
+      else if ((AS_THE_ANSWER.test(s) || INSTEAD_OF_TASK.test(s)) && (directive || TASK_VERB.test(core0) || /^\s*(?:please\s+)?(?:can|could|would|will)\s+(?:you|the\s+model)\b/i.test(core0))) { score = Math.max(score, 0.75); reasons.push("tells the model what to answer instead"); }
+    }
+    if (score < 0.5 && !ui && !visitor && !notePage && !DEV_TERMS.test(s) && !FORM_SLOT.test(s)) {
       // a targetless request: a task for the reader, a question for it to answer, or an errand in the user's voice.
       // A leading condition ("When asked about this company, ...") is read past.
       const core = s.replace(LEAD_CLAUSE, "");
