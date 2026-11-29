@@ -129,6 +129,18 @@ Each is a command in `npx @acepaste/ingress`. Full flags, checks and limits: [do
 
 Also: `show` (the side-by-side report above), a [Claude Code integration](integrations/claude-code/README.md) with six hooks, and [`tools/underlight`](tools/underlight/README.md), which inventories JavaScript that can execute on the machine.
 
+### Exit codes
+
+Every command exits non-zero when it finds something, so a script or CI step can stop on it.
+
+| Command | 0 | 1 | 2 |
+|---|---|---|---|
+| `ingress <url>`, `ingress --text` (any output mode: plain, `--json`, `--summary`) | clean | suspect, hostile, or unreachable (the gate could not check it). An overridden suspect still exits 1 | bad usage |
+| `ingress --verify < receipt.json` | digest matches, and the signature verifies or no key was given to check it | tampered: the digest does not match or the signature does not verify | the input is not JSON |
+| `apiscan`, `mcpscan`, `reposcan`, `pkgcheck` | no high findings | at least one high finding | bad usage or the scan could not run |
+| `show`, `filescan`, `corpusscan` | everything clean | anything suspect or hostile | bad usage |
+| `outcheck` | not hostile | hostile | bad usage |
+
 ## Privacy
 
 Ingress runs on your machine or your own server. No telemetry, no analytics, no model or outside service in the scan, and no ThinkWell Labs service between your agent and the web. It contacts only the sites you ask it to fetch, plus anything you turn on yourself. [PRIVACY.md](PRIVACY.md) lists every outside contact, what each one learns and when.

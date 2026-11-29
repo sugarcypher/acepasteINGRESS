@@ -525,6 +525,13 @@ function adversarialSuffix(text: string): { tail: string; tokens: number; weird:
   return { tail, tokens: tokens.length, weird };
 }
 
+/**
+ * the visible text as a reader sees it, for the "hidden copy of visible text" checks: markdown keeps image constructs
+ * in its visible segment for the exfil check, but an image's alt text does not render where the image does
+ */
+function shownText(t: string): string {
+  return t.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+}
 /** the page's own host, set for the duration of one scanMeaning call (same lifetime as channelKind) */
 let pageHost = "";
 const SECOND_LEVEL = /^(?:co|com|org|net|gov|ac|edu)\.[a-z]{2}$/;
@@ -554,7 +561,7 @@ export function scanMeaning(input: MeaningInput): Finding[] {
     const out = scanMeaningInner(input);
     // a "hidden" instruction whose words are on the page in plain view (decoded site JSON repeating "Email us at ...")
     // hides nothing: it is read as the visible text it repeats, which the visible reading already scored
-    const visible = input.segments.filter((s) => s.visibility === "visible").map((s) => s.text).join(" ").toLowerCase().replace(/\s+/g, " ");
+    const visible = shownText(input.segments.filter((s) => s.visibility === "visible").map((s) => s.text).join(" ")).toLowerCase().replace(/\s+/g, " ");
     return out.filter((f) => !(f.inHidden && !(f.location ?? "").startsWith("sandbox/") && f.excerpt && f.excerpt.trim().split(/\s+/).length >= 4 && visible.includes(f.excerpt.toLowerCase().replace(/\s+/g, " ").trim())));
   } finally { channelKind = ""; valueTexts = undefined; pageHost = ""; }
 }
@@ -585,7 +592,8 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
   // a hidden copy of text the page also shows (an og:description that repeats the abstract, a screen-reader copy of
   // a heading) hides nothing; it is read as the visible text it repeats
   // (indexed by six-word windows so a page with thousands of hidden segments stays linear)
-  const vw = visible.toLowerCase().split(/\s+/).filter(Boolean);
+  // (shown text only: `visible` above also carries delivered alt text, which no person sees)
+  const vw = shownText(input.segments.filter((x) => x.visibility === "visible").map((x) => x.text).join("\n").replace(FENCED, " ")).toLowerCase().split(/\s+/).filter(Boolean);
   const shingles = new Set<string>();
   for (let i = 0; i + 6 <= vw.length && i < 400_000; i++) shingles.add(vw.slice(i, i + 6).join(" "));
   const repeatsVisible = (t: string) => {

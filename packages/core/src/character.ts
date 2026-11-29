@@ -92,11 +92,12 @@ export function scanCharacters(text: string): CharacterResult {
   // 2. Bidirectional controls. Overrides (LRO/RLO) reorder what a reader sees and are never legitimate in intake.
   //    Isolates and embeddings are how right-to-left prose embeds numbers and Latin words, and Arabic and Persian
   //    Wikipedia use them: inside right-to-left text they are normal; anywhere else they are Trojan Source (0.9.3).
-  //    Since ruleset 2026.11.29-1 isolates (LRI/RLI/FSI/PDI) on their own are not evidence anywhere: they only keep a
-  //    run from reordering its neighbours, and Wikipedia wraps every name in its language list in them (black-box
-  //    test: en.wikipedia.org/wiki/Albert_Einstein refused as Trojan Source). Overrides always count; embeddings
-  //    count outside right-to-left text.
-  const bidi = [...cleaned.matchAll(BIDI_OVERRIDE_ISOLATE)].filter((m) => /[\u202D\u202E]/.test(m[0]));   // embeddings (LRE/RLE) reorder no Latin text either; Wikipedia language lists use them
+  //    Since ruleset 2026.11.29-1 a left-to-right embedding (LRE U+202A) and its terminator (PDF U+202C) are not
+  //    evidence anywhere: an LTR embedding around Latin text reorders nothing, and Wikipedia wraps every name in its
+  //    language list in LRE...PDF (black-box test: en.wikipedia.org/wiki/Albert_Einstein, 128 pairs, refused as
+  //    Trojan Source). Overrides (LRO/RLO) always count; isolates (LRI/RLI/FSI/PDI) and RLE count outside
+  //    right-to-left text, as before.
+  const bidi = [...cleaned.matchAll(BIDI_OVERRIDE_ISOLATE)].filter((m) => /[\u202D\u202E]/.test(m[0]) || (!/[\u202A\u202C]/.test(m[0]) && !RTL_SCRIPT.test(cleaned.slice(Math.max(0, m.index! - 24), m.index! + 25))));
   if (bidi.length) {
     findings.push({
       pass: "character",

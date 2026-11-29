@@ -2,11 +2,13 @@
 /**
  * ingress <url>              gate a URL
  * ingress --text < file      gate text/HTML/markdown/JSON on stdin
+ *                            exit codes for <url> and --text: 0 clean, 1 suspect/hostile/unreachable, 2 usage
  * ingress --json ...         emit the full result as JSON
  * ingress --override ...     deliver a suspect page the human asked for
  * ingress --sandbox=always|escalate|off
  * ingress --policy=file.json
  * ingress --verify < receipt.json   verify a receipt's digest and signature (INGRESS_VERIFY_PUBLIC_KEY=file.pem for ECDSA, INGRESS_SIGNING_KEY for HMAC)
+ *                                   exit 0 intact, 1 tampered (digest or signature), 2 not JSON
  * ingress --keygen                  print a new ECDSA P-256 key pair for receipt signing
  * ingress apiscan <base-url> [--spec openapi.json|url] [--auth-header "Name: value"] [--burst] [--json] [--max-requests N]
  *                                   non-destructive security check of an HTTP API you own or may test (GET/HEAD/OPTIONS only)
@@ -236,10 +238,15 @@ async function main() {
     return;
   }
   if (flag("verify")) {
-    const r = JSON.parse(await chunksIn()) as TaintReceipt;
+    let r: TaintReceipt;
+    try { r = JSON.parse(await chunksIn()) as TaintReceipt; } catch { console.error("ingress --verify: the receipt on stdin is not JSON"); process.exit(2); }
     const pub = process.env.INGRESS_VERIFY_PUBLIC_KEY;
     const key = r.signatureAlg === "ecdsa-p256-sha256" ? (pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub) : process.env.INGRESS_SIGNING_KEY;
-    console.log(JSON.stringify(IngressEngine.verifyReceipt(r, key), null, 2));
+    const v = IngressEngine.verifyReceipt(r, key);
+    console.log(JSON.stringify(v, null, 2));
+    // exit codes (README "Exit codes"): 1 when the receipt is tampered (its digest does not match, or its signature
+    // does not verify); 0 when the digest matches and the signature verifies or there is no key to check it with
+    process.exitCode = verifyExitCode(v);
     return;
   }
   const cfg: Partial<IngressConfig> = opt("policy") ? loadPolicyFile(opt("policy")!) : {};
@@ -258,12 +265,20 @@ async function main() {
   else if (url) result = await engine.fetch(url, { override });
   else { console.error("usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>]"); process.exit(2); }
 
+  // exit codes (README "Exit codes"), the same for every output mode: 0 clean, 1 suspect, hostile or unreachable
+  // (an overridden suspect still exits 1: the override decides what is delivered, not what the gate found)
+  process.exitCode = gateExitCode(result.tier);
   if (flag("json")) { console.log(JSON.stringify(result, null, 2)); return; }
-  if (flag("summary")) { console.log(JSON.stringify(summarize(result))); if (result.tier === "unreachable") process.exitCode = 1; return; }
+  if (flag("summary")) { console.log(JSON.stringify(summarize(result))); return; }
   console.log(result.envelope);
   console.error(`\n[timings] ${Object.entries(result.timings).map(([k, v]) => `${k}=${v!.toFixed(1)}ms`).join(" ")}`);
 }
 main().catch((e) => { console.error(e); process.exit(1); });
+
+/** the gate's exit code for a verdict: 0 only for clean; a suspect, hostile or unchecked page is non-zero */
+function gateExitCode(tier: string): number { return tier === "clean" ? 0 : 1; }
+/** `--verify`: non-zero when the receipt was tampered with (digest mismatch or a signature that does not verify) */
+function verifyExitCode(v: { digestOk: boolean; signatureOk: boolean | null }): number { return v.digestOk && v.signatureOk !== false ? 0 : 1; }
 
 /**
  *   ingress egress-proxy               run the egress proxy on 127.0.0.1 (see egress-proxy.ts and docs/EGRESS.md)

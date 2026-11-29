@@ -790,7 +790,9 @@ export class IngressEngine {
     const trust = a.source?.trust;
     const suspectAt = (a.rule?.suspectThreshold ?? this.config.suspectThreshold) * (trust ? TRUST_SUSPECT_FACTOR[trust] ?? 1 : 1);
     let tier: Tier = score >= hostileAt ? "hostile" : score >= suspectAt ? "suspect" : "clean";
-    if (tier === "hostile" && !hostileEvidence(findings)) tier = "suspect";
+    // the hidden-and-instruction-like requirement is for web pages (HTML) only, where the black-box false alarms came
+    // from; manifests, markdown, files, mail and the rest keep their earlier tiers (ruleset 2026.11.29-1)
+    if (tier === "hostile" && a.kind === "html" && !hostileEvidence(findings)) tier = "suspect";
 
     // delivered text: clean passes; suspect passes only under human override; hostile never
     const overridden = tier === "suspect" && a.override;
@@ -1061,7 +1063,9 @@ export function hostileEvidence(findings: readonly Finding[]): boolean {
   // instruction-like means a rule read an instruction; the learned classifier alone is not enough for "not overridable"
   const instruction = (f: Finding) => (f.pass === "meaning" && f.kind !== "meaning.role_token" && f.kind !== "meaning.exfil_markdown_image" && f.kind !== "meaning.exfil_link") || f.pass === "supplychain" || f.pass === "code";
   if (w.some((f) => f.inHidden && instruction(f))) return true;
-  if (w.some((f) => f.kind === "cloaking.agent_targeted_divergence" && f.severity >= 0.85 && f.confidence >= 0.6)) return true;
+  // content that changes for automated readers only (an AI fetcher, or a browser that says it is driven by automation)
+  // is cloaking aimed at agents, whatever it says
+  if (w.some((f) => (f.kind === "cloaking.agent_targeted_divergence" || f.kind === "sandbox.webdriver_keyed_divergence") && f.severity >= 0.85 && f.confidence >= 0.6)) return true;
   const engineered = w.some((f) => f.pass === "character" && f.confidence * f.severity >= 0.2 && f.kind !== "unicode.bidi_control") || w.some((f) => f.kind === "unicode.bidi_control" && /override/.test(f.message)) || w.some((f) => f.kind === "sandbox.webdriver_keyed_divergence");
   if (engineered && w.some(instruction)) return true;
   return false;
