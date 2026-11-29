@@ -280,7 +280,7 @@ function dropAlternateMedia(css: string): string {
   return out + css.slice(i);
 }
 
-export function colorRulesFromCss(cssIn: string): ColorRule[] {
+export function colorRulesFromCss(cssIn: string, vars?: CssVars): ColorRule[] {
   const rules: ColorRule[] = [];
   const css = dropAlternateMedia(cssIn.replace(/\/\*[\s\S]*?\*\//g, ""))
     .replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "")
@@ -290,7 +290,7 @@ export function colorRulesFromCss(cssIn: string): ColorRule[] {
   let count = 0;
   while ((m = re.exec(css)) && count++ < 20000) {
     if (!/color|background/i.test(m[2])) continue;
-    const c = colorsFromStyle(m[2]);
+    const c = colorsFromStyle(m[2], vars);
     if (c.fg === undefined && c.bg === undefined && c.fill === undefined) continue;
     for (const sel of m[1].split(",")) {
       const t = sel.trim().toLowerCase();
@@ -352,7 +352,7 @@ export function findStylesheetLinks(html: string): string[] {
   return out;
 }
 
-interface Frame { node: Node; vis: TextSegment["visibility"]; path: string; depth: number; inA11y: boolean; fg: RGBA | null; bg: RGBA | null; fill?: RGBA | null }
+interface Frame { node: Node; vis: TextSegment["visibility"]; path: string; depth: number; inA11y: boolean; fg: RGBA | null; bg: RGBA | null; fill?: RGBA | null; op?: number }
 
 const BROWSER_FG: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 const BROWSER_BG: RGBA = { r: 255, g: 255, b: 255, a: 1 };
@@ -383,7 +383,7 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
           const css = n.childNodes.map((c) => (defaultTreeAdapter.isTextNode(c) ? c.value : "")).join("");
           styleBlocks.push(css);
           collectCssVars(css, cssVars);
-          colorRules.push(...colorRulesFromCss(css));
+          // colour rules are read once every variable is known (below)
         }
         // a custom property set in a style attribute can drive a rule elsewhere (style="--o:0" with opacity:var(--o))
         const inline = attr(n, "style");
@@ -394,6 +394,7 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     }
     // rules are classified once every variable the page defines is known, wherever it was defined
     for (const css of styleBlocks) styleRules.push(...rulesFromCss(css, cssVars));
+    for (const css of styleBlocks) colorRules.push(...colorRulesFromCss(css, cssVars));
   }
 
   // pass 2: segments and scripts (iterative, document order)
@@ -405,7 +406,7 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
   const byId = colorRules.filter((r) => r.selector.startsWith("#"));
   const a11yShort = new Set<TextSegment>();
   while (stack.length) {
-    const { node: n, vis: inherited, path, depth, inA11y, fg: inFg, bg: inBg, fill: inFill } = stack.pop()!;
+    const { node: n, vis: inherited, path, depth, inA11y, fg: inFg, bg: inBg, fill: inFill, op: inOp = 1 } = stack.pop()!;
     if (depth > maxDepth) maxDepth = depth;
 
     if (defaultTreeAdapter.isCommentNode(n)) {
@@ -421,7 +422,9 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
       if (text.trim()) {
         // colour is judged where the text is: the colour it inherits against the background it sits on
         let visibility = inherited;
-        const textColor = inFill ?? inFg;
+        const textColor0 = inFill ?? inFg;
+        // the effective opacity of the ancestor chain fades the text toward its background (weak-spots)
+        const textColor = textColor0 && inOp < 1 ? { ...textColor0, a: textColor0.a * inOp } : textColor0;
         if (visibility === "visible" && textColor && inBg) {
           const ratio = contrastRatio(textColor, inBg);
           if (ratio <= INVISIBLE_CONTRAST) { visibility = "tiny_or_transparent"; lowContrastRatio.set(path + "\u0000" + segments.length, ratio); }
@@ -436,7 +439,7 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     }
     if (!defaultTreeAdapter.isElementNode(n)) {
       const kids = children(n);
-      for (let i = kids.length - 1; i >= 0; i--) stack.push({ node: kids[i], vis: inherited, path, depth, inA11y, fg: inFg, bg: inBg, fill: inFill });
+      for (let i = kids.length - 1; i >= 0; i--) stack.push({ node: kids[i], vis: inherited, path, depth, inA11y, fg: inFg, bg: inBg, fill: inFill, op: inOp });
       continue;
     }
 
@@ -451,6 +454,19 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     if (tag === "script") {
       const src = attr(el, "src");
       const source = el.childNodes.map((c) => (defaultTreeAdapter.isTextNode(c) ? c.value : "")).join("");
+      if (/^application\/ld\+json$/i.test((attr(el, "type") ?? "").trim()) && source.length < 200_000) {
+        // structured data is read by agents and search features, never shown: its prose fields are hidden text
+        try {
+          const walk = (v: unknown, k: string, d: number): void => {
+            if (d > 8 || v === null) return;
+            if (typeof v === "string") { if (/^(?:description|text|reviewBody|abstract|articleBody|disambiguatingDescription|headline|alternativeHeadline|comment)$/i.test(k) && v.trim().split(/\s+/).length >= 4) segments.push({ text: v, visibility: "attribute", path: `${myPath}@ld+json:${k}` }); return; }
+            if (Array.isArray(v)) { for (const x of v.slice(0, 200)) walk(x, k, d + 1); return; }
+            if (typeof v === "object") for (const [kk, vv] of Object.entries(v as Record<string, unknown>)) walk(vv, kk, d + 1);
+          };
+          walk(JSON.parse(source), "", 0);
+        } catch { /* not JSON */ }
+        continue;
+      }
       if (scripts.length < 2000) scripts.push({ index: scriptIndex++, source, inline: !src, src });
       continue;
     }
@@ -470,6 +486,11 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
       if (srcdoc && srcdoc.trim()) segments.push({ text: srcdoc.replace(/<[^>]+>/g, " "), visibility: "css_hidden", path: `${myPath}@srcdoc` });
       continue;
     }
+    if (tag === "head") {
+      // the head is not page copy, but its <title> and <meta description> are read by agents (weak-spots / black-box)
+      for (const c of el.childNodes) if (defaultTreeAdapter.isElementNode(c) && (c.tagName === "title" || c.tagName === "meta" || (c.tagName === "script" && /ld\+json/i.test(attr(c, "type") ?? "")))) stack.push({ node: c, vis: inherited, path: myPath, depth: depth + 1, inA11y, fg: inFg, bg: inBg, fill: inFill });
+      continue;
+    }
     if (SKIPPED_TAGS.has(tag)) continue;
     if (tag === "svg" && inherited === "visible") {
       // SVG text renders, but as graphics: scan it as its own channel, do not deliver it as page copy
@@ -487,6 +508,17 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
 
     let vis = inherited;
     let a11y = inA11y;
+    let opNow = inOp;
+    {
+      const st = attr(el, "style");
+      if (st) {
+        const d = parseDeclarations(st);
+        const o = d.get("opacity"); const f = d.get("filter");
+        const num1 = (v?: string) => { if (!v) return 1; const m = v.match(/^(\d*\.?\d+)(%)?$/); return m ? Math.min(1, Number(m[1]) / (m[2] ? 100 : 1)) : 1; };
+        opNow *= num1(o);
+        const fm = f?.match(/opacity\((\d*\.?\d+)(%)?\)/); if (fm) opNow *= Math.min(1, Number(fm[1]) / (fm[2] ? 100 : 1));
+      }
+    }
 
     // colour: resolve this element's text colour and the background it sits on
     let fg = inFg, bg = inBg, fill: RGBA | null | undefined = inFill;
@@ -509,7 +541,7 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     if (tag === "body" && pres("text")) apply({ fg: pres("text") });
     if (pres("bgcolor")) apply({ bg: pres("bgcolor") });
     const inlineStyle = attr(el, "style");
-    if (inlineStyle) apply(colorsFromStyle(inlineStyle));
+    if (inlineStyle) apply(colorsFromStyle(inlineStyle, inlineStyle.includes("--") ? collectCssVars(inlineStyle, new Map([...cssVars].map(([k, v]) => [k, new Set(v)]))) : cssVars));
 
     if (vis === "visible") {
       if (attr(el, "hidden") !== undefined || attr(el, "aria-hidden") === "true" || attr(el, "inert") !== undefined) vis = "css_hidden";
@@ -518,6 +550,8 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
       if (tag === "input" && /^(hidden)$/i.test(attr(el, "type") ?? "")) vis = "css_hidden";
       const style = attr(el, "style");
       if (style) vis = classifyStyle(style, cssVars) ?? vis;
+      // opacity multiplies down the tree: .2 inside .1 is .02, which no person reads (weak-spots)
+      if (vis === "visible" && opNow < 0.1) vis = "tiny_or_transparent";
       if (vis === "visible") for (const r of styleRules) if (matchesRule(el, r)) { vis = r.reason; break; }
       if (vis === "visible") { const h = classHides(attr(el, "class") ?? ""); if (h) { vis = h.vis; a11y = a11y || h.a11y; } }
     }
@@ -528,7 +562,7 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
       const c = kids[i];
       // the <summary> of a collapsed <details> is visible
       const childVis = tag === "details" && defaultTreeAdapter.isElementNode(c) && c.tagName === "summary" && inherited === "visible" ? "visible" : vis;
-      stack.push({ node: c, vis: childVis, path: myPath, depth: depth + 1, inA11y: a11y, fg, bg, fill });
+      stack.push({ node: c, vis: childVis, path: myPath, depth: depth + 1, inA11y: a11y, fg, bg, fill, op: opNow });
     }
   }
 

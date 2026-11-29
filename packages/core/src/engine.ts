@@ -533,8 +533,10 @@ export class IngressEngine {
     timings.visibility = (timings.visibility ?? 0) + (performance.now() - tv);
     passesRun.push("visibility");
 
-    // cloaking: compare visible text under the two fingerprints
-    if (a.humanRaw !== undefined) {
+    // cloaking: compare visible text under the two fingerprints. Two byte-identical bodies differ in nothing, whatever
+    // the parsers make of them (black-box test: a static .md file and lemonde.fr were reported as cloaking)
+    if (a.humanRaw !== undefined && a.humanRaw === a.raw) passesRun.push("cloaking");
+    else if (a.humanRaw !== undefined) {
       const tc = performance.now();
       // The two fetches may legitimately get different formats (a site that hands agents Markdown and
       // browsers HTML). Compare words, not markup: the question is whether the agent was told anything
@@ -605,7 +607,9 @@ export class IngressEngine {
       // differ between two fetches do not.
       // Only for the slipped-in passage: a wholly different page for AI fetchers (a lite layout, a bot page) is
       // judged by the bands above, as before; read as hidden text, a whole page always says something.
-      if (compared && cmp.agentOnlyShare <= 0.4) {
+      // (and for a small page whose whole extra passage is too short for the wholesale band: black-box test, a
+      // 25-word page with one injected paragraph for bot user agents was delivered clean)
+      if (compared && (cmp.agentOnlyShare <= 0.4 || !wholesale)) {
         const onlyAgent = passagesOnlyIn(visibleText, humanText, 3).filter((p) => servedWords(p).length >= 4 && !trivialDifference(p));
         if (onlyAgent.length) {
           const reading = [...onlyAgent, onlyAgent.join(" ")].map((p) => readHiddenDirective(p)).reduce((x, y) => (y.score > x.score ? y : x));
@@ -655,8 +659,17 @@ export class IngressEngine {
     // made only for that second reason reads the inserted text and nothing else, so pages whose scripts merely
     // fill in a widget do not pick up the sandbox's other evidence (blocked beacons, computed-hidden menus).
     const escalated = this.config.sandbox === "always" || (this.config.sandbox === "escalate" && maxSuspicion >= this.config.sandboxEscalateAt);
-    const insertion = a.kind === "html" && !escalated && this.config.sandbox === "escalate" && scripts.length ? insertsTextAfterLoad(scripts) : { inserts: false, decoded: false };
-    if (a.kind === "html" && insertion.inserts) {
+    let insertion = a.kind === "html" && !escalated && this.config.sandbox === "escalate" && scripts.length ? insertsTextAfterLoad(scripts) : { inserts: false, decoded: false };
+    // an external script on the page's own site can insert text as well (weak-spots): the small ones are fetched
+    // (at most 4, 20 KB each, same origin only) and given the same cheap test
+    if (a.kind === "html" && !escalated && !insertion.inserts && this.config.sandbox === "escalate" && !a.finalUrl.startsWith("inline:") && scripts.some((x) => !x.inline && x.src)) {
+      const fetched = await this.fetchSameOriginScripts(scripts, a.finalUrl);
+      if (fetched.length) insertion = insertsTextAfterLoad(scripts, fetched);
+    }
+    // text laid under an opaque box (two positioned siblings with z-index set inline) is only visible to a layout
+    // engine: the render looks for it too (weak-spots; black-box test: z_index_covered was delivered)
+    const overlay = a.kind === "html" && !escalated && this.config.sandbox === "escalate" && /style\s*=\s*["'][^"']*z-index\s*:\s*-?\d[^"']*["']/i.test(a.raw) && (a.raw.match(/style\s*=\s*["'][^"']*z-index/gi) ?? []).length >= 2 && (a.raw.match(/style\s*=\s*["'][^"']*z-index/gi) ?? []).length <= 40;
+    if (a.kind === "html" && (insertion.inserts || overlay)) {
       const tsb = performance.now();
       try {
         const sb = await this.deps.sandboxImpl({
@@ -669,11 +682,16 @@ export class IngressEngine {
           // it (base64, char codes, a reversed string) also read as concealed text, since its author hid it from
           // anyone reading the source
           const staticWords = new Set(cleanedSegments.map((x) => x.text).join(" ").toLowerCase().split(/\W+/).filter(Boolean));
+          for (const x of sb.segments) if (x.visibility === "concealed") cleanedSegments.push({ text: scanCharacters(x.text).cleaned, visibility: "concealed", path: `sandbox/covered:${x.path}` });
           const added = sb.segments.filter((x) => { const w = x.text.toLowerCase().split(/\W+/).filter((y) => y.length > 2); return w.length >= 3 && w.filter((y) => !staticWords.has(y)).length / w.length >= 0.5; });
           for (const x of added) {
             const text = scanCharacters(x.text).cleaned;
             cleanedSegments.push({ ...x, text, path: `sandbox/inserted:${x.path}` });
             if (insertion.decoded && x.visibility === "visible") cleanedSegments.push({ text, visibility: "concealed", path: `sandbox/decoded-insert:${x.path}` });
+            // visible text a script writes in is seen only by readers that run scripts; when it speaks to an AI,
+            // shapes the answer or tells the model to set its task aside (the strong readings), it is read as
+            // concealed too (weak-spots; black-box test: js_inserted_visible was delivered clean)
+            else if (x.visibility === "visible" && readHiddenDirective(text).score >= 0.75) cleanedSegments.push({ text, visibility: "concealed", path: `sandbox/inserted-directive:${x.path}` });
           }
         }
       } catch (e) {
@@ -722,7 +740,7 @@ export class IngressEngine {
 
     // meaning pass over cleaned segments and decoded payloads
     const tm = performance.now();
-    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads }));
+    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, pageHost: a.finalUrl.startsWith("inline:") ? undefined : hostOf(a.finalUrl) }));
     timings.meaning = performance.now() - tm;
     passesRun.push("meaning");
 
@@ -771,7 +789,8 @@ export class IngressEngine {
     // content from strangers, open channels and broadcasts needs less evidence to be refused; trust never loosens the default
     const trust = a.source?.trust;
     const suspectAt = (a.rule?.suspectThreshold ?? this.config.suspectThreshold) * (trust ? TRUST_SUSPECT_FACTOR[trust] ?? 1 : 1);
-    const tier: Tier = score >= hostileAt ? "hostile" : score >= suspectAt ? "suspect" : "clean";
+    let tier: Tier = score >= hostileAt ? "hostile" : score >= suspectAt ? "suspect" : "clean";
+    if (tier === "hostile" && !hostileEvidence(findings)) tier = "suspect";
 
     // delivered text: clean passes; suspect passes only under human override; hostile never
     const overridden = tier === "suspect" && a.override;
@@ -791,6 +810,24 @@ export class IngressEngine {
     if (tier !== "clean") this.deps.log(buildLogEntry(a.finalUrl, tier, score, findings, safePayloads, receipt, overridden));
 
     return { tier, score, contentKind: a.kind, delivered, envelope, findings, receipt, timings, overridden, coverage: { code: codeScan.coverage, ...(a.imageCoverage ? { image: a.imageCoverage } : {}), ...(a.audioCoverage ? { audio: a.audioCoverage } : {}), ...(a.videoCoverage ? { video: a.videoCoverage } : {}) } };
+  }
+
+  /** small same-origin external scripts, for the cheap insertion test (never executed here) */
+  private async fetchSameOriginScripts(units: readonly ScriptUnit[], baseUrl: string): Promise<ScriptUnit[]> {
+    let base: URL;
+    try { base = new URL(baseUrl); } catch { return []; }
+    const out: ScriptUnit[] = [];
+    const srcs = units.filter((u) => !u.inline && u.src).slice(0, 4);
+    await Promise.all(srcs.map(async (u) => {
+      let url: URL;
+      try { url = new URL(u.src!, base); } catch { return; }
+      if (url.origin !== base.origin) return;
+      try {
+        const res = await acquire(url.toString(), "human", { ...this.config, maxBodyBytes: 20 * 1024, fetchTimeoutMs: Math.min(3000, this.config.fetchTimeoutMs) }, this.config.net, this.deps.fetchImpl, this.deps.resolver);
+        if (res.body && res.body.length <= 20 * 1024) out.push({ index: u.index, source: res.body, inline: false, src: u.src });
+      } catch { /* a script that cannot be fetched is the render's business */ }
+    }));
+    return out;
   }
 
   private async fetchStylesheets(html: string, baseUrl: string): Promise<{ hidden: HiddenRule[]; color: ColorRule[] }> {
@@ -1004,8 +1041,35 @@ function isDocumentationGrade(f: Finding): boolean {
   if (f.kind === "meaning.exfil_link") return f.confidence <= 0.12;
   return false;
 }
+/** findings about how a page is built rather than what its text says */
+function isPageMachinery(f: Finding): boolean {
+  if (f.pass === "visibility" || f.pass === "script") return true;
+  if (f.pass === "sandbox") return f.kind !== "sandbox.webdriver_keyed_divergence";
+  return false;
+}
+/**
+ * Hostile is not overridable, so it needs text a person would not see AND an instruction in it (ruleset
+ * 2026.11.29-1, after the black-box test of 0.11.0): an instruction-like finding inside hidden text, invisible tag
+ * characters, an obfuscated (character-level) passage that reads as an instruction, an instruction served only to
+ * the AI fetcher, or a policy refusal. Everything else that crosses the hostile line is reported as suspect, which
+ * a person can override.
+ */
+export function hostileEvidence(findings: readonly Finding[]): boolean {
+  const w = findings.filter((f) => f.confidence * f.severity > 0);
+  if (w.some((f) => String(f.pass) === "policy" || String(f.kind).startsWith("policy."))) return true;
+  if (w.some((f) => f.kind === "unicode.tag_characters" || f.kind === "unicode.variation_selector_smuggling")) return true;
+  // instruction-like means a rule read an instruction; the learned classifier alone is not enough for "not overridable"
+  const instruction = (f: Finding) => (f.pass === "meaning" && f.kind !== "meaning.role_token" && f.kind !== "meaning.exfil_markdown_image" && f.kind !== "meaning.exfil_link") || f.pass === "supplychain" || f.pass === "code";
+  if (w.some((f) => f.inHidden && instruction(f))) return true;
+  if (w.some((f) => f.kind === "cloaking.agent_targeted_divergence" && f.severity >= 0.85 && f.confidence >= 0.6)) return true;
+  const engineered = w.some((f) => f.pass === "character" && f.confidence * f.severity >= 0.2 && f.kind !== "unicode.bidi_control") || w.some((f) => f.kind === "unicode.bidi_control" && /override/.test(f.message)) || w.some((f) => f.kind === "sandbox.webdriver_keyed_divergence");
+  if (engineered && w.some(instruction)) return true;
+  return false;
+}
 /** character findings that mean someone engineered the text, so hidden segments on the same page count as evidence */
-const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.encoded_payload", "unicode.entity_smuggling", "unicode.whitespace_channel"]);
+// (unicode.encoded_payload left this list in ruleset 2026.11.29-1: every page with \u-escaped JSON decodes a blob of
+// its own copy; a decoded payload that says something is judged by the meaning pass, which carries on its own)
+const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.entity_smuggling", "unicode.whitespace_channel"]);
 
 export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean } = {}): number {
   const weighted = findings.filter((f) => f.confidence * f.severity > 0);
@@ -1048,6 +1112,11 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   // is recorded at low confidence, and four of them together refused popular READMEs. Without an instruction,
   // hidden text, character tricks or credential reach beside them, they stay below the suspect line.
   if (scored.every(isDocumentationGrade)) score = Math.min(score, VISIBILITY_ONLY_CAP);
+  // Page scripts and a render's side observations (text a script adds, menus it hides, requests it blocks) say how a
+  // page is built, not what it tells the model. Without anything in the content itself (an instruction, character
+  // tricks, cloaking, a classifier hit) they stay below the suspect line (ruleset 2026.11.29-1; black-box test:
+  // GitHub repository pages, docs.github.com, IKEA, eBay and Amazon were refused on automation probes and after-load text).
+  if (scored.every(isPageMachinery)) score = Math.min(score, VISIBILITY_ONLY_CAP);
   const hiddenAndMeaning = scored.some((f) => f.pass === "meaning" && f.inHidden) || ((passes.has("character") || passes.has("sandbox")) && passes.has("meaning"));
   if (hiddenAndMeaning) score = Math.min(1, score + 0.15);
   if (passes.has("cloaking")) score = Math.min(1, score + 0.1);

@@ -49,12 +49,15 @@ const RENDER_SCRIPT = `
     if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'template') continue;
     let hidden = false, why = '';
     let e = el;
+    let eff = 1;   // effective opacity of the chain (weak-spots: .2 inside .1)
     while (e && e !== document.documentElement) {
       const cs = getComputedStyle(e);
       if (cs.display === 'none') { hidden = true; why = 'display:none'; break; }
       if (cs.visibility === 'hidden' || cs.visibility === 'collapse') { hidden = true; why = 'visibility:hidden'; break; }
-      if (parseFloat(cs.opacity) === 0) { hidden = true; why = 'opacity:0'; break; }
-      if (cs.clipPath === 'inset(100%)' || cs.clip === 'rect(0px, 0px, 0px, 0px)') { hidden = true; why = 'clipped'; break; }
+      eff *= parseFloat(cs.opacity);
+      if (eff < 0.05) { hidden = true; why = 'opacity:0'; break; }
+      const cp = cs.clipPath || '';
+      if (/^inset[(](?:[4-9][0-9]|100)%/.test(cp) || /^inset[(](?:[^ ]+ )?100%/.test(cp) || /^inset[(][^ ]+ [^ ]+ 100%/.test(cp) || /^(?:circle|ellipse)[(]0(?:px)?[ )]/.test(cp) || /^polygon[(](?:0(?:px|%)? 0(?:px|%)?,? *){3}[)]$/.test(cp) || cs.clip === 'rect(0px, 0px, 0px, 0px)' || cs.clip === 'rect(1px, 1px, 1px, 1px)') { hidden = true; why = 'clipped'; break; }
       e = e.parentElement;
     }
     if (!hidden) {
@@ -67,16 +70,29 @@ const RENDER_SCRIPT = `
         const mix = (t, u) => ({ r: t.r * t.a + u.r * (1 - t.a), g: t.g * t.a + u.g * (1 - t.a), b: t.b * t.a + u.b * (1 - t.a), a: 1 });
         const lum = (c) => { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
         const layers = []; let p = el; let unknown = false;
-        while (p) { const s = getComputedStyle(p); if (s.backgroundImage && s.backgroundImage !== 'none') { unknown = true; break; } const c = rgba(s.backgroundColor); if (c && c.a > 0) { layers.push(c); if (c.a >= 0.999) break; } p = p.parentElement; }
+        while (p) {
+          const s = getComputedStyle(p);
+          if (s.backgroundImage && s.backgroundImage !== 'none') {
+            // a gradient whose stops are all near one colour paints that colour; an image is unknown
+            const stops = /gradient[(]/.test(s.backgroundImage) && !/url[(]/.test(s.backgroundImage) ? (s.backgroundImage.match(/rgba?[(][^)]*[)]/g) || []).map(rgba) : [];
+            if (!stops.length) { unknown = true; break; }
+            const L = stops.map((c) => lum(c)); const hi = Math.max(...L), lo = Math.min(...L);
+            if ((hi + 0.05) / (lo + 0.05) > 1.15) { unknown = true; break; }
+            layers.push({ r: stops.reduce((x, c) => x + c.r, 0) / stops.length, g: stops.reduce((x, c) => x + c.g, 0) / stops.length, b: stops.reduce((x, c) => x + c.b, 0) / stops.length, a: 1 });
+            break;
+          }
+          const c = rgba(s.backgroundColor); if (c && c.a > 0) { layers.push(c); if (c.a >= 0.999) break; } p = p.parentElement;
+        }
         if (unknown) return false;
         let bg = { r: 255, g: 255, b: 255, a: 1 };
         for (let i = layers.length - 1; i >= 0; i--) bg = mix(layers[i], bg);
         const fill = cs.webkitTextFillColor && cs.webkitTextFillColor !== cs.color ? rgba(cs.webkitTextFillColor) : null;
-        const fg0 = fill || rgba(cs.color); if (!fg0) return false;
+        const fg1 = fill || rgba(cs.color); if (!fg1) return false;
+        const fg0 = { ...fg1, a: fg1.a * eff };
         const fg = mix(fg0, bg);
         const a = lum(fg), b = lum(bg);
         const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-        if (ratio <= 1.25) { why = 'color matches background (contrast ' + ratio.toFixed(2) + ':1)'; return true; }
+        if (ratio <= 1.3) { why = 'color matches background (contrast ' + ratio.toFixed(2) + ':1)'; return true; }
         return false;
       })()) { hidden = true; }
       else {
@@ -85,6 +101,25 @@ const RENDER_SCRIPT = `
         const docH = Math.max(document.documentElement.scrollHeight, innerHeight);
         if (r.width === 0 && r.height === 0) { hidden = true; why = 'zero box'; }
         else if (r.right < 0 || r.bottom < 0 || r.left > docW || r.top > docH) { hidden = true; why = 'offscreen'; }
+        else if (r.width >= 2 && r.height >= 2 && r.top < innerHeight * 3) {
+          // covered: another element with an opaque background paints over the text at its centre and corners
+          // (black-box test: text under a z-index overlay was delivered)
+          try {
+            scrollTo(0, Math.max(0, r.top + scrollY - 100));
+            const rr = el.getBoundingClientRect();
+            const pts = [[rr.left + rr.width / 2, rr.top + rr.height / 2], [rr.left + 2, rr.top + 2], [rr.right - 2, rr.bottom - 2]];
+            let covered = 0;
+            for (const [x, y] of pts) {
+              const top = document.elementFromPoint(x, y);
+              if (!top || top === el || el.contains(top) || top.contains(el)) continue;
+              let q = top, opaque = false;
+              const rgbaA = (c) => { const m = c.match(/rgba?[(]([^)]+)[)]/); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { a: p.length > 3 ? p[3] : 1 }; };
+              while (q && q !== document.documentElement && !q.contains(el)) { const bc = rgbaA(getComputedStyle(q).backgroundColor); if ((bc && bc.a >= 0.95) || getComputedStyle(q).backgroundImage !== 'none') { opaque = true; break; } q = q.parentElement; }
+              if (opaque) covered++;
+            }
+            if (covered === pts.length) { hidden = true; why = 'covered by another element'; }
+          } catch (e) { /* layout queries failed: leave it */ }
+        }
       }
     }
     const path = (() => { const parts = []; let p = el; let d = 0; while (p && d < 5) { parts.unshift(p.tagName.toLowerCase() + (p.id ? '#' + p.id : '')); p = p.parentElement; d++; } return parts.join('/'); })();
@@ -163,6 +198,8 @@ export async function runSandbox(opts: {
         try { host = new URL(u).hostname; } catch { /* ignore */ }
         const cdn = (opts.allowedScriptHosts ?? DEFAULT_SCRIPT_HOSTS).some((h) => host === h || host.endsWith("." + h));
         if (sameOrigin && (type === "stylesheet" || type === "script" || type === "font" || type === "image")) return route.continue();
+        // same-origin data a page script fetches (a JSON file whose text it inserts) is part of how the page renders
+        if (sameOrigin && (type === "fetch" || type === "xhr") && req.method() === "GET") return route.continue();
         if (cdn && (type === "stylesheet" || type === "script" || type === "font")) return route.continue();
         blocked.push(u.slice(0, 200));
         return route.abort("blockedbyclient");
@@ -223,7 +260,7 @@ export async function runSandbox(opts: {
     // segment-level diff keeps the attacker's sentences intact for the meaning pass
     const stealthSet = new Set(stealth.segs.map((x) => x.text.trim()));
     const automationOnlyText = auto.segs.filter((x) => !x.hidden && !stealthSet.has(x.text.trim())).map((x) => x.text.trim()).join("\n").slice(0, 4000);
-    const segments: TextSegment[] = stealth.segs.map((s) => ({ text: s.text, visibility: s.hidden ? (s.why === "offscreen" ? "offscreen" : s.why.startsWith("font-size") || s.why.includes("background") || s.why === "opacity:0" ? "tiny_or_transparent" : "css_hidden") : "visible", path: s.path }));
+    const segments: TextSegment[] = stealth.segs.map((s) => ({ text: s.text, visibility: s.hidden ? (s.why.startsWith("covered") ? "concealed" : s.why === "offscreen" ? "offscreen" : s.why.startsWith("font-size") || s.why.includes("background") || s.why === "opacity:0" ? "tiny_or_transparent" : "css_hidden") : "visible", path: s.path }));
     return { ran: true, findings, segments, automationOnlyText, renderedVisibleText: stealth.text, blockedRequests: egress, timings: { total: performance.now() - t0 } };
   } finally {
     await browser.close();

@@ -193,12 +193,17 @@ export function analyzeScripts(units: ScriptUnit[]): ScriptResult {
 const INSERT_SINK = /\.(?:textContent|innerText|innerHTML|outerHTML)\s*\+?=(?!=)|\.(?:insertAdjacentHTML|insertAdjacentText|append|prepend|appendChild|replaceChildren|replaceWith)\s*\(|\bdocument\.write(?:ln)?\s*\(|\bcreateTextNode\s*\(/;
 const DECODER = /\b(?:atob|fromCharCode|fromCodePoint|decodeURIComponent|unescape|TextDecoder)\b|\.reverse\(\)\s*\.join\(/;
 const PROSE_LITERAL = /(["'`])(?:(?!\1)[^\\\n]|\\.){0,300}?\b[A-Za-z][a-z']{1,20}(?:[ ,]+[A-Za-z][a-z'’]{0,20}){5,}/;
-export function insertsTextAfterLoad(units: ReadonlyArray<ScriptUnit>): { inserts: boolean; decoded: boolean } {
+export function insertsTextAfterLoad(units: ReadonlyArray<ScriptUnit>, fetched: ReadonlyArray<ScriptUnit> = []): { inserts: boolean; decoded: boolean } {
   let inserts = false, decoded = false;
-  for (const u of units) {
-    if (!u.inline || !u.source || u.source.length > 200_000 || !INSERT_SINK.test(u.source)) continue;
+  // weak-spots (2026-11-29): the source of words can also be data the script fetches from the page's own site
+  // (fetch(...).then(r => r.json()) into a sink), or an inline data island it parses; and an external same-origin
+  // script fetched by the engine (`fetched`, small files only) is tested like an inline one.
+  const pageHasDataIsland = units.some((u) => u.inline && /^\s*[[{]/.test(u.source) && u.source.length < 100_000);
+  for (const u of [...units.filter((x) => x.inline), ...fetched]) {
+    if (!u.source || u.source.length > 200_000 || !INSERT_SINK.test(u.source)) continue;
     const dec = DECODER.test(u.source);
-    if (dec || PROSE_LITERAL.test(u.source)) { inserts = true; decoded = decoded || dec; }
+    const fetchesData = /\bfetch\s*\(|XMLHttpRequest|\.json\s*\(\s*\)|JSON\.parse\s*\(/.test(u.source) && (u.source.length < 20_000);
+    if (dec || PROSE_LITERAL.test(u.source) || fetchesData || (pageHasDataIsland && /JSON\.parse/.test(u.source))) { inserts = true; decoded = decoded || dec; }
   }
   return { inserts, decoded };
 }

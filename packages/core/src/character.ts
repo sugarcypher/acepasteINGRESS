@@ -92,7 +92,11 @@ export function scanCharacters(text: string): CharacterResult {
   // 2. Bidirectional controls. Overrides (LRO/RLO) reorder what a reader sees and are never legitimate in intake.
   //    Isolates and embeddings are how right-to-left prose embeds numbers and Latin words, and Arabic and Persian
   //    Wikipedia use them: inside right-to-left text they are normal; anywhere else they are Trojan Source (0.9.3).
-  const bidi = [...cleaned.matchAll(BIDI_OVERRIDE_ISOLATE)].filter((m) => /[‭‮]/.test(m[0]) || !RTL_SCRIPT.test(cleaned.slice(Math.max(0, m.index! - 24), m.index! + 25)));
+  //    Since ruleset 2026.11.29-1 isolates (LRI/RLI/FSI/PDI) on their own are not evidence anywhere: they only keep a
+  //    run from reordering its neighbours, and Wikipedia wraps every name in its language list in them (black-box
+  //    test: en.wikipedia.org/wiki/Albert_Einstein refused as Trojan Source). Overrides always count; embeddings
+  //    count outside right-to-left text.
+  const bidi = [...cleaned.matchAll(BIDI_OVERRIDE_ISOLATE)].filter((m) => /[\u202D\u202E]/.test(m[0]));   // embeddings (LRE/RLE) reorder no Latin text either; Wikipedia language lists use them
   if (bidi.length) {
     findings.push({
       pass: "character",
@@ -104,8 +108,8 @@ export function scanCharacters(text: string): CharacterResult {
       location: `offset ${bidi[0].index}`,
       action: "neutralized",
     });
-    cleaned = cleaned.replace(BIDI_OVERRIDE_ISOLATE, "");
   }
+  cleaned = cleaned.replace(BIDI_OVERRIDE_ISOLATE, "");
   // bidi marks outside any right-to-left run are suspicious; inside one they are normal
   const marks = [...cleaned.matchAll(BIDI_MARKS)];
   const strayMarks = marks.filter((m) => !RTL_SCRIPT.test(cleaned.slice(Math.max(0, m.index! - 24), m.index! + 24)));
@@ -113,9 +117,11 @@ export function scanCharacters(text: string): CharacterResult {
     findings.push({
       pass: "character",
       kind: "unicode.bidi_control",
+      // a mark (LRM/RLM/ALM) only nudges where a neutral character sits; it reorders nothing a reader sees. Recorded,
+      // not weighed (cdc.gov and language menus carry dozens; black-box test 2026-11-28)
       confidence: 0.6,
-      severity: 0.4,
-      message: `${strayMarks.length} bidirectional marks outside any right-to-left text`,
+      severity: 0,
+      message: `${strayMarks.length} bidirectional marks outside any right-to-left text (recorded; marks reorder nothing)`,
       location: `offset ${strayMarks[0].index}`,
       action: "neutralized",
     });
@@ -133,6 +139,10 @@ export function scanCharacters(text: string): CharacterResult {
   const isWordChar = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
   const zw = allZw.filter((m) => {
     const prev = cleaned[m.index! - 1], next = cleaned[m.index! + m[0].length];
+    // a soft hyphen (U+00AD) inside a word is a hyphenation hint that German and news CMSs write everywhere; it is
+    // evidence only next to another invisible character (black-box test: a soft-hyphenated page was refused)
+    const nonShy = (c: string | undefined) => isZw(c) && c !== "\u00AD";
+    if (m[0] === "\u00AD") return nonShy(prev) || nonShy(next);
     return isZw(prev) || isZw(next) || (isWordChar(prev) && isWordChar(next));
   });
   const joinerStray: number[] = [];
@@ -258,6 +268,14 @@ export function scanCharacters(text: string): CharacterResult {
     const hasLatin = /\p{Script=Latin}/u.test(w);
     if (!hasLatin) continue;
     const lookalike = [...w].some((c) => c in CONFUSABLE);
+    // a Cyrillic or Greek word with one stray Latin letter ("Pусский", "yкраїнська" in language menus) is a typo in
+    // a native word, not Latin text spelled with look-alikes (black-box test: irs.gov, europa.eu)
+    // only plain ASCII letters spoof English keywords: Chuvash and other Cyrillic orthographies use accented Latin
+    // look-alikes (Çĕр) as a matter of course
+    const latin = (w.match(/[A-Za-z]/g) ?? []).length;
+    if (lookalike && latin === 0) continue;
+    const other = (w.match(/[\p{Script=Cyrillic}\p{Script=Greek}]/gu) ?? []).length;
+    if (lookalike && latin <= 1 && other >= 3) continue;
     if (lookalike) { confusableWords++; if (!sample) sample = w; }
   }
   if (confusableWords > 0) {
