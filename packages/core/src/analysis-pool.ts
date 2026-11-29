@@ -32,7 +32,6 @@ function spawn(): Slot {
   const w = new Worker(new URL("./analysis-worker.js", import.meta.url));
   workerPoolStats.spawned++;
   const slot: Slot = { w };
-  w.unref();
   w.on("message", (m: { id: number; ok: boolean; out?: PostOutput; error?: string }) => {
     const t = slot.busy;
     if (!t || t.id !== m.id) return;
@@ -51,6 +50,9 @@ function spawn(): Slot {
   };
   w.on("error", (e) => dead(`worker error: ${e.message}`));
   w.on("exit", (code) => dead(`worker exited (${code})`));
+  // after the listeners: adding a 'message' listener refs the worker's port again, so an idle worker unref'd before
+  // that kept the process alive (Node 22)
+  w.unref();
   slots.push(slot);
   return slot;
 }
@@ -79,7 +81,15 @@ function pump() {
         pump();
       }, limit);
     }
-    slot.w.postMessage(t.msg);
+    try {
+      slot.w.postMessage(t.msg);
+    } catch (e) {
+      // the input could not be copied to the worker (e.g. a value structured clone refuses): free the slot so it does
+      // not stay busy and keep the process alive, and let the caller fall back to computing the passes here
+      if (t.timer) clearTimeout(t.timer);
+      finish(slot);
+      t.reject(e instanceof Error ? e : new Error(String(e)));
+    }
   }
 }
 

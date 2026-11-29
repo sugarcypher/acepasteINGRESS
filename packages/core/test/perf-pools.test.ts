@@ -193,3 +193,17 @@ test("perf: queued post passes run smallest first, and a long wait goes first (o
   // with no patience at all every waiting task counts as old: first come, first served
   assert.deepEqual(await run("0"), [120000, 100, 40000, 10]);
 });
+
+test("an idle worker pool does not keep the process alive: a scan in escalate mode exits on its own", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const idx = fileURLToPath(new URL("../src/index.js", import.meta.url));
+  const code = `const { IngressEngine } = await import(${JSON.stringify("file://" + idx)});
+const e = new IngressEngine({ cloakingCheck: false, cacheTtlSeconds: 0, sandbox: "escalate", fetchStylesheets: false }, { log() {}, sandboxImpl: async () => ({ ran: true, findings: [], blockedRequests: [], timings: { total: 1 } }) });
+await e.scan("<html><body><p>" + "Plain text. ".repeat(20) + "</p><script>console.log(1)</script></body></html>", { isHtml: true });
+console.log("scanned");`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { timeout: 15000, encoding: "utf8", env: { ...process.env, INGRESS_WORKERS: "2" } });
+  assert.equal(r.signal, null, "the process had to be killed: something kept it alive after the scan");
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /scanned/);
+});

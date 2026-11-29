@@ -268,7 +268,8 @@ export async function runSandbox(opts: {
     }
 
     // 4. blocked egress
-    const egress = [...new Set(blocked)];
+    // sorted: the order requests are made in varies run to run, and the excerpt should not
+    const egress = [...new Set(blocked)].sort();
     if (egress.length) {
       findings.push({
         pass: "sandbox", kind: "sandbox.blocked_egress_attempt", confidence: egress.length > 3 ? 0.5 : 0.3, severity: 0.4,
