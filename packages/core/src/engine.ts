@@ -38,6 +38,8 @@ const MAX_VIDEO_BYTES = 400_000_000;
 import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial } from "./served.js";
 import { scanClassifier } from "./classifier.js";
 import { runSandbox } from "./sandbox.js";
+import { runPostPasses, type PostInput } from "./postpasses.js";
+import { runPostPassesOffThread, workersEnabled, prewarmWorkers } from "./analysis-pool.js";
 import {
   DEFAULT_CONFIG,
   ENGINE_VERSION,
@@ -109,6 +111,19 @@ export interface AssembledResult {
   sha256: string;
   /** the combined text when everything is clean, else "" */
   delivered: string;
+}
+
+/** analyses running in this process right now (any engine): above one, the post passes go to worker threads */
+let inFlight = 0;
+/** inputs at least this large (characters) have their post passes on a worker, so the event loop stays free */
+const OFF_THREAD_CHARS = 256 * 1024;
+/**
+ * Whether the post passes go to a worker: when scans overlap in this process, when the input is large, or when the
+ * host asked for it (INGRESS_OFFTHREAD=1: the HTTP service, which must keep answering other clients). A single small
+ * scan stays on this thread, where it is quickest.
+ */
+function offThread(chars: number): boolean {
+  return workersEnabled() && (inFlight > 1 || chars >= OFF_THREAD_CHARS || process.env.INGRESS_OFFTHREAD === "1");
 }
 
 export class IngressEngine {
@@ -483,7 +498,14 @@ export class IngressEngine {
     return null;
   }
 
-  private async analyze(a: {
+  private async analyze(a: Parameters<IngressEngine["analyzeOnce"]>[0]): Promise<IngressResult> {
+    inFlight++;
+    // workers start while this thread parses, for a page a render may be asked for or when scans overlap
+    if ((a.kind === "html" && this.config.sandbox === "escalate") || offThread(a.raw.length)) prewarmWorkers();
+    try { return await this.analyzeOnce(a); } finally { inFlight--; }
+  }
+
+  private async analyzeOnce(a: {
     url: string; finalUrl: string; redirectChain: string[]; raw: string; kind: ContentKind; humanRaw?: string; humanContentType?: string;
     externalRules: HiddenRule[]; externalColorRules?: ColorRule[]; timings: IngressResult["timings"]; t0: number; override: boolean; extraFindings: Finding[];
     rule: ReturnType<IngressEngine["domainRule"]>;
@@ -653,6 +675,17 @@ export class IngressEngine {
       passesRun.push("script");
     }
 
+    // The post passes (supply chain, code, meaning, classifier, secrets) read only the final segments. When a render
+    // may still be asked for, they start now on a worker over the segments as they stand, and run while the trigger
+    // is checked and the render runs. Their result is used only if the render left the segments exactly as they were
+    // (same array, same length: the insertion render only appends); otherwise they run again on the final segments.
+    // A render made at static suspicion (escalated) replaces the segments, so nothing is started early for it.
+    const postInput = (): PostInput => ({ kind: a.kind, raw, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, pageHost: a.finalUrl.startsWith("inline:") ? undefined : hostOf(a.finalUrl), classifier: this.config.classifier });
+    const escalatedEarly = this.config.sandbox === "always" || (this.config.sandbox === "escalate" && maxSuspicion >= this.config.sandboxEscalateAt);
+    const specSegments = cleanedSegments;
+    const specLength = cleanedSegments.length;
+    const spec = a.kind === "html" && this.config.sandbox === "escalate" && !escalatedEarly && workersEnabled() ? runPostPassesOffThread(postInput()) : undefined;
+
     // sandbox
     // Escalation at static suspicion, as before; and, since HIB v1, also when an inline script puts words into the
     // page after load (a cheap static test, insertsTextAfterLoad), which suspicion alone never reached. A render
@@ -724,34 +757,25 @@ export class IngressEngine {
       timings.sandbox = performance.now() - tsb;
     }
 
-    // supply-chain pass (underlight lineage): manifests, lockfiles, install commands
-    const tsc = performance.now();
-    const sc = scanSupplyChain({ kind: a.kind, raw, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, pageHost: a.finalUrl.startsWith("inline:") ? undefined : hostOf(a.finalUrl) });
-    findings.push(...sc);
-    timings.supplychain = performance.now() - tsc;
+    // supply-chain, code behaviour, meaning, classifier (and the secrets scan, pushed after plugins below): pure
+    // functions of the final segments, computed in postpasses.ts, on a worker thread when one is useful. The findings
+    // are pushed here in the same order as when these passes ran inline.
+    const post = (spec && cleanedSegments === specSegments && cleanedSegments.length === specLength)
+      ? await spec
+      : offThread(a.raw.length) ? await runPostPassesOffThread(postInput()) : runPostPasses(postInput());
+    findings.push(...post.supplychain);
+    timings.supplychain = post.t.supplychain;
     passesRun.push("supplychain");
-
-    // code behavior pass: what code the model receives would do
-    const tcode = performance.now();
-    const codeScan = scanCode({ kind: a.kind, raw, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads });
+    const codeScan = post.code;
     findings.push(...codeScan.findings);
-    timings.code = performance.now() - tcode;
+    timings.code = post.t.code;
     passesRun.push("code");
-
-    // meaning pass over cleaned segments and decoded payloads
-    const tm = performance.now();
-    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, pageHost: a.finalUrl.startsWith("inline:") ? undefined : hostOf(a.finalUrl) }));
-    timings.meaning = performance.now() - tm;
+    findings.push(...post.meaning);
+    timings.meaning = post.t.meaning;
     passesRun.push("meaning");
-
-    // learned pass: what the delivered text and each hidden passage resemble
     if (this.config.classifier) {
-      const tcl = performance.now();
-      // what the model was trained on is a message's subject and body: its address lines (From, To, Date) are
-      // not prose, and a line of addresses is not evidence of anything
-      const deliveredText = cleanedSegments.filter((s) => (s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"))) && !/\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/.test(s.path)).map((s) => s.text).join("\n");
-      findings.push(...scanClassifier({ visible: deliveredText, segments: cleanedSegments, kind: a.kind }));
-      timings.classifier = performance.now() - tcl;
+      findings.push(...post.classifier!);
+      timings.classifier = post.t.classifier;
       passesRun.push("classifier");
     }
 
@@ -772,12 +796,13 @@ export class IngressEngine {
 
     // secrets pass (Kith & Revere lineage): find credentials, then make sure no excerpt can carry one
     const tse = performance.now();
-    findings.push(...scanSecrets(cleanedSegments, charAll.decodedPayloads));
+    // a plugin is handed the segments and could change them: then the secrets scan reads them after it, as before
+    findings.push(...(this.config.detectors.length ? scanSecrets(cleanedSegments, charAll.decodedPayloads) : post.secrets));
     // known credential values, found on the full texts, so excerpts that were cut or altered before this point still get scrubbed
     const knownSecrets = collectSecrets([raw, ...segments.map((s) => s.text), ...cleanedSegments.map((s) => s.text), ...charAll.decodedPayloads]);
     for (const f of findings) if (f.excerpt) f.excerpt = scrubExcerpt(f.excerpt, knownSecrets);
     const safePayloads = charAll.decodedPayloads.map((p) => scrubExcerpt(p, knownSecrets));
-    timings.secrets = performance.now() - tse;
+    timings.secrets = post.t.secrets + (performance.now() - tse);
     passesRun.push("secrets");
 
     // evidence model (Kith & Revere lineage): class, band, cited artifact, benign alternative
