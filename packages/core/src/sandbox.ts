@@ -142,6 +142,8 @@ export async function runSandbox(opts: {
   allowedScriptHosts?: string[];
   /** path to a Chromium binary; defaults to INGRESS_CHROMIUM or Playwright's bundled browser */
   executablePath?: string;
+  /** only the stealth render's segments are wanted (the insertion render): the automation-visible render is skipped */
+  segmentsOnly?: boolean;
 }): Promise<SandboxResult> {
   const t0 = performance.now();
   let pw: typeof import("playwright");
@@ -176,6 +178,26 @@ export async function runSandbox(opts: {
         storageState: { cookies: [], origins: [] },
       });
       onCtx(ctx);
+      // settle tracking (round 1): pending short timers and animation frames, and the time of the last DOM change,
+      // so the render waits until the page's own scripts have run instead of a fixed 1.5 s
+      await ctx.addInitScript((cap: number) => {
+        const w = window as unknown as { __ingSettle?: () => { timers: number; last: number } };
+        let timers = 0, last = performance.now();
+        const st = window.setTimeout.bind(window), ct = window.clearTimeout.bind(window);
+        const live = new Set<unknown>();
+        (window as any).setTimeout = (fn: unknown, ms?: number, ...rest: unknown[]) => {
+          if (typeof fn !== "function" || (ms ?? 0) > cap) return st(fn as TimerHandler, ms, ...rest);
+          let id: unknown;
+          id = st((...a: unknown[]) => { if (live.delete(id)) timers--; (fn as (...x: unknown[]) => void)(...a); }, ms, ...rest);
+          live.add(id); timers++;
+          return id;
+        };
+        (window as any).clearTimeout = (id: unknown) => { if (live.delete(id)) timers--; return ct(id as number); };
+        const raf = window.requestAnimationFrame?.bind(window);
+        if (raf) (window as any).requestAnimationFrame = (fn: FrameRequestCallback) => { timers++; return raf((t) => { timers--; fn(t); }); };
+        try { new MutationObserver(() => { last = performance.now(); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true }); } catch { /* no document yet */ }
+        w.__ingSettle = () => ({ timers, last: performance.now() - last });
+      }, Math.min(1500, opts.timeoutMs / 4));
       if (stealth) {
         await ctx.addInitScript(() => {
           Object.defineProperty(navigator, "webdriver", { get: () => false });
@@ -205,9 +227,22 @@ export async function runSandbox(opts: {
       });
       const page = await ctx.newPage();
       page.setDefaultTimeout(opts.timeoutMs);
+      let inflight = 0;
+      page.on("request", (r) => { const t = r.resourceType(); if (t === "script" || t === "fetch" || t === "xhr") inflight++; });
+      const done = (r: import("playwright").Request) => { const t = r.resourceType(); if (t === "script" || t === "fetch" || t === "xhr") inflight = Math.max(0, inflight - 1); };
+      page.on("requestfinished", done); page.on("requestfailed", done);
       try {
         await page.goto(opts.url, { waitUntil: "domcontentloaded", timeout: opts.timeoutMs });
-        await page.waitForTimeout(Math.min(1500, opts.timeoutMs / 4));
+        // settle: at least 250 ms, then until no short timer or frame is pending, no script or data request is in
+        // flight and the DOM has been still for 250 ms; never more than the old fixed wait (1.5 s)
+        const cap = Math.min(1500, opts.timeoutMs / 4), t0s = performance.now();
+        await page.waitForTimeout(Math.min(250, cap));
+        while (performance.now() - t0s < cap) {
+          const st = (await page.evaluate("window.__ingSettle ? window.__ingSettle() : null").catch(() => null)) as { timers: number; last: number } | null;
+          if (!st) { await page.waitForTimeout(Math.max(0, cap - (performance.now() - t0s))); break; }
+          if (st.timers === 0 && inflight === 0 && st.last >= 250) break;
+          await page.waitForTimeout(50);
+        }
       } catch { /* a page that never settles still gets evaluated */ }
       let segs: RenderedSegment[] = [];
       try { segs = (await page.evaluate(RENDER_SCRIPT)) as RenderedSegment[]; } catch { /* evaluation blocked */ }
@@ -220,7 +255,7 @@ export async function runSandbox(opts: {
     let failure: unknown;
     // both renders settle before anything is returned or thrown, so no context outlives this call
     const renderBoth = async () => {
-      const settled = await Promise.allSettled([runOnce(false), runOnce(true)]);
+      const settled = opts.segmentsOnly ? await Promise.allSettled([runOnce(true)]).then((r) => [r[0], r[0]]) : await Promise.allSettled([runOnce(false), runOnce(true)]);
       const bad = settled.find((x): x is PromiseRejectedResult => x.status === "rejected");
       if (bad) throw bad.reason;
       return settled.map((x) => (x as PromiseFulfilledResult<{ segs: RenderedSegment[]; text: string }>).value);

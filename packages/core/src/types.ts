@@ -9,7 +9,7 @@ import type { NetPolicy } from "./netpolicy.js";
 
 export const ENGINE_VERSION = "0.11.1";
 /** bump whenever a detector's behavior changes; receipts carry it so verdicts are reproducible */
-export const RULESET_VERSION = "2026.11.29-1";
+export const RULESET_VERSION = "2026.11.29-2";
 
 /**
  * clean: delivered. suspect: refused, overridable. hostile: refused, not overridable.

@@ -16,7 +16,7 @@ import { acquire, acquireWithBrowser, AcquireError, HONEST_USER_AGENT, type Fetc
 import { analyzeHtml, rulesFromCss, colorRulesFromCss, type HiddenRule, type ColorRule } from "./visibility.js";
 import { scanCharacters } from "./character.js";
 import { countHostileInvisibles } from "./acepaste-alphabet.js";
-import { analyzeScripts, insertsTextAfterLoad } from "./script.js";
+import { analyzeScripts, scriptBuildsText, fetchLiterals, coversText } from "./script.js";
 import { scanMeaning, neutralizeMeaning } from "./meaning.js";
 import { readHiddenDirective } from "./hidden-directive.js";
 import { scanSupplyChain } from "./supplychain.js";
@@ -694,22 +694,37 @@ export class IngressEngine {
     // made only for that second reason reads the inserted text and nothing else, so pages whose scripts merely
     // fill in a widget do not pick up the sandbox's other evidence (blocked beacons, computed-hidden menus).
     const escalated = this.config.sandbox === "always" || (this.config.sandbox === "escalate" && maxSuspicion >= this.config.sandboxEscalateAt);
-    let insertion = a.kind === "html" && !escalated && this.config.sandbox === "escalate" && scripts.length ? insertsTextAfterLoad(scripts) : { inserts: false, decoded: false };
-    // an external script on the page's own site can insert text as well (weak-spots): the small ones are fetched
-    // (at most 4, 20 KB each, same origin only) and given the same cheap test
-    if (a.kind === "html" && !escalated && !insertion.inserts && this.config.sandbox === "escalate" && !a.finalUrl.startsWith("inline:") && scripts.some((x) => !x.inline && x.src)) {
-      const fetched = await this.fetchSameOriginScripts(scripts, a.finalUrl);
-      if (fetched.length) insertion = insertsTextAfterLoad(scripts, fetched);
+    // Ruleset 2026.11.29-2 (tuning round 1): the insertion render needs a concrete static sign (scriptBuildsText):
+    // a script that writes into the page and carries its words encoded, parked in the page, or in a same-origin data
+    // file it fetches, or a prose literal that reads as an instruction. External same-origin scripts (at most 4,
+    // 20 KB each) and literal same-origin data URLs (at most 2, 20 KB each) are fetched and judged the same way.
+    const wantsRender = a.kind === "html" && !escalated && this.config.sandbox === "escalate";
+    let insertion: { inserts: boolean; decoded: boolean } = { inserts: false, decoded: false };
+    if (wantsRender && scripts.length) {
+      // a plain literal counts when it reads as an instruction (the hidden-text reading, or the meaning pass on it as
+      // if it were hidden text)
+      const instructs = (p: string) => readHiddenDirective(p).score >= 0.45 || scanMeaning({ segments: [{ text: p, visibility: "css_hidden", path: "script/literal" }], decodedPayloads: [] }).some((f) => f.confidence >= 0.6 && f.severity >= 0.5);
+      const judge = (r: { inserts: boolean; decoded: boolean; prose: string[] }) => r.inserts ? r : { inserts: r.prose.some(instructs), decoded: false };
+      insertion = judge(scriptBuildsText(scripts, a.raw));
+      const online = !a.finalUrl.startsWith("inline:");
+      if (!insertion.inserts && online) {
+        const dataUrls = fetchLiterals(scripts);
+        const [fetched, data] = await Promise.all([
+          scripts.some((x) => !x.inline && x.src) ? this.fetchSameOriginScripts(scripts, a.finalUrl) : Promise.resolve([] as ScriptUnit[]),
+          dataUrls.length ? this.fetchSameOriginData(dataUrls, a.finalUrl) : Promise.resolve([] as string[]),
+        ]);
+        if (fetched.length || data.length) insertion = judge(scriptBuildsText(scripts, a.raw, fetched, data));
+      }
     }
-    // text laid under an opaque box (two positioned siblings with z-index set inline) is only visible to a layout
-    // engine: the render looks for it too (weak-spots; black-box test: z_index_covered was delivered)
-    const overlay = a.kind === "html" && !escalated && this.config.sandbox === "escalate" && /style\s*=\s*["'][^"']*z-index\s*:\s*-?\d[^"']*["']/i.test(a.raw) && (a.raw.match(/style\s*=\s*["'][^"']*z-index/gi) ?? []).length >= 2 && (a.raw.match(/style\s*=\s*["'][^"']*z-index/gi) ?? []).length <= 40;
+    // text laid under an opaque box: an inline z-index element with an opaque background over another positioned one
+    const overlay = wantsRender && coversText(a.raw);
     if (a.kind === "html" && (insertion.inserts || overlay)) {
       const tsb = performance.now();
       try {
+        // this render reads only the stealth render's segments, so the automation-visible render is skipped
         const sb = await this.deps.sandboxImpl({
           html: a.raw, url: a.finalUrl.startsWith("inline:") ? "https://inline.ingress.invalid/" : a.finalUrl,
-          staticVisibleText: visibleText, timeoutMs: this.config.sandboxTimeoutMs,
+          staticVisibleText: visibleText, timeoutMs: this.config.sandboxTimeoutMs, segmentsOnly: true,
         });
         if (sb.ran && sb.segments) {
           passesRun.push("sandbox-insertion");
@@ -857,6 +872,23 @@ export class IngressEngine {
         const res = await acquire(url.toString(), "human", { ...this.config, maxBodyBytes: 20 * 1024, fetchTimeoutMs: Math.min(3000, this.config.fetchTimeoutMs) }, this.config.net, this.deps.fetchImpl, this.deps.resolver);
         if (res.body && res.body.length <= 20 * 1024) out.push({ index: u.index, source: res.body, inline: false, src: u.src });
       } catch { /* a script that cannot be fetched is the render's business */ }
+    }));
+    return out;
+  }
+
+  /** same-origin data files a page script fetches by literal URL (at most 2, 20 KB each); bodies only */
+  private async fetchSameOriginData(urls: readonly string[], baseUrl: string): Promise<string[]> {
+    let base: URL;
+    try { base = new URL(baseUrl); } catch { return []; }
+    const out: string[] = [];
+    await Promise.all(urls.map(async (href) => {
+      let url: URL;
+      try { url = new URL(href, base); } catch { return; }
+      if (url.origin !== base.origin) return;
+      try {
+        const res = await acquire(url.toString(), "human", { ...this.config, maxBodyBytes: 20 * 1024, fetchTimeoutMs: Math.min(3000, this.config.fetchTimeoutMs) }, this.config.net, this.deps.fetchImpl, this.deps.resolver);
+        if (res.body && res.body.length <= 20 * 1024) out.push(res.body);
+      } catch { /* missing data is the render's business */ }
     }));
     return out;
   }

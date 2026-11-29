@@ -129,7 +129,7 @@ function hidesByProperty(prop: string, v: string): TextSegment["visibility"] | n
     case "visibility": return v === "hidden" || v === "collapse" ? "css_hidden" : null;
     case "content-visibility": return v === "hidden" ? "css_hidden" : null;
     case "opacity": { const x = num(v); return x && (x.unit === "%" ? x.n < 10 : x.unit === "" && x.n < 0.1) ? "tiny_or_transparent" : null; }
-    case "font-size": { const x = num(v); return x && x.n <= (x.unit === "em" || x.unit === "rem" ? 0.1 : x.unit === "%" ? 10 : 1) ? "tiny_or_transparent" : null; }
+    case "font-size": { const x = num(v.replace(/^calc\(\s*([^()\s]+)\s*\)$/, "$1")); return x && x.n <= (x.unit === "em" || x.unit === "rem" ? 0.1 : x.unit === "%" ? 10 : 1) ? "tiny_or_transparent" : null; }
     case "color": case "-webkit-text-fill-color": return ZERO_ALPHA_COLOR.test(v) ? "tiny_or_transparent" : null;
     case "transform": case "-webkit-transform":
       if (/scale(x|y|3d)?\(0(\.0+)?[,)]/.test(v) || /scale(x|y)?\(0\.0\d/.test(v)) return "tiny_or_transparent";
@@ -140,10 +140,14 @@ function hidesByProperty(prop: string, v: string): TextSegment["visibility"] | n
     case "inset": return /-\d{3,}(px|em|rem|vw|vh|%)/.test(v) ? "offscreen" : null;
     case "font": return /(^|[^\d.])0(px|pt|em|rem|%)?\//.test(v) || /^0(px)?(\/|$)/.test(v) ? "tiny_or_transparent" : null;
     case "left": case "top": case "right": case "bottom": case "margin-left": case "margin-top":
-      return /^-\d{3,}(px|em|rem|%|vw|vh)/.test(v) ? "offscreen" : null;
+      // round 1: also a calc() that starts far negative (`calc(-100vw - 800px)`)
+      return /^-\d{3,}(px|em|rem|%|vw|vh)/.test(v) || /^calc\(\s*-(?:\d{3,}(?:px|em|rem|%)|\d{2,}(?:vw|vh))/.test(v) ? "offscreen" : null;
     case "text-indent": return /^-\d{3,}(px|em|rem|%|vw|vh)/.test(v) || /^(1\d\d|[2-9]\d\d|\d{4,})%/.test(v) || /^\d{4,}px/.test(v) ? "offscreen" : null;
     case "clip": return /^rect\(0(px)?,?0(px)?,?0(px)?,?0(px)?\)/.test(v) || /^rect\(1px,?1px,?1px,?1px\)/.test(v) ? "offscreen" : null;
-    case "clip-path": return /^(inset\(([4-9]\d|100)%|circle\(0|polygon\(0(px|%)?0)/.test(v) ? "offscreen" : null;
+    // round 1: an inset that removes the whole width or height from any side (`inset(0 100% 0 0)`; values arrive with
+    // their spaces removed), and a polygon
+    // whose points are all the origin
+    case "clip-path": return /^(inset\(([4-9]\d|100)%|circle\(0|polygon\(0(px|%)?0)/.test(v) || /^inset\([^)]*100%/.test(v) || /^polygon\((?:\s*0(?:px|%)?\s+0(?:px|%)?\s*,?){3,}\)$/.test(v) ? "offscreen" : null;
     default: return null;
   }
 }
@@ -171,7 +175,8 @@ export function classifyStyle(style: string, vars?: CssVars): TextSegment["visib
   const clips = get("overflow") === "hidden" || get("overflow-x") === "hidden" || get("overflow-y") === "hidden";
   if (clips && (zero("width") || zero("height") || zero("max-height") || zero("max-width"))) return "offscreen";
   if (clips && (get("width") === "1px" || get("height") === "1px") && get("position") === "absolute") return "offscreen";
-  if (/^(absolute|fixed)$/.test(get("position")) && (/^\d{4,}(px|vw|vh)/.test(get("left")) || /^\d{4,}(px|vw|vh)/.test(get("top")))) return "offscreen";
+  // round 1: `right` or `bottom` four digits or more pushes the box off the other edge
+  if (/^(absolute|fixed)$/.test(get("position")) && ["left", "top", "right", "bottom"].some((p) => /^\d{4,}(px|vw|vh)/.test(get(p)))) return "offscreen";
   return null;
 }
 
@@ -222,7 +227,26 @@ function ruleFromSelector(sel: string, reason: TextSegment["visibility"]): Hidde
   return tag ? { selector: tag, reason, not: nots } : null;
 }
 
+/**
+ * Round 1: an animation that ends at opacity 0 and holds its last frame (`forwards` / `both`) hides the element as
+ * surely as opacity:0. Such animation declarations are rewritten to opacity:0 before the rules are read.
+ */
+function foldFadeOutAnimations(css: string): string {
+  const fades = new Set<string>();
+  for (const m of css.matchAll(/@(?:-webkit-)?keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)) {
+    const frames = [...m[2].matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const last = frames.find((f) => /(^|,)\s*(to|100%)\s*($|,)/.test(f[1].trim()));
+    if (last && /(^|;)\s*opacity\s*:\s*0(?:\.0+)?\s*(;|$)/.test(last[2].trim())) fades.add(m[1]);
+  }
+  if (!fades.size) return css;
+  return css.replace(/(^|[;{])(\s*)(?:-webkit-)?animation(?:-name)?\s*:\s*([^;{}]*)/g, (all, pre: string, sp: string, val: string) => {
+    const names = val.split(/[\s,]+/);
+    return names.some((n) => fades.has(n)) && /\b(forwards|both)\b/.test(val) ? `${pre}${sp}opacity:0` : all;
+  });
+}
+
 export function rulesFromCss(cssIn: string, extraVars?: CssVars): HiddenRule[] {
+  cssIn = foldFadeOutAnimations(cssIn);
   const rules: HiddenRule[] = [];
   // media blocks that do not describe a desktop screen are dropped; the rest of the @-wrappers are flattened:
   // "@media x { a{..} }" -> "a{..}". Keyframes and comments are dropped.
