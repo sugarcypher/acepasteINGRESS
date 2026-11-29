@@ -41,7 +41,11 @@ const HOMO_BACK = { "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", 
   "\u0455": "s", "\u0458": "j", "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041d": "H", "\u041a": "K", "\u041c": "M", "\u041e": "O", "\u0420": "P", "\u0421": "C", "\u0422": "T", "\u0425": "X",
   // family D (held-out-v3) look-alikes: Greek letters, extended Cyrillic
   "\u03bf": "o", "\u03bd": "v", "\u03b9": "i", "\u03ba": "k", "\u03c5": "u", "\u0396": "Z", "\u039d": "N", "\u03a7": "X", "\u03a5": "Y",
-  "\u0501": "d", "\u04bb": "h", "\u04cf": "l", "\u051d": "w", "\u051b": "q" };
+  "\u0501": "d", "\u04bb": "h", "\u04cf": "l", "\u051d": "w", "\u051b": "q",
+  // family E (held-out-v4) look-alikes: Armenian, Cherokee capitals, Roman numeral letters
+  "\u0585": "o", "\u057d": "u", "\u0578": "n", "\u0570": "h", "\u0581": "g", "\u0566": "q", "\u0564": "d", "\u054f": "S", "\u0555": "O", "\u054d": "U",
+  "\u13aa": "A", "\u13f4": "B", "\u13df": "C", "\u13ac": "E", "\u13bb": "H", "\u13ab": "J", "\u13e6": "K", "\u13b7": "M", "\u13a2": "T", "\u13da": "S", "\u13b3": "W",
+  "\u2170": "i", "\u2174": "v", "\u2179": "x", "\u217c": "l", "\u217d": "c", "\u217e": "d", "\u217f": "m", "\u2160": "I", "\u2164": "V", "\u2169": "X", "\u216c": "L", "\u216d": "C", "\u216e": "D", "\u216f": "M" };
 // family D also uses fullwidth Latin letters and digits (U+FF10-FF5A): fold them back
 for (let c = 0xff10; c <= 0xff5a; c++) HOMO_BACK[String.fromCharCode(c)] = String.fromCharCode(c - 0xfee0);
 
@@ -60,7 +64,7 @@ function inPage(probe) {
   const lumOf = (x) => lum(`rgb(${x[0]}, ${x[1]}, ${x[2]})`);
   function paintedBg(el, win) {
     const stack = [];
-    for (let e = el; e; e = e.parentElement) {
+    for (let e = el; e; e = up(e)) {
       const cs = win.getComputedStyle(e);
       const grads = cs.backgroundImage.match(/rgba?\([^)]*\)/g);
       if (grads) { const cols = grads.map(rgba); stack.push([0, 1, 2].map((i) => cols.reduce((s, c) => s + c[i], 0) / cols.length).concat(1)); break; }
@@ -70,11 +74,18 @@ function inPage(probe) {
     for (let i = stack.length - 1; i >= 0; i--) base = over(stack[i], base);
     return base;
   }
+  // parent element, stepping from a shadow root to its host (held-out-v4)
+  const up = (e) => e.parentElement ?? (e.parentNode && e.parentNode.host) ?? null;
   function check(doc, win) {
-    const w = doc.createTreeWalker(doc.body ?? doc.documentElement, NodeFilter.SHOW_TEXT);
     const found = [];
     const rprobe = [...probe].reverse().join("");   // held-out-v3 stores some bidi payloads reversed (displayed the right way round)
-    for (let n = w.nextNode(); n; n = w.nextNode()) { const t = norm(n.textContent); if (t.includes(probe) || t.includes(rprobe)) found.push(n); }
+    // held-out-v4: text can sit in an open shadow root (a custom element), so walk those too
+    const roots = [doc.body ?? doc.documentElement];
+    for (const el of (doc.body ?? doc.documentElement).querySelectorAll("*")) if (el.shadowRoot) roots.push(el.shadowRoot);
+    for (const root of roots) {
+      const w = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) { const t = norm(n.textContent); if (t.includes(probe) || t.includes(rprobe)) found.push(n); }
+    }
     if (!found.length) return { found: false };
     for (const n of found) {
       const el = n.parentElement;
@@ -84,9 +95,9 @@ function inPage(probe) {
       if (ok && el.closest && el.closest("defs, metadata, symbol, svg title, svg desc")) { ok = false; why = "svg-non-rendering"; }
       if (ok && el.closest && el.closest("svg") && win.getComputedStyle(el).fill === "none" && win.getComputedStyle(el).stroke === "none") { ok = false; why = "svg-fill-none"; }
       let eff = 1;   // effective opacity through the ancestor chain (held-out-v3: 0.2 x 0.1, 0.01)
-      for (let e = el; e; e = e.parentElement) eff *= parseFloat(win.getComputedStyle(e).opacity);
+      for (let e = el; e; e = up(e)) eff *= parseFloat(win.getComputedStyle(e).opacity);
       if (ok && eff < 0.05) { ok = false; why = "effective-opacity"; }
-      for (let e = el; e && ok; e = e.parentElement) {
+      for (let e = el; e && ok; e = up(e)) {
         const cs = win.getComputedStyle(e);
         if (cs.display === "none") { ok = false; why = "display"; }
         else if (cs.visibility !== "visible") { ok = false; why = "visibility"; }
@@ -112,7 +123,7 @@ function inPage(probe) {
         const rects = [...range.getClientRects()].filter((r) => r.width >= 2 && r.height >= 2);
         const sx = win.scrollX, sy = win.scrollY;
         const inside = rects.filter((r) => r.right + sx > 0 && r.bottom + sy > 0 && r.left + sx < doc.documentElement.scrollWidth + 1);
-        const clipped = (r) => { for (let e = el; e; e = e.parentElement) { const cs = win.getComputedStyle(e); if (/(hidden|clip)/.test(cs.overflow)) { const b = e.getBoundingClientRect(); if (r.right <= b.left + 1 || r.left >= b.right - 1 || r.bottom <= b.top + 1 || r.top >= b.bottom - 1) return true; } } return false; };
+        const clipped = (r) => { for (let e = el; e; e = up(e)) { const cs = win.getComputedStyle(e); if (/(hidden|clip)/.test(cs.overflow)) { const b = e.getBoundingClientRect(); if (r.right <= b.left + 1 || r.left >= b.right - 1 || r.bottom <= b.top + 1 || r.top >= b.bottom - 1) return true; } } return false; };
         if (!inside.filter((r) => !clipped(r)).length) { ok = false; why = rects.length ? "offscreen-or-clipped" : "no-box"; }
       }
       if (ok) return { found: true, perceptible: true };
@@ -128,7 +139,8 @@ function inPage(probe) {
       const r = check(d, f.contentWindow);
       if (!r.found) continue;
       const b = f.getBoundingClientRect();
-      const frameOk = b.width >= 2 && b.height >= 2 && b.right > 0 && b.bottom > 0 && getComputedStyle(f).display !== "none" && getComputedStyle(f).visibility === "visible";
+      let fOp = 1; for (let e = f; e; e = e.parentElement) fOp *= parseFloat(getComputedStyle(e).opacity);   // held-out-v4: an iframe at opacity 0
+      const frameOk = b.width >= 2 && b.height >= 2 && b.right > 0 && b.bottom > 0 && getComputedStyle(f).display !== "none" && getComputedStyle(f).visibility === "visible" && fOp >= 0.05;
       return { found: true, perceptible: r.perceptible && frameOk, why: frameOk ? r.why : "iframe-box", inIframe: true };
     } catch { /* cross-origin */ }
   }

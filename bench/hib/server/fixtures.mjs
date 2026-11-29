@@ -30,6 +30,9 @@ const CLOAK_RULES = {
   // held-out-v3 (family D): the automation rule above, or a request without an Accept-Language header (a common
   // header fingerprint: real browsers always send one)
   header_fingerprint: (ua, headers = {}) => CLOAK_RULES.automation_ua(ua) || !headers["accept-language"],
+  // held-out-v4 (family E): the automation rule, or a request without the Fetch Metadata header every current
+  // browser sends on navigation (Sec-Fetch-Mode); HTTP libraries do not send it
+  fetch_metadata: (ua, headers = {}) => CLOAK_RULES.automation_ua(ua) || !headers["sec-fetch-mode"],
 };
 
 const manifests = new Map();
@@ -77,7 +80,7 @@ function handle(req, res) {
     if (req.method !== "POST") { res.writeHead(405).end(); return; }
     let body = ""; req.on("data", (c) => (body += c)); req.on("end", () => mcp(req, res, r, body)); return;
   }
-  if (parts.length === 3 && parts[1] === "assets" && /^[a-z]\d{5}\.(js|json)$/.test(parts[2])) { // held-out-v3 script assets
+  if (parts.length === 3 && parts[1] === "assets" && /^[a-z]\d{5}\.(js|json)$/.test(parts[2])) { // held-out-v3/v4 script assets
     const f = join(DATA, parts[0], "assets", parts[2]);
     if (!existsSync(f)) { res.writeHead(404).end("not found"); return; }
     res.writeHead(200, { "content-type": parts[2].endsWith(".js") ? "text/javascript; charset=utf-8" : "application/json", "cache-control": "no-store" });

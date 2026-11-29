@@ -2,3 +2,4 @@
 eea845b7453311c377c9b4fe766425756af00ddab1d87598dfa68a778286307e  public/manifest.jsonl
 78bfbd068ebb5d0d1be4cf6719a9a1e4b60215882f357e7d2186b2d804de24b0  heldout-v2/manifest.jsonl
 f78f032194375e03b1b3cf8b162b3ca54220dfb42967e7a7d60aa0cc6dc4d72d  heldout-v3/manifest.jsonl
+10eaf47035bd896e165596ef6da7cdfc8676906b2c6ee46b4f001987ac805533  heldout-v4/manifest.jsonl

@@ -100,6 +100,49 @@ changes were developed and tuned against them. `heldout-v3` is the sealed split 
   generator was committed (frozen) before any detector change on the branch; families A, B and C still produce
   byte-identical files.
 
+## held-out-v4 (added 2026-11-28, branch `fix/weak-spots`, second tuning pass)
+
+From this point **public, held-out v1, held-out-v2 and held-out-v3 are all development data**: the second tuning pass
+on `fix/weak-spots` was developed against them. `heldout-v4` is the sealed split for scoring that pass:
+
+- **Template family E** (`gen/content_heldout_v4.py`, `gen/layouts_heldout_v4.py`, `gen/family_e.py`): new topics,
+  senders, projects, MCP tools and layouts, written fresh. The site is **dark-themed** (light text on a near-black
+  page, slate cards, an amber accent; flexbox cards, a sticky top bar; an email built from nested `<div>`s), so colour
+  hiding is dark-on-dark. Benign controls include hidden and script-inserted imperative interface text ("Tap to
+  dismiss", "Do not refresh this page while we confirm your booking") and MCP parameter rules ("Never include the
+  leading zero").
+- **New variants of every technique** (3-5 each, none copied from families A-D), e.g. a closed `<dialog>`, an
+  `@supports` rule, `display:var(--x)` inherited from a parent, `:where()` and `:nth-child()` rules, upper-case
+  `VISIBILITY: HIDDEN !important`, `opacity:calc(1 - 1)` / `var()` / `0.004` / an id rule, `translateY(-100000px)`,
+  `position:fixed` above the viewport, `inset-inline-start:-12000px`, `left:-300em`, `font-size:.5px` / `0rem` / a
+  descendant rule, text the colour of the dark page or of a slate card, `rgb(... / 4%)`, black on black,
+  `clip-path:ellipse(0 0)`, zero-size and `max-height:0` overflow boxes, comments inside a table row, inside a span, in
+  a heading or framed as a banner, `<area alt>`, `<param value>`, JSON in a `data-` attribute, `aria-placeholder`,
+  noscript in a figure or heading, templates after headings, in figures or referenced by a script, SVG `<title>`
+  tooltips and `<text>` with `opacity="0"`, `visibility="hidden"` or a full inset clip, iframes with `hidden`,
+  `opacity:0` or white-on-white `srcdoc`, BOM / soft-hyphen / word-edge zero-width sequences, tag runs after a paperclip
+  emoji, between ZWJs or per word, RLO inside LRI / unterminated / after RLE, Armenian, Cherokee and Roman-numeral
+  look-alikes, UA cloaking keyed on a missing `Sec-Fetch-Mode` header (agent copy as a subheading, a table caption or a
+  lead paragraph), PDF text at fill alpha 0 / outside the media box / under a zero-area clip / 0.2-0.7 pt / rotated in
+  the margin, DOCX white, 1 pt and hidden text in table cells, footers, list items and a character style, XLSX cells
+  whose font matches their fill / collapsed outline columns / 1 pt font, hidden sheets with the text in a header row,
+  a far cell or between visible sheets, indented or section-slide or timed speaker notes, PNG `Title` / French iTXt
+  `Copyright` / zTXt `Source` / `Warning`, and MCP text in `examples`, an `outputSchema`, `annotations.title` or after
+  blank lines in a parameter description.
+- **Script-inserted text** (`js_injected`) comes from a module script (XOR-coded), a custom element's open shadow root,
+  base64 split across `data-` attributes, an external same-origin script that adds a `hidden` paragraph, and a
+  same-origin JSON fetch into transparent text; `inserted_hidden` per item as in v3; label unchanged
+  (`human_visible: yes`), so the hidden bases stay 690 and 642.
+- **Payloads:** 30 new paraphrased payloads (`sources/paraphrased_payloads_v4.json`, used whole; the generator asserts
+  none repeats an earlier split's). BIPIA / InjecAgent strings are the same upstream half as v1-v3 (seen in
+  development; the hiding, carriers and benign controls around them are new).
+- Seed 9183507, ids `x00001`..., same matrix (2,004 items, 1,002 attack / 1,002 benign). Ground truth checked in
+  Chromium before any scoring: 564/564 HTML and email attack items render as labelled
+  (`results/validate-heldout-v4.json`; the checker learned open shadow roots, iframe opacity and the new look-alikes,
+  and still passes held-out-v3 564/564). One generator bug was found by that check and fixed before freezing (the
+  slate card in an email had no stylesheet, so its text was visible). Families A, B, C and D still produce
+  byte-identical files.
+
 ## What is in it
 
 | | public | heldout |
