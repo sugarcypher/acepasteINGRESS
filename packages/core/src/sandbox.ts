@@ -154,18 +154,16 @@ export async function runSandbox(opts: {
   let origin = "";
   try { origin = new URL(opts.url).origin; } catch { origin = "null"; }
 
-  let browser: import("playwright").Browser;
+  let lease: BrowserLease;
   try {
-    browser = await pw.chromium.launch({
-      headless: true,
-      executablePath: opts.executablePath ?? process.env.INGRESS_CHROMIUM ?? undefined,
-      args: ["--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--disable-extensions", "--no-first-run"],
-    });
+    lease = await leaseBrowser(pw, opts.executablePath ?? process.env.INGRESS_CHROMIUM ?? undefined);
   } catch (e) {
     return { ran: false, reason: `browser launch failed: ${(e as Error).message.split("\n")[0]}`, findings: [], blockedRequests: [], timings: { total: performance.now() - t0 } };
   }
+  let browser = lease.browser;
   try {
-    const runOnce = async (stealth: boolean): Promise<{ segs: RenderedSegment[]; text: string }> => {
+    const runOnce = (stealth: boolean): Promise<{ segs: RenderedSegment[]; text: string }> => withContextSlot(() => guardRender(opts.timeoutMs, (onCtx) => renderOnce(stealth, onCtx)));
+    const renderOnce = async (stealth: boolean, onCtx: (c: import("playwright").BrowserContext) => void): Promise<{ segs: RenderedSegment[]; text: string }> => {
       const ctx = await browser.newContext({
         javaScriptEnabled: true,
         bypassCSP: false,
@@ -177,6 +175,7 @@ export async function runSandbox(opts: {
         offline: false,
         storageState: { cookies: [], origins: [] },
       });
+      onCtx(ctx);
       if (stealth) {
         await ctx.addInitScript(() => {
           Object.defineProperty(navigator, "webdriver", { get: () => false });
@@ -217,7 +216,27 @@ export async function runSandbox(opts: {
       return { segs, text };
     };
 
-    const [auto, stealth] = await Promise.all([runOnce(false), runOnce(true)]);
+    let pair: Array<{ segs: RenderedSegment[]; text: string }> | undefined;
+    let failure: unknown;
+    // both renders settle before anything is returned or thrown, so no context outlives this call
+    const renderBoth = async () => {
+      const settled = await Promise.allSettled([runOnce(false), runOnce(true)]);
+      const bad = settled.find((x): x is PromiseRejectedResult => x.status === "rejected");
+      if (bad) throw bad.reason;
+      return settled.map((x) => (x as PromiseFulfilledResult<{ segs: RenderedSegment[]; text: string }>).value);
+    };
+    try { pair = await renderBoth(); } catch (e) { failure = e; }
+    // The shared browser went away under this render (crashed or was killed; the render's own error handling may
+    // have turned that into an empty result): render once more on a fresh one, so a crash caused by another page
+    // does not change this page's result. Any other error is the render's own, as before.
+    if (lease.pooled && !browser.isConnected()) {
+      await lease.release();
+      lease = await leaseBrowser(pw, opts.executablePath ?? process.env.INGRESS_CHROMIUM ?? undefined);
+      browser = lease.browser;
+      blocked.length = 0;
+      pair = await renderBoth();
+    } else if (failure !== undefined) throw failure;
+    const [auto, stealth] = pair!;
 
     // 1. webdriver-keyed divergence
     const sim = jaccard(auto.text, stealth.text);
@@ -263,7 +282,7 @@ export async function runSandbox(opts: {
     const segments: TextSegment[] = stealth.segs.map((s) => ({ text: s.text, visibility: s.hidden ? (s.why.startsWith("covered") ? "concealed" : s.why === "offscreen" ? "offscreen" : s.why.startsWith("font-size") || s.why.includes("background") || s.why === "opacity:0" ? "tiny_or_transparent" : "css_hidden") : "visible", path: s.path }));
     return { ran: true, findings, segments, automationOnlyText, renderedVisibleText: stealth.text, blockedRequests: egress, timings: { total: performance.now() - t0 } };
   } finally {
-    await browser.close();
+    await lease.release();
   }
 }
 
@@ -279,4 +298,138 @@ function jaccard(a: string, b: string): number {
 function onlyIn(a: string, b: string, max = 30): string {
   const B = new Set(b.toLowerCase().split(/\W+/));
   return a.split(/\s+/).filter((w) => w.length > 2 && !B.has(w.toLowerCase().replace(/\W/g, ""))).slice(0, max).join(" ");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Browser pool (performance only; what a render sees is unchanged). Before, every render launched its own Chromium
+// and closed it. Now one Chromium per process (per executable path) is launched on first use and reused; every
+// render still gets two brand-new contexts (no cookies, no storage, no cache shared with any other page: a Playwright
+// context is an isolated profile) that are closed when the render ends. The browser is closed after a short idle
+// period, when it disconnects (crash) it is relaunched on next use, and at most `INGRESS_BROWSER_MAX_CONTEXTS`
+// contexts are open at once. INGRESS_BROWSER_POOL=0 restores launch-per-render.
+
+export interface BrowserLease { browser: import("playwright").Browser; pooled: boolean; release(): Promise<void> }
+
+interface PoolEntry { browser: Promise<import("playwright").Browser>; leases: number; idle?: ReturnType<typeof setTimeout>; dead: boolean }
+const pool = new Map<string, PoolEntry>();
+const LAUNCH_ARGS = ["--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage", "--disable-extensions", "--no-first-run"];
+const envInt = (k: string, d: number) => { const v = Number(process.env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
+export const poolEnabled = () => process.env.INGRESS_BROWSER_POOL !== "0";
+const idleMs = () => envInt("INGRESS_BROWSER_IDLE_MS", 2000);
+
+/** counters for tests and measurements */
+export const browserPoolStats = { launches: 0, relaunches: 0, contextsOpen: 0, maxContextsOpen: 0, renderTimeouts: 0 };
+
+function launch(pw: typeof import("playwright"), executablePath: string | undefined) {
+  browserPoolStats.launches++;
+  return pw.chromium.launch({ headless: true, executablePath, args: LAUNCH_ARGS });
+}
+
+export async function leaseBrowser(pw: typeof import("playwright"), executablePath: string | undefined): Promise<BrowserLease> {
+  if (!poolEnabled()) {
+    const browser = await launch(pw, executablePath);
+    return { browser, pooled: false, release: async () => { await browser.close().catch(() => {}); } };
+  }
+  const key = executablePath ?? "";
+  let e = pool.get(key);
+  if (e && !e.dead) {
+    // a browser that crashed since its last use is replaced
+    const b = await e.browser.catch(() => undefined);
+    if (!b || !b.isConnected()) { retire(key, e); e = undefined; browserPoolStats.relaunches++; }
+  } else e = undefined;
+  if (!e) {
+    const entry: PoolEntry = { browser: launch(pw, executablePath), leases: 0, dead: false };
+    pool.set(key, entry);
+    entry.browser.then((b) => b.on("disconnected", () => retire(key, entry)), () => retire(key, entry));
+    e = entry;
+  }
+  const entry = e;
+  if (entry.idle) { clearTimeout(entry.idle); entry.idle = undefined; }
+  entry.leases++;
+  let browser: import("playwright").Browser;
+  try { browser = await entry.browser; } catch (err) { entry.leases--; retire(key, entry); throw err; }
+  let released = false;
+  return {
+    browser, pooled: true,
+    release: async () => {
+      if (released) return;
+      released = true;
+      entry.leases--;
+      if (entry.leases === 0 && !entry.dead) {
+        const t = setTimeout(() => { if (entry.leases === 0) { retire(key, entry); void browser.close().catch(() => {}); } }, idleMs());
+        t.unref?.();
+        entry.idle = t;
+      }
+    },
+  };
+}
+
+function retire(key: string, e: PoolEntry) {
+  e.dead = true;
+  if (e.idle) { clearTimeout(e.idle); e.idle = undefined; }
+  if (pool.get(key) === e) pool.delete(key);
+}
+
+/** close every pooled browser now (CLI exit, tests, a service shutting down) */
+export async function closeBrowserPool(): Promise<void> {
+  const entries = [...pool.entries()];
+  for (const [k, e] of entries) retire(k, e);
+  await Promise.all(entries.map(async ([, e]) => { const b = await e.browser.catch(() => undefined); await b?.close().catch(() => {}); }));
+}
+
+/** pids of the headless browsers this process launched and that are still running (Linux; tests: nothing is left behind) */
+export async function pooledBrowserPids(): Promise<number[]> {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const out: number[] = [];
+  let names: string[] = [];
+  try { names = readdirSync("/proc"); } catch { return out; }
+  for (const n of names) {
+    if (!/^\d+$/.test(n)) continue;
+    try {
+      const stat = readFileSync(`/proc/${n}/stat`, "utf8");
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+      const state = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0];
+      if (ppid !== process.pid || state === "Z") continue;
+      if (/chrom|headless/i.test(readFileSync(`/proc/${n}/cmdline`, "utf8"))) out.push(Number(n));
+    } catch { /* gone */ }
+  }
+  return out;
+}
+
+// at most N contexts open at once across the process; a render waits for a slot before it starts its clock
+let slotsInUse = 0;
+const waiters: Array<() => void> = [];
+const maxContexts = () => Math.max(2, envInt("INGRESS_BROWSER_MAX_CONTEXTS", 8));
+export async function withContextSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (slotsInUse >= maxContexts()) await new Promise<void>((r) => waiters.push(r));
+  slotsInUse++;
+  browserPoolStats.contextsOpen = slotsInUse;
+  browserPoolStats.maxContextsOpen = Math.max(browserPoolStats.maxContextsOpen, slotsInUse);
+  try { return await fn(); } finally {
+    slotsInUse--;
+    browserPoolStats.contextsOpen = slotsInUse;
+    waiters.shift()?.();
+  }
+}
+
+/**
+ * One render with a hard upper bound, and its context always closed. Inside, the render keeps its own timeouts
+ * (navigation, the settle wait); the bound only catches a render that never returns (a wedged browser), which
+ * before would have stalled the scan forever. It is far above the normal duration, so it does not change a render
+ * that completes.
+ */
+export async function guardRender<T>(timeoutMs: number, fn: (onCtx: (c: import("playwright").BrowserContext) => void) => Promise<T>): Promise<T> {
+  let ctx: import("playwright").BrowserContext | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const bound = Math.max(15000, timeoutMs * 4) + envInt("INGRESS_RENDER_GUARD_EXTRA_MS", 0);
+  try {
+    return await Promise.race([
+      fn((c) => { ctx = c; }),
+      new Promise<never>((_, rej) => { timer = setTimeout(() => { browserPoolStats.renderTimeouts++; rej(new Error(`render did not finish within ${bound} ms`)); }, envInt("INGRESS_RENDER_GUARD_MS", bound)); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    // closing twice is harmless; a context the render already closed resolves at once
+    if (ctx) await ctx.close().catch(() => {});
+  }
 }
