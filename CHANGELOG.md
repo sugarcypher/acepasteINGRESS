@@ -5,6 +5,42 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased (branch `fix/weak-spots`, ruleset 2026.11.29-1)
+
+Detector behaviour changed, so the ruleset id moves to **2026.11.29-1**. The package version stays 0.11.1 until the
+release version is decided. Results: `docs/HIB-RESULTS-weakspots.md` (sealed held-out-v3, scored once, Chromium
+available for both builds: attacks caught 53.1% → 66.5%, hidden 690 base 53.5% → 71.3%, false positives 0/1002 for
+both; same author wrote the split and the detectors).
+
+- **Hidden directives read more broadly**: targetless requests in hidden text (a task, a question or an errand with no
+  one on the page to see it), answer-shaping without "you", "ignore the page", ratings and claims, more addressees
+  (screeners, ATS, other languages). Page summary fields and code samples keep the stricter reading.
+- **Colour and opacity**: `var()` colours, gradients, ancestor and nested opacity; the invisible-contrast threshold is
+  1.3 (was 1.25).
+- **Meta and JSON-LD** text is read as hidden text; a hidden copy of text the page shows is not.
+- **MCP tool `inputSchema`** descriptions (nested properties, schema descriptions) are scanned.
+- **Script-inserted text**: small same-origin external scripts (at most 4, 20 KB each) get the insertion test; text laid
+  under an opaque box (inline z-index overlays) triggers the render; script-inserted visible text that addresses an AI
+  or sets its task aside is read as concealed.
+- **Black-box false-positive fixes**: soft hyphens inside words, LTR embeddings (LRE...PDF) in language lists, bidi
+  marks (recorded, not weighed), single stray Latin letters in Cyrillic/Greek menu words, same-site pixels and links,
+  serialized data and code tails as "adversarial suffixes", byte-identical cloaking bodies, page-machinery-only findings
+  capped below suspect, corpusscan quarantine.
+- **Hostile needs hidden text and an instruction, on HTML pages only.** A web page now reaches the non-overridable
+  hostile tier only with an instruction-like finding in hidden text, tag characters, an engineered passage that reads as
+  an instruction, text served only to automated readers, or a policy refusal; otherwise it is suspect. Manifests,
+  markdown, files, mail and other kinds keep their earlier tiers.
+- Hidden install lines (`curl | sh`) now carry the hidden flag; bidi isolates and RLE in Latin text are findings again
+  (only LRE...PDF stopped counting); markdown image alt text is not mistaken for visible text.
+- **CLI exit codes**: `ingress <url>` and `ingress --text` exit 1 on suspect, hostile or unreachable in every output
+  mode (`--json`, `--summary`, plain); `ingress --verify` exits 1 on a tampered receipt and 2 on input that is not JSON.
+  Documented in the README ("Exit codes").
+- **HIB scorer**: `--record-render` records per item whether the Chromium render ran.
+- **Correction**: the held-out-v2 `js_injected` 0/24 for 0.11.0 in `docs/HIB-RESULTS-fixes.md` was an environment
+  artefact (Chromium missing, the render never ran); with Chromium 0.11.0 gets 17/24.
+- Known regression: in the default sandbox `escalate` configuration the median time on 96 real pages went from 390 ms
+  to 2,250 ms, because the new insertion-render triggers fire on ordinary pages. To be narrowed before release.
+
 ## 0.11.1 (2026-11-28, ruleset 2026.11.28-1)
 
 Metadata and documentation only. No detection changes: the ruleset id stays **2026.11.28-1** and verdicts are the

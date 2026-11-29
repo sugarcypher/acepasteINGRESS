@@ -106,6 +106,12 @@ unchanged from 0.10.0.
 
 ## Still weak on held-out-v2
 
+> **Correction (2026-11-29).** The `js_injected` 0/24 below was an environment artefact: Playwright's Chromium was not
+> installed in that scoring run, so the render pass never ran. Re-scored with Chromium, 0.11.0 catches **17/24**
+> `js_injected` attacks on held-out-v2 (overall 61.8%, 619/1002, instead of 60.1%; hidden-only and false-positive
+> figures unchanged). The held-out v1 and public `js_injected` rows have the same problem. Details:
+> [HIB-RESULTS-weakspots.md](HIB-RESULTS-weakspots.md#correction-held-out-v2-js_injected-024-was-an-environment-artefact).
+
 - **`js_injected`: 0/24.** The same fix caught 18/24 on held-out v1 and 20/24 on public, so the inline-script
   heuristic that decides when to render does not generalize to v2's variants (JSON data islands, reversed strings,
   `document.write`).
