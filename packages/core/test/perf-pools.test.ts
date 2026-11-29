@@ -177,3 +177,19 @@ test("perf: an engine render through the shared browser gives the same verdict a
   const fresh = strip(await withEnv({ INGRESS_BROWSER_POOL: "0", INGRESS_WORKERS: "0" }, () => eng.scan(page, { isHtml: true, url: "https://docs.invalid/x" })));
   assert.deepEqual(pooled, fresh);
 });
+
+test("perf: queued post passes run smallest first, and a long wait goes first (order only; results unchanged)", async () => {
+  const mk = (n: number): PostInput => ({ kind: "text", raw: "x".repeat(n), segments: [{ text: "hello world ".repeat(Math.floor(n / 12)), visibility: "visible", path: "b" }], decodedPayloads: [], classifier: true });
+  const run = async (maxWait: string) => withEnv({ INGRESS_WORKERS: "1", INGRESS_WORKER_MAX_WAIT_MS: maxWait }, async () => {
+    await closeWorkerPool();
+    const order: number[] = [];
+    const sizes = [120000, 100, 40000, 10];
+    const outs = await Promise.all(sizes.map((n) => runPostPassesOffThread(mk(n)).then((o) => { order.push(n); return o; })));
+    outs.forEach((o, i) => assert.deepEqual(sans(o), sans(runPostPasses(mk(sizes[i])))));
+    await closeWorkerPool();
+    return order;
+  });
+  assert.deepEqual(await run("100000"), [120000, 10, 100, 40000]);
+  // with no patience at all every waiting task counts as old: first come, first served
+  assert.deepEqual(await run("0"), [120000, 100, 40000, 10]);
+});

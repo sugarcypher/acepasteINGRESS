@@ -13,7 +13,7 @@ import { Worker } from "node:worker_threads";
 import { availableParallelism } from "node:os";
 import { runPostPasses, type PostInput, type PostOutput } from "./postpasses.js";
 
-interface Task { id: number; msg: { id: number; input?: PostInput; test?: string }; resolve: (o: PostOutput) => void; reject: (e: Error) => void; timer?: ReturnType<typeof setTimeout> }
+interface Task { id: number; msg: { id: number; input?: PostInput; test?: string }; resolve: (o: PostOutput) => void; reject: (e: Error) => void; timer?: ReturnType<typeof setTimeout>; cost: number; queuedAt: number }
 interface Slot { w: Worker; busy?: Task }
 
 const envInt = (k: string, d: number) => { const v = Number(process.env[k]); return process.env[k] !== undefined && Number.isFinite(v) && v >= 0 ? v : d; };
@@ -62,7 +62,7 @@ function pump() {
     let slot = slots.find((s) => !s.busy);
     if (!slot && slots.length < poolSize()) slot = spawn();
     if (!slot) return;
-    const t = queue.shift()!;
+    const t = queue.splice(pickNext(), 1)[0];
     slot.busy = t;
     slot.w.ref(); // a task in flight keeps the process alive until it answers
     const limit = taskTimeoutMs();
@@ -83,11 +83,29 @@ function pump() {
   }
 }
 
+/**
+ * Which queued task goes next: the smallest input first, so a short page is not held behind a long one when scans
+ * overlap (the order of work only; each result is the same whatever runs first). A task that has waited more than
+ * INGRESS_WORKER_MAX_WAIT_MS (1 s) goes first, oldest first, so a large input is never starved.
+ */
+function pickNext(): number {
+  const now = performance.now(), maxWait = envInt("INGRESS_WORKER_MAX_WAIT_MS", 1000);
+  let best = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const a = queue[i], b = queue[best];
+    const aOld = now - a.queuedAt > maxWait, bOld = now - b.queuedAt > maxWait;
+    if (aOld !== bOld ? aOld : aOld ? a.queuedAt < b.queuedAt : a.cost < b.cost) best = i;
+  }
+  return best;
+}
+
+const costOf = (input?: PostInput) => (input ? input.raw.length + input.segments.reduce((n, s) => n + s.text.length, 0) : 0);
+
 function submit(msg: Omit<Task["msg"], "id">): Promise<PostOutput> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
     workerPoolStats.tasks++;
-    queue.push({ id, msg: { ...msg, id }, resolve, reject });
+    queue.push({ id, msg: { ...msg, id }, resolve, reject, cost: costOf(msg.input), queuedAt: performance.now() });
     pump();
   });
 }
