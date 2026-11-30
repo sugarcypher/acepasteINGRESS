@@ -12,6 +12,10 @@
 </p>
 
 <p align="center">
+  <a href="https://mcprush.com/to/acepaste-ingress-mcp?ref=badge"><img width="380" height="200" src="https://mcprush.com/badge/acepaste-ingress-mcp/card.svg" alt="AcePaste Ingress MCP server" /></a>
+</p>
+
+<p align="center">
   <a href="https://acepaste.xyz/ingress">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#results-and-limits">Results and limits</a> ·
