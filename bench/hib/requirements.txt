@@ -5,4 +5,7 @@ openpyxl==3.1.5
 python-pptx==1.0.2
 pillow==13.0.0
 beautifulsoup4==4.13.4
-pypdf==5.4.0
+# pypdf bumped 5.4.0 -> 7.2.0 to clear pypdf security advisories; it is used only for
+# read-only text extraction in score/flatten.py and does not generate any carrier, so
+# carrier bytes/hashes are unaffected.
+pypdf==7.2.0
