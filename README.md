@@ -11,6 +11,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-FSL--1.1--ALv2-blue" alt="License: FSL-1.1-ALv2"></a>
 </p>
 
+> **⚠️ Ingress needs your help to keep going.** It's built and maintained by one independent developer, who is at real risk of not being able to keep it going financially. If you use it and it helps you, please **⭐ star this repo** (it helps others find it) and **[☕ support it on Ko-fi](https://ko-fi.com/acepaste)**. Any amount keeps the work going.
+
 <p align="center">
   <a href="https://mcprush.com/to/acepaste-ingress-mcp?ref=badge"><img width="380" height="200" src="https://mcprush.com/badge/acepaste-ingress-mcp/card.svg" alt="AcePaste Ingress MCP server" /></a>
 </p>
@@ -139,7 +141,11 @@ Ingress runs on your machine or your own server. No telemetry, no analytics, no 
 
 ## Support
 
-If Ingress is useful to you, you can support its development: https://buy.stripe.com/14A3cv5AJ5C7cYB17mcEw0h
+Ingress is free to use and is kept alive by one independent developer, who is at real risk of not being able to continue financially. If it's useful to you:
+
+- ⭐ Star this repo. It costs nothing and helps others find it.
+- ☕ Support it on Ko-fi: https://ko-fi.com/acepaste
+- 💳 Or give directly: https://buy.stripe.com/14A3cv5AJ5C7cYB17mcEw0h
 
 ## License
 
