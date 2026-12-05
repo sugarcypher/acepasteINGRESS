@@ -8,3 +8,7 @@ dist/
 *keys*.txt
 *.jsonl
 .env
+
+# Pro Rules signing key: never commit (tools/pro-rules/sign.mjs --keygen)
+pro-rules-signing.key
+*.signing.key

@@ -137,6 +137,16 @@ Each is a command in `npx @acepaste/ingress`. Full flags, checks and limits: [do
 
 Also: `show` (the side-by-side report above), a [Claude Code integration](integrations/claude-code/README.md) with six hooks, and [`tools/underlight`](tools/underlight/README.md), which inventories JavaScript that can execute on the machine.
 
+## Pro Rules (draft, not available yet)
+
+> **DRAFT.** This section describes a planned option; nothing can be bought yet and nothing changes for anyone today.
+
+Ingress stays free and complete. Pro Rules will be an optional subscription to a daily, signed feed of extra
+detection rules from ThinkWell Labs. Set `INGRESS_LICENSE` to your key and the gate fetches the feed on its existing
+background refresh, checks the signature, and adds the rules. Pro rules can only add detections or raise a verdict,
+never lower one or turn anything off. Without a key nothing is contacted and nothing changes. Billing is through
+Polar (merchant of record). Details, privacy and failure behaviour: [docs/pro-rules.md](docs/pro-rules.md).
+
 ## Privacy
 
 Ingress runs on your machine or your own server. No telemetry, no analytics, no model or outside service in the scan, and no ThinkWell Labs service between your agent and the web. It contacts only the sites you ask it to fetch, plus anything you turn on yourself. [PRIVACY.md](PRIVACY.md) lists every outside contact, what each one learns and when.

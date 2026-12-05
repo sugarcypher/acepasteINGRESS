@@ -66,6 +66,7 @@ import { startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, ensureEgres
 import type { Approver } from "./broker.js";
 import { Blocklist } from "./egress.js";
 import { updateBlocklists, blocklistsRefreshedAt, startBlocklistRefresh, blocklistAutoOn } from "./blocklist-update.js";
+import { proRulesCommand, startProRulesRefresh } from "./pro-rules.js";
 import { ProvenanceLedger, describeMark, downloadOrigin } from "./provenance.js";
 import { buildVisionHelper, buildNativeHelper, visionHelperPath, visionHelperProblem } from "./image.js";
 import { presenceHelperPath, presenceApprover } from "./approvers.js";
@@ -104,6 +105,7 @@ async function main() {
   if (args[0] === "hook") return hookCommand(args[1], await chunksIn());
   if (args[0] === "tools") return toolsCommand(args.slice(1));
   if (args[0] === "blocklist") return blocklistCommand(args.slice(1));
+  if (args[0] === "pro-rules") return proRulesCommand(args.slice(1));
   if (args[0] === "egress-proxy") return egressProxyCommand(args.slice(1));
   if (args[0] === "run") return runCommand(args.slice(1));
   if (args[0] === "provenance") return provenanceCommand(args.slice(1));
@@ -511,6 +513,7 @@ async function hookCommand(event: string | undefined, stdin: string) {
     case "session-start":
       // stale blocklists are refreshed by a separate process; the reply does not wait for it
       startBlocklistRefresh();
+      startProRulesRefresh(); // only with INGRESS_LICENSE; silent and detached otherwise
       // INGRESS_EGRESS_PROXY=on: the proxy is started if need be, and the session's shell commands are pointed at
       // it through the file the harness reads variables from (CLAUDE_ENV_FILE, which only this hook is given)
       if (egressProxyOn()) {

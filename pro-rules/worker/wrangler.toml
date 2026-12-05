@@ -1,0 +1,29 @@
+# DRAFT: not deployed. Fill the placeholders, then `npx wrangler deploy` from this directory (see docs/pro-rules.md).
+name = "ingress-pro-rules"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+account_id = "81db02368010b91a6886ff46f5af22f7"
+workers_dev = true
+
+# Route on your own domain once ready (the client default is https://pro-rules.acepaste.xyz):
+# routes = [{ pattern = "pro-rules.acepaste.xyz", custom_domain = true }]
+
+[vars]
+POLAR_ORG_ID = "REPLACE_WITH_POLAR_ORGANIZATION_ID"   # Polar: Settings -> Identifiers
+POLAR_ENV = "sandbox"                                  # sandbox | production
+POLAR_BENEFIT_ID = ""                                  # optional: the License Keys benefit id, so only this product's keys work
+
+# One namespace holds the signed feed (key "feed:latest") and the cached license verdicts (keys "lic:<sha256>").
+# Create it with: npx wrangler kv namespace create PRO_KV
+[[kv_namespaces]]
+binding = "PRO_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Workers rate limiting: 30 requests per minute per license-key hash. The Worker runs without it if absent.
+# (Older wrangler versions spell this as [[unsafe.bindings]] with type = "ratelimit".)
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
