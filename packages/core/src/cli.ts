@@ -14,7 +14,14 @@
  * ingress --verify < receipt.json   verify a receipt's digest and signature (INGRESS_VERIFY_PUBLIC_KEY=file.pem for ECDSA, INGRESS_SIGNING_KEY for HMAC);
  *                                   a JSON array (or JSON lines) is verified as a chain, including each v4 release against the suspect receipt it overrides
  * ingress --verify-chain [--json] < receipts.jsonl   walk previous->digest links; report the first break, unsigned receipts, key ids, ruleset and policy versions
- * ingress --keygen                  print a new ECDSA P-256 key pair for receipt signing
+ * ingress --keygen [--key-dir=DIR] [--print-private] [--json]
+ *                                   write a new ECDSA P-256 signing key: signing-<kid>.key (0600) and .pub in ~/.acepaste-ingress/keys
+ *                                   (INGRESS_KEY_DIR), and add it to keyring.json as active. Prints only kid, fingerprint, time and paths.
+ * ingress --verify[-chain] --keyring=keyring.json [--legacy-key=old.pem]
+ *                                   check which key signed each receipt and whether it was valid at issuedAt (not_before, not_after,
+ *                                   revoked); a receipt without a kid verifies only against an explicit --legacy-key
+ * signing key loading: INGRESS_SIGNING_PRIVATE_KEY_FILE must be 0600 and yours (else refused unless --allow-loose-key-perms or
+ *                                   INGRESS_ALLOW_LOOSE_KEY_PERMS=1); a raw INGRESS_SIGNING_PRIVATE_KEY warns; INGRESS_KEYRING pins the active kid
  * ingress apiscan <base-url> [--spec openapi.json|url] [--auth-header "Name: value"] [--burst] [--json] [--max-requests N]
  *                                   non-destructive security check of an HTTP API you own or may test (GET/HEAD/OPTIONS only)
  * ingress mcpscan [pin] [--connect] [--config file] [--url URL [--header "Name: value"]] [--json] [--timeout S]
@@ -42,6 +49,7 @@ import { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parseInstallCommands, pkgc
 import { filescan, corpusscan, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE } from "./filescan.js";
 import { IngressEngine } from "./engine.js";
 import { FileVerdictMemory } from "./verdict-memory.js";
+import { generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, KeyError, defaultKeyDir } from "./keys.js";
 import { signApproval, generateApprovalKeys, overrideModeFromEnv, approvalKeysFromEnv, parseApproval } from "./approval.js";
 import { HONEST_USER_AGENT } from "./acquire.js";
 import { summarize, cloakingConfigFromEnv } from "./summary.js";
@@ -242,8 +250,11 @@ async function main() {
     return;
   }
   if (flag("keygen")) {
-    const k = IngressEngine.generateSigningKeys();
-    console.log(`# keyId ${k.keyId}\n# private key: keep secret; set INGRESS_SIGNING_PRIVATE_KEY_FILE to its path\n${k.privateKeyPem}\n# public key: publish; anyone can verify receipts with it\n${k.publicKeyPem}`);
+    // 0.12: the private key goes to a 0600 file under the key folder and is never printed unless asked for
+    const k = generateKeyFiles({ dir: optFull("key-dir") ?? defaultKeyDir(), printPrivate: flag("print-private") });
+    if (flag("json")) { console.log(JSON.stringify(k, null, 2)); return; }
+    console.log(`kid          ${k.kid}\nfingerprint  sha256:${k.fingerprint}\ncreated_at   ${k.created_at}\nprivate key  ${k.private_path}  (0600; set INGRESS_SIGNING_PRIVATE_KEY_FILE to this path)\npublic key   ${k.public_path}  (publish; anyone can verify receipts with it)\nkeyring      ${k.keyring_path}  (active kid ${k.kid}; pass with --keyring to --verify)`);
+    if (k.private_key_pem) console.log(`\n# --print-private: keep this secret\n${k.private_key_pem}`);
     return;
   }
   if (flag("verify-chain")) {
@@ -254,7 +265,15 @@ async function main() {
     const pub = process.env.INGRESS_VERIFY_PUBLIC_KEY;
     const key = rs[0]?.signatureAlg === "ecdsa-p256-sha256" ? (pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub) : process.env.INGRESS_SIGNING_KEY;
     const known = process.env.INGRESS_KNOWN_KEY_IDS ? process.env.INGRESS_KNOWN_KEY_IDS.split(",").map((x) => x.trim()).filter(Boolean) : undefined;
-    const v = IngressEngine.verifyChain(rs, key, { knownKeyIds: known });
+    const ring = keyringArg();
+    const v = IngressEngine.verifyChain(rs, ring ? undefined : key, { knownKeyIds: known ?? ring?.keys.map((k) => k.kid) });
+    if (ring) {
+      // signatures checked against the keyring: which key signed each receipt, and was it valid at issuedAt
+      const legacy = optFull("legacy-key") ? readFileSync(optFull("legacy-key")!, "utf8") : undefined;
+      const per = rs.map((r) => verifyWithKeyring(r, ring, { legacyKey: legacy, hmacKey: process.env.INGRESS_SIGNING_KEY }));
+      (v as any).keyring = per.map((x, i) => ({ index: i, kid: x.kid, keyStatus: x.keyStatus, signatureOk: x.signatureOk }));
+      per.forEach((x, i) => { if (!x.ok) { v.problems.push(`receipt ${i}: key ${x.kid ?? "(none)"} ${x.keyStatus}${x.signatureOk ? "" : ", signature not verified"}`); v.ok = false; if (v.firstBreak === null) v.firstBreak = i; } });
+    }
     if (flag("json")) console.log(JSON.stringify(v, null, 2));
     else {
       console.log(`${rs.length} receipts; ${v.ok ? "chain OK" : `BROKEN${v.firstBreak !== null ? ` at receipt ${v.firstBreak}` : ""}`}`);
@@ -278,8 +297,18 @@ async function main() {
       if (!v.ok) process.exitCode = 1;
     } else {
       const r = parsed as TaintReceipt;
-      const v = IngressEngine.verifyReceipt(r, keyFor(r));
-      console.log(JSON.stringify(v, null, 2));
+      const ring = keyringArg();
+      if (ring) {
+        const legacy = optFull("legacy-key") ? readFileSync(optFull("legacy-key")!, "utf8") : undefined;
+        const k = verifyWithKeyring(r, ring, { legacyKey: legacy, hmacKey: process.env.INGRESS_SIGNING_KEY });
+        const base = IngressEngine.verifyReceipt(r, legacy ?? ring.keys.find((x) => x.kid === r.keyId)?.public_key_pem);
+        console.log(JSON.stringify({ ...base, signatureOk: k.signatureOk, keyStatus: k.keyStatus, ok: k.ok && base.overrideOk !== false }, null, 2));
+        if (!k.ok || base.overrideOk === false) process.exitCode = 1;
+        return;
+      }
+      if (!r.keyId && r.signatureAlg === "ecdsa-p256-sha256" && !optFull("legacy-key") && !process.env.INGRESS_VERIFY_PUBLIC_KEY) { console.log(JSON.stringify({ ...IngressEngine.verifyReceipt(r), keyStatus: "no_kid" }, null, 2)); process.exitCode = 1; return; }
+      const v = IngressEngine.verifyReceipt(r, optFull("legacy-key") ? readFileSync(optFull("legacy-key")!, "utf8") : keyFor(r));
+      console.log(JSON.stringify(optFull("legacy-key") && !r.keyId ? { ...v, keyStatus: "legacy_key_verified" } : v, null, 2));
       if (!v.digestOk || v.signatureOk === false || v.overrideOk === false) process.exitCode = 1;
     }
     return;
@@ -308,7 +337,7 @@ async function main() {
   const hf = opt("human-fetch"); if (hf === "browser" || hf === "http") cfg.humanFetch = hf;
   const sb = opt("sandbox"); if (sb === "always" || sb === "escalate" || sb === "off") cfg.sandbox = sb;
   if (process.env.INGRESS_SIGNING_KEY) cfg.signingKey = process.env.INGRESS_SIGNING_KEY;
-  const pk = process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE ? readFileSync(process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE, "utf8") : process.env.INGRESS_SIGNING_PRIVATE_KEY;
+  const pk = signingKeyFromEnv();
   if (pk) cfg.signingPrivateKey = pk;
   Object.assign(cfg, approvalConfig());
   // per-host verdict memory (drift findings), in the state folder; INGRESS_VERDICT_MEMORY=0 turns it off
@@ -424,7 +453,7 @@ async function hookCommand(event: string | undefined, stdin: string) {
   } else {
     const cfg: Partial<IngressConfig> = { ...(process.env.INGRESS_POLICY ? loadPolicyFile(process.env.INGRESS_POLICY) : {}), ...cloakingConfigFromEnv(process.env, HONEST_USER_AGENT) };
     const sb = process.env.INGRESS_SANDBOX; cfg.sandbox = sb === "always" || sb === "escalate" ? sb : "off";
-    const pk = process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE ? readFileSync(process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE, "utf8") : process.env.INGRESS_SIGNING_PRIVATE_KEY;
+    const pk = signingKeyFromEnv();
     if (pk) cfg.signingPrivateKey = pk;
     // the developer setting (INGRESS_HOOK_LABEL_SUSPECT) delivers a labelled suspect result only in legacy override
     // mode since 0.12.0: in strict mode the hook asks for a release like everything else
@@ -777,7 +806,7 @@ async function showCommand(a: string[]) {
   if (flag("no-cloaking")) cfg.cloakingCheck = false;
   const sb = opt("sandbox"); if (sb === "always" || sb === "escalate" || sb === "off") cfg.sandbox = sb;
   if (process.env.INGRESS_SIGNING_KEY) cfg.signingKey = process.env.INGRESS_SIGNING_KEY;
-  const pk = process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE ? readFileSync(process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE, "utf8") : process.env.INGRESS_SIGNING_PRIVATE_KEY;
+  const pk = signingKeyFromEnv();
   if (pk) cfg.signingPrivateKey = pk;
   const isUrl = /^https?:\/\//i.test(p.target);
   if (!isUrl && !existsSync(p.target)) { console.error(`ingress show: no such file ${p.target}\n${SHOW_USAGE}`); process.exit(2); }
@@ -968,4 +997,24 @@ function approvalArg(): unknown {
   const f = process.argv.slice(2).find((a) => a.startsWith("--approval="))?.slice("--approval=".length);
   if (!f) return undefined;
   try { return parseApproval(readFileSync(f, "utf8")) ?? { malformed: true }; } catch { return { malformed: true }; }
+}
+
+/** the receipt signing key, checked (0.12): permissions, P-256, kid against the keyring. Exits 2 on a refusal. */
+function signingKeyFromEnv(): string | undefined {
+  try {
+    const ring = process.env.INGRESS_KEYRING ? readKeyring(process.env.INGRESS_KEYRING) : undefined;
+    const k = loadSigningKey({ allowLoosePerms: process.argv.includes("--allow-loose-key-perms") || undefined, keyring: ring });
+    for (const w of k?.warnings ?? []) console.error(`warning: ${w}`);
+    return k?.pem;
+  } catch (e) {
+    console.error(`ingress: ${e instanceof KeyError ? e.message : "the signing key could not be loaded"}`);
+    process.exit(2);
+  }
+}
+
+/** --keyring=<file> or INGRESS_KEYRING */
+function keyringArg() {
+  const f = process.argv.slice(2).find((a) => a.startsWith("--keyring="))?.slice("--keyring=".length) ?? process.env.INGRESS_KEYRING;
+  if (!f) return undefined;
+  try { return readKeyring(f); } catch (e) { console.error(`ingress: ${e instanceof KeyError ? e.message : "the keyring could not be read"}`); process.exit(2); }
 }

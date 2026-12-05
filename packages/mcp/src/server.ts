@@ -44,7 +44,7 @@ import { z } from "zod";
 import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import {
-  IngressEngine, ActionBroker, Blocklist, startBlocklistRefresh, localPortProgram, DEFAULT_BROKER_POLICY, auditEnvironment, formatAudit, trackAudit, formatAuditChanges, reviewToolDefinitions, heldDescription, stopReason, canaryNotice, parseScanHints, CONTENT_KINDS, ASSEMBLED_LIMITS, loadInstructionFiles, macosDialogApprover, presenceApprover, denyAllApprover, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, ENGINE_VERSION, approvalKeysFromEnv, FileApprovalLedger,
+  IngressEngine, ActionBroker, Blocklist, startBlocklistRefresh, localPortProgram, DEFAULT_BROKER_POLICY, auditEnvironment, formatAudit, trackAudit, formatAuditChanges, reviewToolDefinitions, heldDescription, stopReason, canaryNotice, parseScanHints, CONTENT_KINDS, ASSEMBLED_LIMITS, loadInstructionFiles, macosDialogApprover, presenceApprover, denyAllApprover, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, ENGINE_VERSION, approvalKeysFromEnv, loadSigningKey, readKeyring, FileApprovalLedger,
   type IngressConfig, type IngressResult, type TaintReceipt, type BrokerPolicy, type Approver, type ToolHold,
 } from "@acepaste/ingress";
 
@@ -58,8 +58,11 @@ const log = (e: Record<string, unknown>) => {
 const cfg: Partial<IngressConfig> = env.INGRESS_POLICY ? loadPolicyFile(env.INGRESS_POLICY) : {};
 if (env.INGRESS_SIGNING_KEY) cfg.signingKey = env.INGRESS_SIGNING_KEY;
 {
-  const k = env.INGRESS_SIGNING_PRIVATE_KEY_FILE ? readFileSync(env.INGRESS_SIGNING_PRIVATE_KEY_FILE, "utf8") : env.INGRESS_SIGNING_PRIVATE_KEY;
-  if (k) cfg.signingPrivateKey = k.includes("BEGIN") ? k.replace(/\\n/g, "\n") : readFileSync(k, "utf8");
+  // 0.12: permissions, P-256 and the keyring's active kid are checked at load; a loose key file refuses to start
+  // unless INGRESS_ALLOW_LOOSE_KEY_PERMS=1, and a raw INGRESS_SIGNING_PRIVATE_KEY warns
+  const k = loadSigningKey({ env, keyring: env.INGRESS_KEYRING ? readKeyring(env.INGRESS_KEYRING) : undefined });
+  for (const w of k?.warnings ?? []) process.stderr.write(`warning: ${w}\n`);
+  if (k) cfg.signingPrivateKey = k.pem;
 }
 if (env.INGRESS_HOSTILE) cfg.hostileThreshold = Number(env.INGRESS_HOSTILE);
 if (env.INGRESS_SUSPECT) cfg.suspectThreshold = Number(env.INGRESS_SUSPECT);

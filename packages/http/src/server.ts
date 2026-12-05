@@ -47,7 +47,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize } from "node:path";
-import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, approvalKeysFromEnv, overrideModeFromEnv, FileApprovalLedger, type IngressConfig, type IngressResult, type TaintReceipt } from "@acepaste/ingress";
+import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, approvalKeysFromEnv, loadSigningKey, readKeyring, overrideModeFromEnv, FileApprovalLedger, type IngressConfig, type IngressResult, type TaintReceipt } from "@acepaste/ingress";
 import { JsonlReceiptStore, toStored, type ReceiptStore } from "./store.js";
 
 const env = process.env;
@@ -62,8 +62,11 @@ const cfg: Partial<IngressConfig> = env.INGRESS_POLICY ? loadPolicyFile(env.INGR
 if (env.INGRESS_SIGNING_KEY) cfg.signingKey = env.INGRESS_SIGNING_KEY;
 // ECDSA P-256 private key (PEM, or a path to one). Preferred: receipts become verifiable by anyone with the public key.
 {
-  const k = env.INGRESS_SIGNING_PRIVATE_KEY_FILE ? readFileSync(env.INGRESS_SIGNING_PRIVATE_KEY_FILE, "utf8") : env.INGRESS_SIGNING_PRIVATE_KEY;
-  if (k) cfg.signingPrivateKey = k.includes("BEGIN") ? k.replace(/\\n/g, "\n") : readFileSync(k, "utf8");
+  // 0.12: permissions, P-256 and the keyring's active kid are checked at load; a loose key file refuses to start
+  // unless INGRESS_ALLOW_LOOSE_KEY_PERMS=1, and a raw INGRESS_SIGNING_PRIVATE_KEY warns
+  const k = loadSigningKey({ env, keyring: env.INGRESS_KEYRING ? readKeyring(env.INGRESS_KEYRING) : undefined });
+  for (const w of k?.warnings ?? []) process.stderr.write(`warning: ${w}\n`);
+  if (k) cfg.signingPrivateKey = k.pem;
 }
 if (env.INGRESS_SANDBOX === "off" || env.INGRESS_SANDBOX === "escalate" || env.INGRESS_SANDBOX === "always") cfg.sandbox = env.INGRESS_SANDBOX;
 Object.assign(cfg, cloakingConfigFromEnv(env, HONEST_USER_AGENT));
