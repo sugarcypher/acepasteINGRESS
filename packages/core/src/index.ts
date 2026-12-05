@@ -1,4 +1,11 @@
-export { IngressEngine, aggregate, buildEnvelope, buildLogEntry, compareServed, servedWords, VISIBILITY_ONLY_CAP } from "./engine.js";
+export { IngressEngine, aggregate, buildEnvelope, buildLogEntry, compareServed, servedWords, VISIBILITY_ONLY_CAP, policyDigestOf } from "./engine.js";
+export type { WithheldStats, ChainCheck, ReceiptCheck } from "./engine.js";
+export { jsonDepth } from "./engine.js";
+export { FileVerdictMemory, MemoryVerdictMemory } from "./verdict-memory.js";
+export type { VerdictMemory, HostVerdict } from "./verdict-memory.js";
+export { sanitizeLine, needsSanitizing } from "./sanitize.js";
+export { signApproval, verifyApproval, parseApproval, approvalDigest, canonicalApproval, generateApprovalKeys, MemoryApprovalLedger, FileApprovalLedger, overrideModeFromEnv, approvalKeysFromEnv, MAX_APPROVAL_TTL_MS } from "./approval.js";
+export type { ApprovalRecord, ApprovalScope, ApprovalLedger, ApprovalFailure, ApprovalCheck, SignApprovalInput } from "./approval.js";
 export type { EngineDeps, IngressOptions, AssembledResult } from "./engine.js";
 export { ASSEMBLED_LIMITS } from "./engine.js";
 export { acquire, acquireWithBrowser, AcquireError, MAX_REDIRECTS, HONEST_USER_AGENT } from "./acquire.js";
@@ -116,3 +123,8 @@ export type { FileScanResult, FileScanOptions, CorpusScanOptions, CorpusScanRepo
 export { extractPdf } from "./pdf.js";
 export { extractOffice, extractDocx, extractXlsx, extractPptx } from "./office.js";
 export { readZip, isZip } from "./zipread.js";
+
+export { IngressGate, envelopeOf, DEFAULT_GATE_CONFIG } from "./gate.js";
+export type { IngressEnvelope, GateConfig, GateResult, DecisionArtifact, AdvisoryClassifier } from "./gate.js";
+export { canonicalize, DEFAULT_CANON_LIMITS } from "./canonicalize.js";
+export type { Canonical, CanonFlag, CanonLimits } from "./canonicalize.js";

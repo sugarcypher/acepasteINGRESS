@@ -3,10 +3,17 @@
  * ingress <url>              gate a URL
  * ingress --text < file      gate text/HTML/markdown/JSON on stdin
  * ingress --json ...         emit the full result as JSON
- * ingress --override ...     deliver a suspect page the human asked for
+ * ingress --override ...     legacy only (INGRESS_OVERRIDE_MODE=legacy): deliver a suspect page in-band. In the default
+ *                            strict mode it delivers nothing; release a suspect verdict with --approval instead
+ * ingress --approval=a.json ...     release a suspect verdict with an out-of-band approval record (see `ingress approve`)
+ * ingress approve (--receipt-file r.json | --receipt <digest> [--raw-digest <sha256> --url <url>]) --reason "..." --approver <name> [--ttl 600]
+ *                                   sign a single-use approval (INGRESS_APPROVAL_PRIVATE_KEY_FILE or INGRESS_APPROVAL_KEY); run it where the agent cannot
+ * ingress approval-keygen           print a new ECDSA P-256 key pair for signing approvals (engine side: INGRESS_APPROVAL_PUBLIC_KEY_FILE)
  * ingress --sandbox=always|escalate|off
  * ingress --policy=file.json
- * ingress --verify < receipt.json   verify a receipt's digest and signature (INGRESS_VERIFY_PUBLIC_KEY=file.pem for ECDSA, INGRESS_SIGNING_KEY for HMAC)
+ * ingress --verify < receipt.json   verify a receipt's digest and signature (INGRESS_VERIFY_PUBLIC_KEY=file.pem for ECDSA, INGRESS_SIGNING_KEY for HMAC);
+ *                                   a JSON array (or JSON lines) is verified as a chain, including each v4 release against the suspect receipt it overrides
+ * ingress --verify-chain [--json] < receipts.jsonl   walk previous->digest links; report the first break, unsigned receipts, key ids, ruleset and policy versions
  * ingress --keygen                  print a new ECDSA P-256 key pair for receipt signing
  * ingress apiscan <base-url> [--spec openapi.json|url] [--auth-header "Name: value"] [--burst] [--json] [--max-requests N]
  *                                   non-destructive security check of an HTTP API you own or may test (GET/HEAD/OPTIONS only)
@@ -34,6 +41,8 @@ import { outcheck, formatOutcheck } from "./exfil.js";
 import { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parseInstallCommands, pkgcheckHookReply } from "./pkgcheck.js";
 import { filescan, corpusscan, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE } from "./filescan.js";
 import { IngressEngine } from "./engine.js";
+import { FileVerdictMemory } from "./verdict-memory.js";
+import { signApproval, generateApprovalKeys, overrideModeFromEnv, approvalKeysFromEnv, parseApproval } from "./approval.js";
 import { HONEST_USER_AGENT } from "./acquire.js";
 import { summarize, cloakingConfigFromEnv } from "./summary.js";
 import { loadPolicyFile } from "./policyfile.js";
@@ -69,6 +78,8 @@ import type { IngressConfig, TaintReceipt } from "./types.js";
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);
 const opt = (n: string) => args.find((a) => a.startsWith(`--${n}=`))?.split("=")[1];
+/** the whole value after the first "=" (a reason or a URL may contain "=") */
+const optFull = (n: string) => { const a = args.find((x) => x.startsWith(`--${n}=`)); return a === undefined ? undefined : a.slice(n.length + 3); };
 const url = args.find((a) => /^https?:\/\//.test(a));
 
 async function main() {
@@ -132,8 +143,8 @@ async function main() {
   if (flag("audio")) {
     const file = args.find((x) => !x.startsWith("--"));
     if (!file) { console.error("usage: ingress --audio <file> [--json]   (set INGRESS_AUDIO_TRANSCRIBER; see tools/audio)"); process.exit(2); }
-    const engine = new IngressEngine({ ...(opt("policy") ? loadPolicyFile(opt("policy")!) : {}), sandbox: "off" });
-    const r = await engine.scanAudio(readFileSync(file), { url: `file:${file}`, override: flag("override") });
+    const engine = new IngressEngine({ ...(opt("policy") ? loadPolicyFile(opt("policy")!) : {}), sandbox: "off", ...approvalConfig() });
+    const r = await engine.scanAudio(readFileSync(file), { url: `file:${file}`, override: flag("override"), approval: approvalArg() });
     if (flag("json")) console.log(JSON.stringify(r, null, 2));
     else {
       console.log(r.envelope);
@@ -147,8 +158,8 @@ async function main() {
   if (flag("video")) {
     const file = args.find((x) => !x.startsWith("--"));
     if (!file) { console.error("usage: ingress --video <file> [--json] [--captions=file.vtt] [--max-seconds=600] [--max-frames=240]"); process.exit(2); }
-    const engine = new IngressEngine({ ...(opt("policy") ? loadPolicyFile(opt("policy")!) : {}), sandbox: "off" });
-    const r = await engine.scanVideo(readFileSync(file), { url: `file:${file}`, captions: opt("captions") ? readFileSync(opt("captions")!, "utf8") : undefined, maxSeconds: opt("max-seconds") ? Number(opt("max-seconds")) : undefined, maxFrames: opt("max-frames") ? Number(opt("max-frames")) : undefined, override: flag("override") });
+    const engine = new IngressEngine({ ...(opt("policy") ? loadPolicyFile(opt("policy")!) : {}), sandbox: "off", ...approvalConfig() });
+    const r = await engine.scanVideo(readFileSync(file), { url: `file:${file}`, captions: opt("captions") ? readFileSync(opt("captions")!, "utf8") : undefined, maxSeconds: opt("max-seconds") ? Number(opt("max-seconds")) : undefined, maxFrames: opt("max-frames") ? Number(opt("max-frames")) : undefined, override: flag("override"), approval: approvalArg() });
     if (flag("json")) console.log(JSON.stringify(r, null, 2));
     else {
       console.log(r.envelope);
@@ -163,9 +174,9 @@ async function main() {
   if (flag("image")) {
     const file = args.find((x) => !x.startsWith("--"));
     if (!file) { console.error("usage: ingress --image <file> [--json] [--caption=words shown beside it] [--capture=viewport [--page-host=example.com]]   (--capture=viewport: the picture is a capture of a page's content area, as a browser tool's screenshot is)"); process.exit(2); }
-    const engine = new IngressEngine({ ...(opt("policy") ? loadPolicyFile(opt("policy")!) : {}), sandbox: "off" });
+    const engine = new IngressEngine({ ...(opt("policy") ? loadPolicyFile(opt("policy")!) : {}), sandbox: "off", ...approvalConfig() });
     const capture = opt("capture");
-    const r = await engine.scanImage(readFileSync(file), { url: `file:${file}`, caption: opt("caption"), override: flag("override"), screen: capture === "viewport" || capture === "window" ? { capture, pageHost: opt("page-host") } : undefined });
+    const r = await engine.scanImage(readFileSync(file), { url: `file:${file}`, caption: opt("caption"), override: flag("override"), approval: approvalArg(), screen: capture === "viewport" || capture === "window" ? { capture, pageHost: opt("page-host") } : undefined });
     if (flag("json")) console.log(JSON.stringify(r, null, 2));
     else {
       console.log(r.envelope);
@@ -235,11 +246,60 @@ async function main() {
     console.log(`# keyId ${k.keyId}\n# private key: keep secret; set INGRESS_SIGNING_PRIVATE_KEY_FILE to its path\n${k.privateKeyPem}\n# public key: publish; anyone can verify receipts with it\n${k.publicKeyPem}`);
     return;
   }
-  if (flag("verify")) {
-    const r = JSON.parse(await chunksIn()) as TaintReceipt;
+  if (flag("verify-chain")) {
+    // JSON lines (or a JSON array) of receipts in issue order. INGRESS_KNOWN_KEY_IDS=id1,id2 reports any other key.
+    const input = (await chunksIn()).trim();
+    let rs: TaintReceipt[];
+    try { const p = JSON.parse(input); rs = Array.isArray(p) ? p : [p]; } catch { rs = input.split("\n").filter(Boolean).map((l) => JSON.parse(l)); }
     const pub = process.env.INGRESS_VERIFY_PUBLIC_KEY;
-    const key = r.signatureAlg === "ecdsa-p256-sha256" ? (pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub) : process.env.INGRESS_SIGNING_KEY;
-    console.log(JSON.stringify(IngressEngine.verifyReceipt(r, key), null, 2));
+    const key = rs[0]?.signatureAlg === "ecdsa-p256-sha256" ? (pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub) : process.env.INGRESS_SIGNING_KEY;
+    const known = process.env.INGRESS_KNOWN_KEY_IDS ? process.env.INGRESS_KNOWN_KEY_IDS.split(",").map((x) => x.trim()).filter(Boolean) : undefined;
+    const v = IngressEngine.verifyChain(rs, key, { knownKeyIds: known });
+    if (flag("json")) console.log(JSON.stringify(v, null, 2));
+    else {
+      console.log(`${rs.length} receipts; ${v.ok ? "chain OK" : `BROKEN${v.firstBreak !== null ? ` at receipt ${v.firstBreak}` : ""}`}`);
+      console.log(`unsigned: ${v.unsigned.length ? v.unsigned.join(", ") : "none"}; key ids: ${v.keyIds.join(", ") || "none"}${v.unknownKeyIds.length ? `; UNKNOWN: ${v.unknownKeyIds.join(", ")}` : ""}`);
+      console.log(`ruleset: ${v.rulesetVersions.join(", ")}; policy: ${v.policyVersions.join(", ") || "-"}; releases (v4): ${v.releases}`);
+      for (const p of v.problems) console.log(`  - ${p}`);
+    }
+    if (!v.ok) process.exitCode = 1;
+    return;
+  }
+  if (flag("verify")) {
+    const input = (await chunksIn()).trim();
+    let parsed: unknown;
+    try { parsed = JSON.parse(input); } catch { parsed = input.split("\n").filter(Boolean).map((l) => JSON.parse(l)); }
+    const pub = process.env.INGRESS_VERIFY_PUBLIC_KEY;
+    const keyFor = (r: TaintReceipt) => r.signatureAlg === "ecdsa-p256-sha256" ? (pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub) : process.env.INGRESS_SIGNING_KEY;
+    if (Array.isArray(parsed)) {
+      const rs = parsed as TaintReceipt[];
+      const v = IngressEngine.verifyChain(rs, rs.length ? keyFor(rs[0]) : undefined);
+      console.log(JSON.stringify(v, null, 2));
+      if (!v.ok) process.exitCode = 1;
+    } else {
+      const r = parsed as TaintReceipt;
+      const v = IngressEngine.verifyReceipt(r, keyFor(r));
+      console.log(JSON.stringify(v, null, 2));
+      if (!v.digestOk || v.signatureOk === false || v.overrideOk === false) process.exitCode = 1;
+    }
+    return;
+  }
+  if (args[0] === "approval-keygen") {
+    const k = generateApprovalKeys();
+    console.log(`# approval keyId ${k.keyId}\n# private key: the person's, never the agent's. Sign with: INGRESS_APPROVAL_PRIVATE_KEY_FILE=<path> ingress approve ...\n${k.privateKeyPem}\n# public key: give it to the engine as INGRESS_APPROVAL_PUBLIC_KEY_FILE\n${k.publicKeyPem}`);
+    return;
+  }
+  if (args[0] === "approve") {
+    const key = process.env.INGRESS_APPROVAL_PRIVATE_KEY_FILE ? readFileSync(process.env.INGRESS_APPROVAL_PRIVATE_KEY_FILE, "utf8") : process.env.INGRESS_APPROVAL_KEY;
+    if (!key) { console.error("ingress approve: set INGRESS_APPROVAL_PRIVATE_KEY_FILE (ECDSA, from `ingress approval-keygen`) or INGRESS_APPROVAL_KEY (HMAC)"); process.exit(2); }
+    const rf = opt("receipt-file");
+    const rec = rf ? (JSON.parse(readFileSync(rf, "utf8")) as TaintReceipt) : undefined;
+    if (rec && (rec.tier !== "suspect" || rec.version !== "3")) { console.error(`ingress approve: that receipt is ${rec.tier} (v${rec.version}); only a withheld suspect verdict can be released, and hostile never`); process.exit(2); }
+    const scope = { receiptDigest: rec?.digest ?? opt("receipt"), rawDigest: rec?.rawDigest ?? opt("raw-digest"), url: rec?.finalUrl ?? optFull("url") };
+    try {
+      const a = signApproval({ approver: optFull("approver") ?? process.env.USER ?? "", reason: optFull("reason") ?? "", scope, ttlSeconds: opt("ttl") ? Number(opt("ttl")) : undefined }, key);
+      console.log(JSON.stringify(a, null, 2));
+    } catch (e) { console.error(`ingress approve: ${(e as Error).message}`); process.exit(2); }
     return;
   }
   const cfg: Partial<IngressConfig> = opt("policy") ? loadPolicyFile(opt("policy")!) : {};
@@ -250,12 +310,16 @@ async function main() {
   if (process.env.INGRESS_SIGNING_KEY) cfg.signingKey = process.env.INGRESS_SIGNING_KEY;
   const pk = process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE ? readFileSync(process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE, "utf8") : process.env.INGRESS_SIGNING_PRIVATE_KEY;
   if (pk) cfg.signingPrivateKey = pk;
-  const engine = new IngressEngine(cfg);
+  Object.assign(cfg, approvalConfig());
+  // per-host verdict memory (drift findings), in the state folder; INGRESS_VERDICT_MEMORY=0 turns it off
+  const engine = new IngressEngine(cfg, process.env.INGRESS_VERDICT_MEMORY === "0" ? {} : { verdictMemory: new FileVerdictMemory(join(stateDir(), "verdicts.json")) });
   const override = flag("override");
+  const approval = approvalArg();
+  if (override && engine.config.overrideMode === "strict") console.error("note: --override is ignored in strict mode (the default since 0.12.0). Release a suspect verdict with an approval: ingress approve --receipt-file <receipt.json> --reason ... --approver ..., then rerun with --approval=<file>. Set INGRESS_OVERRIDE_MODE=legacy to restore the in-band override.");
 
   let result;
-  if (flag("text")) result = await engine.scan(await chunksIn(), { override });
-  else if (url) result = await engine.fetch(url, { override });
+  if (flag("text")) result = await engine.scan(await chunksIn(), { override, approval });
+  else if (url) result = await engine.fetch(url, { override, approval });
   else { console.error("usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>]"); process.exit(2); }
 
   if (flag("json")) { console.log(JSON.stringify(result, null, 2)); return; }
@@ -362,6 +426,9 @@ async function hookCommand(event: string | undefined, stdin: string) {
     const sb = process.env.INGRESS_SANDBOX; cfg.sandbox = sb === "always" || sb === "escalate" ? sb : "off";
     const pk = process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE ? readFileSync(process.env.INGRESS_SIGNING_PRIVATE_KEY_FILE, "utf8") : process.env.INGRESS_SIGNING_PRIVATE_KEY;
     if (pk) cfg.signingPrivateKey = pk;
+    // the developer setting (INGRESS_HOOK_LABEL_SUSPECT) delivers a labelled suspect result only in legacy override
+    // mode since 0.12.0: in strict mode the hook asks for a release like everything else
+    Object.assign(cfg, approvalConfig());
     const logPath = process.env.INGRESS_LOG;
     const engine = new IngressEngine(cfg, { log: (e) => { if (logPath) { try { appendFileSync(logPath, JSON.stringify(e) + "\n"); } catch { /* best effort */ } } } });
     gate = { fetch: (u) => engine.fetch(u), scan: (c, o) => engine.scan(c, o), scanImage: (b, o) => engine.scanImage(b, o) };
@@ -889,4 +956,16 @@ async function corpusscanCommand(a: string[]) {
   } catch (e) { console.error(`ingress corpusscan: ${(e as Error).message}`); process.exit(2); }
   console.log(p.json ? JSON.stringify(r, null, 2) : formatCorpusScan(r));
   if (r.summary.suspect || r.summary.hostile) process.exitCode = 1;
+}
+
+/** override mode and approval keys, from the environment (strict unless INGRESS_OVERRIDE_MODE=legacy) */
+function approvalConfig(): Partial<IngressConfig> {
+  return { overrideMode: overrideModeFromEnv(), ...approvalKeysFromEnv() };
+}
+
+/** --approval=<file>: an approval record a person signed out of band */
+function approvalArg(): unknown {
+  const f = process.argv.slice(2).find((a) => a.startsWith("--approval="))?.slice("--approval=".length);
+  if (!f) return undefined;
+  try { return parseApproval(readFileSync(f, "utf8")) ?? { malformed: true }; } catch { return { malformed: true }; }
 }

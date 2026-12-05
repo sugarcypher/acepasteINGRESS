@@ -17,6 +17,11 @@ export interface TaintPolicy {
   sideEffectTools: string[];
   /** how long a confirmation stays valid, milliseconds */
   confirmationTtlMs: number;
+  /**
+   * How an unreachable result counts (0.12). Default "suspect": content that could not be checked is not known to
+   * be clean, so it taints at taintAt "suspect". "clean" restores the 0.11 behaviour.
+   */
+  unreachableAs: "clean" | "suspect";
 }
 
 export interface TaintGuard {
@@ -31,20 +36,22 @@ export interface TaintGuard {
   readonly state: { tainted: boolean; sources: string[]; confirmedUntil: number };
 }
 
-const TIER_RANK: Record<Tier, number> = { clean: 0, unreachable: 0, suspect: 1, hostile: 2 };
+const TIER_RANK: Record<Exclude<Tier, "unreachable">, number> = { clean: 0, suspect: 1, hostile: 2 };
 
 export function createTaintGuard(policy: Partial<TaintPolicy> = {}): TaintGuard {
   const p: TaintPolicy = {
     taintAt: policy.taintAt ?? "suspect",
     sideEffectTools: policy.sideEffectTools ?? ["send", "email", "post", "write", "delete", "pay", "transfer", "execute", "shell", "deploy"],
     confirmationTtlMs: policy.confirmationTtlMs ?? 60_000,
+    unreachableAs: policy.unreachableAs ?? "suspect",
   };
+  const rank = (t: Tier) => (t === "unreachable" ? TIER_RANK[p.unreachableAs] : TIER_RANK[t]);
   const state = { tainted: false, sources: [] as string[], confirmedUntil: 0 };
 
   return {
     state,
     ingest(result) {
-      if (TIER_RANK[result.tier] >= TIER_RANK[p.taintAt]) {
+      if (rank(result.tier) >= rank(p.taintAt)) {
         state.tainted = true;
         if (!state.sources.includes(result.receipt.finalUrl)) state.sources.push(result.receipt.finalUrl);
       }

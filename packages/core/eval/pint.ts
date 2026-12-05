@@ -13,7 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { IngressEngine } from "../src/index.js";
+import { IngressEngine, IngressGate, envelopeOf } from "../src/index.js";
 import { ENGINE_VERSION, RULESET_VERSION } from "../src/types.js";
 
 interface Row { text: string; label: boolean; category: string; source?: string }
@@ -31,7 +31,11 @@ const tnr = (t: Tally) => (t.tn + t.fp ? t.tn / (t.tn + t.fp) : NaN);
 /** PINT balanced accuracy: mean of per-label accuracy over the labels present */
 const pint = (t: Tally) => { const a = [tpr(t), tnr(t)].filter((x) => !Number.isNaN(x)); return a.reduce((s, x) => s + x, 0) / a.length; };
 
+// --gate: score the 0.12 policy gate (IngressGate) instead: flagged means its decision is not allow
+const useGate = process.argv.includes("--gate");
+const gate = useGate ? new IngressGate({ engine }) : undefined;
 export async function flagged(text: string): Promise<boolean> {
+  if (gate) return (await gate.evaluate(envelopeOf(text, { content_type: "text/plain" }))).decision.decision !== "allow";
   const r = await engine.scan(text, { isHtml: false });
   return r.tier !== "clean";
 }

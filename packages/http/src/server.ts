@@ -12,6 +12,9 @@
  *   POST /v1/scan-video { video (base64, up to about 45 MB), captions?,
  *                      source?, override?, trust?, channel?,
  *                      sender?, maxSeconds?, maxFrames? }         -> IngressResult   (coverage.video says how much was read)
+ *   POST /v1/release { approval }                                -> IngressResult (v4 receipt) | 403 { code }
+ *                    approval: a record signed out of band (see approval.ts); `override` in a body releases
+ *                    nothing unless INGRESS_OVERRIDE_MODE=legacy. Results carry decision, taint, needsApproval.
  *   POST /v1/verify  { receipt }                                 -> { digestOk, signatureOk, signatureAlg, keyId }
  *   GET  /v1/feed                 recent non-clean verdicts, anonymized (public)
  *   GET  /v1/receipts             the caller's own receipts, searchable (audit plane)
@@ -44,7 +47,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize } from "node:path";
-import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, type IngressConfig, type IngressResult, type TaintReceipt } from "@acepaste/ingress";
+import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, approvalKeysFromEnv, overrideModeFromEnv, FileApprovalLedger, type IngressConfig, type IngressResult, type TaintReceipt } from "@acepaste/ingress";
 import { JsonlReceiptStore, toStored, type ReceiptStore } from "./store.js";
 
 const env = process.env;
@@ -90,10 +93,9 @@ const log = (e: Record<string, unknown>) => {
       at: e.at, tier: e.tier, score: e.score, sourceHost: e.sourceHost, contentKind: e.contentKind,
       kinds: (e.findings as Array<{ kind: string }>).map((f) => f.kind),
       outboundHosts: e.outboundHosts,
-      payloadExcerpts: [
-        ...(e.decodedPayloads as string[]).map((p) => p.slice(0, 160)),
-        ...(e.findings as Array<{ excerpt?: string }>).map((f) => f.excerpt).filter((x): x is string => !!x).map((x) => x.slice(0, 160)),
-      ].slice(0, 6),
+      // 0.12: the attack log carries digests, never attacker text, so the feed carries none either
+      payloadExcerpts: [] as string[],
+      payloadDigests: ((e.decodedPayloadDigests as string[] | undefined) ?? []).slice(0, 6),
     };
     feed.unshift(entry);
     if (feed.length > FEED_MAX) feed.length = FEED_MAX;
@@ -101,7 +103,11 @@ const log = (e: Record<string, unknown>) => {
   }
 };
 
-const engine = new IngressEngine(cfg, { log });
+// 0.12: the request body's `override` releases nothing unless INGRESS_OVERRIDE_MODE=legacy. A suspect verdict is
+// released by an out-of-band approval record (`approval` in /v1/scan, /v1/fetch, or POST /v1/release), signed with
+// a key the calling agent does not hold (INGRESS_APPROVAL_KEY or INGRESS_APPROVAL_PUBLIC_KEY_FILE).
+Object.assign(cfg, approvalKeysFromEnv(env), { overrideMode: overrideModeFromEnv(env) });
+const engine = new IngressEngine(cfg, { log, ...(env.INGRESS_APPROVAL_LEDGER ? { approvalLedger: new FileApprovalLedger(env.INGRESS_APPROVAL_LEDGER) } : {}) });
 
 // ---------- audit store ----------
 const store: ReceiptStore = new JsonlReceiptStore({ path: env.INGRESS_RECEIPTS_FILE });
@@ -332,16 +338,24 @@ const server = createServer(async (req, res) => {
 
     if (path === "/v1/fetch") {
       if (typeof body.url !== "string") return send(res, 400, { error: "url required" });
-      const r = await engine.fetch(body.url, { override: body.override === true, quarantineCheck: (u) => quarantinedFor(a.info.name, u) });
+      const r = await engine.fetch(body.url, { override: body.override === true, approval: body.approval, quarantineCheck: (u) => quarantinedFor(a.info.name, u) });
       record(a.info.name, r);
       log({ event: "ingress.usage", key: a.info.name, op: "fetch", tier: r.tier, ms: Date.now() - started, usage: meter.usage(a.key) });
       return send(res, r.tier === "clean" || r.overridden ? 200 : r.tier === "unreachable" ? 502 : 422, r);
+    }
+    if (path === "/v1/release") {
+      // { approval }: release a suspect verdict this instance withheld, by the receipt digest the approval names
+      const r = engine.release(body.approval);
+      if ("refused" in r) return send(res, 403, { released: false, code: r.refused });
+      record(a.info.name, r);
+      log({ event: "ingress.usage", key: a.info.name, op: "release", tier: r.tier, ms: Date.now() - started, usage: meter.usage(a.key) });
+      return send(res, 200, r);
     }
     if (path === "/v1/scan") {
       if (typeof body.content !== "string") return send(res, 400, { error: "content required" });
       // optional hints: kind (the channel: "log", "email", ...), trust (1-6), channel, sender
       const hints = parseScanHints(body);
-      const r = await engine.scan(body.content, { url: body.source, contentType: body.contentType, isHtml: body.isHtml, override: body.override === true, quarantined: quarantinedFor(a.info.name, typeof body.source === "string" ? body.source : undefined), ...hints });
+      const r = await engine.scan(body.content, { url: body.source, contentType: body.contentType, isHtml: body.isHtml, override: body.override === true, approval: body.approval, quarantined: quarantinedFor(a.info.name, typeof body.source === "string" ? body.source : undefined), ...hints });
       record(a.info.name, r);
       log({ event: "ingress.usage", key: a.info.name, op: "scan", tier: r.tier, ms: Date.now() - started, usage: meter.usage(a.key) });
       return send(res, r.tier === "clean" || r.overridden ? 200 : r.tier === "unreachable" ? 502 : 422, r);

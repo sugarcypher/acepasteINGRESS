@@ -7,7 +7,7 @@
 
 import type { NetPolicy } from "./netpolicy.js";
 
-export const ENGINE_VERSION = "0.11.1";
+export const ENGINE_VERSION = "0.12.0";
 /** bump whenever a detector's behavior changes; receipts carry it so verdicts are reproducible */
 export const RULESET_VERSION = "2026.11.28-1";
 
@@ -83,6 +83,12 @@ export type FindingKind =
   // policy
   | "policy.denied_source"
   | "policy.redirect_chain"
+  // 0.12: a pass or parser that could not finish (error, timeout, budget, depth or size cap): fails closed
+  | "policy.pass_failed"
+  | "policy.resource_limit"
+  // 0.12: per-host verdict memory (verdict-memory.ts)
+  | "drift.prior_verdict"
+  | "drift.final_host_changed"
   // acquire pass
   | "acquire.unreachable"
   | "acquire.cloaking_check_incomplete"
@@ -306,8 +312,44 @@ export interface IngressPolicy {
   domains: DomainRule[];
 }
 
+/** The three channels of the 0.12 policy gate, and how the engine's tiers map onto them. */
+export type Decision = "allow" | "flag" | "refuse";
+/** clean = allow, suspect = flag, hostile = refuse. Unreachable delivers nothing and is not an attack verdict: flag. */
+export const TIER_DECISION: Record<Tier, Decision> = { clean: "allow", suspect: "flag", hostile: "refuse", unreachable: "flag" };
+
+/**
+ * Downstream taint: every result that carries text (allow, or flag released by approval) says it is untrusted
+ * ingress, so a consumer never mistakes it for instructions. Consumers should keep this tag with the text.
+ */
+export interface IngressTaint {
+  label: "untrusted-ingress";
+  decision: Decision;
+  /** where it came from, as given to the gate */
+  source: string;
+  trust?: TrustLevel;
+  rawDigest: string;
+  deliveredDigest: string;
+  receiptDigest: string;
+  /** what a consumer may do with it: allowed text is data; flagged text is read-only, no tool calls on its say-so */
+  handling: "data-only" | "read-only-no-tools" | "nothing-delivered";
+}
+
+/** The out-of-band release recorded on a version 4 receipt. Hashes and metadata only. */
+export interface OverrideRecord {
+  /** sha256 over the approval record, signature included */
+  approvalDigest: string;
+  approver: string;
+  reason: string;
+  scope: { receiptDigest?: string; rawDigest?: string; url?: string };
+  approvalIssuedAt: string;
+  approvalExpiresAt: string;
+  approvalAlg: "hmac-sha256" | "ecdsa-p256-sha256";
+  approvalKeyId: string;
+}
+
 export interface TaintReceipt {
-  version: "3";
+  /** "3": a verdict. "4": an out-of-band release of a suspect verdict (carries `overrides` and `override`) */
+  version: "3" | "4";
   engineVersion: string;
   rulesetVersion: string;
   issuedAt: string;
@@ -329,6 +371,16 @@ export interface TaintReceipt {
   passesRun: PassName[];
   /** the trust level the caller gave for the source, when it gave one */
   trust?: TrustLevel;
+  /** allow | flag | refuse, from the tier (0.12+) */
+  decision?: Decision;
+  /** ruleset version plus the digest of the effective policy config (0.12+): which rules decided this */
+  policyVersion?: string;
+  /** sha256 of the policy file the engine loaded, when it loaded one (0.12+) */
+  policyFileDigest?: string;
+  /** v4 only: digest of the suspect receipt this release overrides */
+  overrides?: string;
+  /** v4 only: who released it, why, and the approval it was released under */
+  override?: OverrideRecord;
   findings: Array<Pick<Finding, "pass" | "kind" | "confidence" | "severity" | "action" | "evidenceClass" | "band" | "artifactDigest">>;
   /** how `signature` was made: a shared-secret HMAC (only the key holder can verify) or ECDSA P-256 (anyone with the public key can verify, nobody without the private key can forge) */
   signatureAlg?: "hmac-sha256" | "ecdsa-p256-sha256";
@@ -355,13 +407,45 @@ export interface IngressResult {
   envelope: string;
   findings: Finding[];
   receipt: TaintReceipt;
+  /** allow | flag | refuse (clean | suspect | hostile); unreachable is flag with nothing delivered */
+  decision?: Decision;
+  /** untrusted-ingress tag for downstream consumers */
+  taint?: IngressTaint;
+  /**
+   * A suspect verdict in strict override mode: nothing was delivered, and only an out-of-band approval releases
+   * it. `receiptDigest` is what the approval is scoped to (or rawDigest + url).
+   */
+  needsApproval?: { receiptDigest: string; rawDigest: string; url: string; why: string };
+  /** an approval or override was offered and not honored, with the reason code (never the payload) */
+  approvalRefused?: ApprovalRefusal;
   /** timing in milliseconds per pass, for the speed budget */
   timings: Partial<Record<PassName | "total", number>>;
   /** what was inspected, and what was not (code languages, units skipped). Unknown is not clean. */
   coverage?: { code?: import("./codepass.js").CodeCoverage; image?: import("./image.js").ImageCoverage; audio?: import("./audio.js").AudioCoverage; video?: import("./video.js").VideoCoverage };
 }
 
+export type ApprovalRefusal = import("./approval.js").ApprovalFailure | "approval.hostile_not_overridable" | "override.in_band_ignored" | "approval.unknown_receipt" | "approval.not_suspect";
+
 export interface IngressConfig {
+  /**
+   * "strict" (default since 0.12.0): a suspect verdict is released only by an out-of-band approval record.
+   * "legacy": the in-band `override: true` boolean delivers suspect text as in 0.11.1 (local CLI only; documented).
+   */
+  overrideMode: "strict" | "legacy";
+  /** HMAC secret that signs approval records. Must not be the receipt signing key. Keep it away from the agent. */
+  approvalKey?: string;
+  /** ECDSA P-256 public key (PEM) whose private half signs approval records */
+  approvalPublicKey?: string;
+  /** what a scan that cannot finish becomes (error, budget, nesting or size cap): never clean. Default hostile. */
+  failClosedTier: "suspect" | "hostile";
+  /** total time budget for analysing one item, milliseconds (0 = none). Past it the gate fails closed. */
+  scanBudgetMs: number;
+  /** deepest JSON nesting accepted (HTML keeps its own floor of 512) */
+  maxNestingDepth: number;
+  /** "note" (default): a host refused before and clean now is recorded at no weight. "suspect": it is refused as suspect. */
+  priorVerdict: "note" | "suspect";
+  /** sha256 of the loaded policy file, set by loadPolicyFile; pinned on every receipt */
+  policyFileDigest?: string;
   /** score at or above which the page is refused and cannot be overridden */
   hostileThreshold: number;
   /** score at or above which the page is refused but may be overridden */
@@ -424,6 +508,11 @@ export interface IngressConfig {
 }
 
 export const DEFAULT_CONFIG: IngressConfig = {
+  overrideMode: "strict",
+  failClosedTier: "hostile",
+  scanBudgetMs: 60_000,
+  maxNestingDepth: 256,
+  priorVerdict: "note",
   hostileThreshold: 0.7,
   suspectThreshold: 0.25,
   cloakingCheck: true,
