@@ -42,7 +42,7 @@ AcePaste Ingress as a Model Context Protocol server. Put it in front of an agent
 }
 ```
 
-Tools: `ingress_fetch(url, override?)`, `ingress_scan(content, source?, contentType?, override?)`, `ingress_status()`, `ingress_instructions(root)`, `ingress_verify_receipt(receipt)`.
+Tools: `ingress_fetch(url)`, `ingress_scan(content, source?, contentType?)`, `ingress_release(receiptDigest, reason, approval?)`, `ingress_status()`, `ingress_instructions(root)`, `ingress_verify_receipt(receipt)`. Since 0.12.0 an `override` argument is ignored: a suspect result is released only by the person, out of band ([APPROVALS.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/APPROVALS.md)). Results carry `decision`, `taint` and, when withheld, `needsApproval`.
 
 Environment: `INGRESS_SIGNING_KEY`, `INGRESS_HOSTILE`, `INGRESS_SUSPECT`, `INGRESS_CLOAKING=0`, `INGRESS_SANDBOX=off|escalate|always`, `INGRESS_POLICY=path`, `INGRESS_LOG=path`.
 

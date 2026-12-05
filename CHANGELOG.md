@@ -5,6 +5,75 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## 0.12.0 (unreleased, ruleset 2026.11.28-1)
+
+Security hardening of the gate itself. **Breaking:** a model can no longer release suspect content. The ruleset id
+stays **2026.11.28-1**: no detector changed, and the engine's verdicts on every local evaluation set are identical to
+0.11.1 (see "Measured" below).
+
+**Breaking changes**
+
+- **The in-band override is gone by default.** `override: true` (MCP tool argument, HTTP body, CLI `--override`,
+  the hook's developer setting) no longer delivers a suspect verdict. The result is withheld with `needsApproval`
+  (the receipt digest to approve) and `approvalRefused: "override.in_band_ignored"`. A suspect verdict is released
+  only by an **out-of-band approval**: a record naming the approver, reason, scope (receipt digest, or content hash
+  plus final URL), expiry and a single-use nonce, signed with a key the model never holds (ECDSA P-256 or HMAC), or
+  a person's answer on an approvers.ts channel (macOS dialog, Touch ID presence check, a callback). New:
+  `engine.release()`, `engine.releaseWithApprover()`, `ingress approve`, `ingress approval-keygen`, `--approval=`,
+  MCP `ingress_release`, HTTP `POST /v1/release`. `INGRESS_OVERRIDE_MODE=legacy` restores the 0.11 boolean for the
+  CLI and HTTP service; the MCP server ignores the model's `override` argument in every mode. `docs/APPROVALS.md`.
+- **Receipt version 4** records a release: it names the suspect receipt it `overrides`, chains after it, and carries
+  the approval's digest, approver, reason, scope and the policy version, signed by the receipt key.
+- **Hostile is never released** by any path: approval, legacy override, retry or cache. The cache is keyed by URL
+  alone, bypassed whenever an override or approval is offered, and never stores a released result.
+- **Logs carry digests, not payloads.** `ingress.verdict` entries list rule triggers, source metadata and sha256
+  digests (`decodedPayloadDigests`, `excerptDigest`); excerpts, decoded payloads and finding messages are gone. The
+  HTTP service's public feed no longer shows payload excerpts.
+- **Signing keys are checked at load.** A key file readable by group or others, not owned by you, or in a
+  world-writable folder refuses to start unless `--allow-loose-key-perms` / `INGRESS_ALLOW_LOOSE_KEY_PERMS=1`.
+  `ingress --keygen` now writes 0600 files under `~/.acepaste-ingress/keys/` and prints no private key unless
+  `--print-private`. `docs/KEYS.md`.
+- **The taint guard counts `unreachable` as suspect** (content that could not be checked is not clean);
+  `unreachableAs: "clean"` restores 0.11.
+- The paste marker `[ingress: send as is]` no longer waves through prompts carrying invisible tag characters.
+
+**New**
+
+- **Policy gate** (`IngressGate`, `docs/POLICY-GATE.md`): typed envelopes (source_id, trust_tier, content_type,
+  byte_length, encoding, observed_at), backward compatible with a bare string; canonicalization before policy
+  (percent and entity decoding, NFKC and a confusable map, bounded base64/hex decoding 4 layers deep, raw digest kept);
+  hard limits (payload size, decompression ratio, JSON depth); three layers deciding allow / flag / refuse: Layer 1
+  deterministic (meta-claims and instruction framing refuse in hidden zones and decoded blobs, flag when visible;
+  javascript:/active data: URIs; content-type mismatch; the engine's verdict), Layer 2 structural (evidence only the
+  canonical form shows), Layer 3 an optional advisory classifier that can only raise a decision and whose timeout or
+  malformed output is flag. Decision artifact `{ decision, rule_hits, flag_reasons, risk_score, canonical_hash,
+  raw_hash, policy_version }`; refusals return sanitized codes.
+- **Decision and taint on every result:** `decision` (clean = allow, suspect = flag, hostile = refuse) and
+  `taint: { label: "untrusted-ingress", ... handling }`, surfaced by the MCP server and the HTTP service. The clean
+  envelope states the taint, the exact content hash, and the withheld structure (counts only, never text).
+- **Pinned policy:** receipts carry `decision`, `policyVersion` (ruleset + digest of the effective config) and
+  `policyFileDigest` (sha256 of a loaded policy file).
+- **Chain verification:** `IngressEngine.verifyChain()` and `ingress --verify-chain < receipts.jsonl`: the first
+  broken link, unsigned receipts, key ids (unknown ones with `INGRESS_KNOWN_KEY_IDS`), ruleset and policy versions,
+  and each v4 release checked against the suspect receipt it names. `--verify` checks v4 override records.
+- **Keyring:** `--verify` / `--verify-chain --keyring=` report which key signed each receipt and whether it was valid
+  at `issuedAt` (`not_before`, `not_after`, revoked); kid-less receipts verify only with an explicit `--legacy-key`.
+  kid format unchanged from 0.11.1.
+- **Fails closed on exhaustion:** a total scan budget (`scanBudgetMs`, 60 s), a JSON nesting cap (`maxNestingDepth`,
+  256; HTML keeps 512) and a detector that throws now yield suspect or hostile (`failClosedTier`), never clean.
+- **TOCTOU:** a cached verdict is reused only when a fresh fetch hashes to the same bytes at the same final URL.
+  Optional per-host verdict memory (CLI default, `INGRESS_VERDICT_MEMORY=0` turns it off): `drift.prior_verdict`
+  when a host refused before comes back clean (no weight unless `priorVerdict: "suspect"`), and
+  `drift.final_host_changed`.
+- **Log and envelope poisoning:** control characters, ANSI/OSC escapes, bidi and invisible characters are replaced
+  and lengths capped in log fields and envelope header lines (`sanitizeLine`).
+- **Assembled results** carry each fragment's origin, verdict and digests.
+- Tests: `override-hardening`, `gate-adversarial` (27-case adversarial corpus: nested encodings, homoglyphs,
+  markdown/HTML/JSON smuggling, fake override phrasing, timeout and error injection; none may be allowed), `keys`.
+
+**Not done in 0.12.0:** moving signing into a separate helper process; releasing gate-only flags (meta-claims found
+by the gate on content the engine rated clean) by approval; a signed policy file format (the file's digest is pinned).
+
 ## 0.11.1 (2026-11-28, ruleset 2026.11.28-1)
 
 Metadata and documentation only. No detection changes: the ruleset id stays **2026.11.28-1** and verdicts are the

@@ -46,7 +46,7 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.11.1.
+Node.js 20 or newer. The current release is 0.12.0.
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients):
 
@@ -55,7 +55,7 @@ Node.js 20 or newer. The current release is 0.11.1.
   "mcpServers": {
     "acepaste-ingress": {
       "command": "npx",
-      "args": ["-y", "@acepaste/ingress-mcp@0.11.1"],
+      "args": ["-y", "@acepaste/ingress-mcp@0.12.0"],
       "env": {
         "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/absolute/path/ingress-private.pem",
         "INGRESS_SANDBOX": "off",
@@ -96,17 +96,19 @@ Endpoints, keys, receipts storage and deployment: [docs/REFERENCE.md](docs/REFER
 
 Invisible Unicode (tag characters, zero-width characters, bidi overrides, look-alike letters), text hidden by CSS or coloured to match its background, and text tucked into attributes, comments, SVG or `srcdoc`. It also compares the page it gets as an AI agent with the page a browser gets, to catch sites that show agents something different. Credentials found in a page are redacted and never written to a log.
 
-| Tier | Delivered to the model | Overridable |
+| Tier (decision) | Delivered to the model | Can it be released? |
 |---|---|---|
-| clean | the visible text, inside a provenance envelope with a receipt | n/a |
-| suspect | nothing; the envelope says why, and a person may override | yes |
-| hostile | nothing; the envelope says why | no |
+| clean (allow) | the visible text, inside a provenance envelope with a receipt, tagged as untrusted data | n/a |
+| suspect (flag) | nothing; the envelope says why | only by a person, out of band: a signed, single-use approval or an answer on the approval dialog (since 0.12.0; a model setting `override` does nothing) |
+| hostile (refuse) | nothing; the envelope says why | never |
+
+Releases are written into the receipt chain as version 4 receipts: [docs/APPROVALS.md](docs/APPROVALS.md). For one allow / flag / refuse decision per payload with provenance (typed envelopes, canonicalization of encoded and look-alike text, hard size and depth limits), use the policy gate: [docs/POLICY-GATE.md](docs/POLICY-GATE.md). Signing keys, rotation and revocation: [docs/KEYS.md](docs/KEYS.md).
 
 The passes behind this (acquire, policy, visibility, character, script, supply chain, sandbox, meaning, secrets, plugins), thresholds, receipts and the cloaking check are in [docs/REFERENCE.md](docs/REFERENCE.md). Channels beyond web pages (email, calendars, messages, images, captions, video, terminal output and more) are in [docs/COVERAGE.md](docs/COVERAGE.md).
 
 ### Receipts, the action broker and quarantine
 
-- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so a deleted or edited entry shows. With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`). Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
+- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so a deleted or edited entry shows. With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
 - **The action broker** (in the MCP server): once a run has read outside content, tool calls with side effects need a person to approve that exact call. It only governs calls routed through it. Details and limits: [docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy).
 - **Quarantine:** block a host or URL and later fetches of it are refused; you also get every earlier receipt from that source.
 
