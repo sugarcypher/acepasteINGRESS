@@ -31,7 +31,7 @@ import { CONTENT_KINDS, type ContentKind, type Detector, type DetectorContext, t
 export const PRO_FEED_FORMAT = "acepaste-ingress-pro-rules/1";
 export const PRO_FEED_ALG = "ecdsa-p256-sha256";
 /** placeholder until the owner routes the Worker; INGRESS_PRO_RULES_URL overrides it */
-export const PRO_RULES_DEFAULT_URL = "https://pro-rules.acepaste.xyz";
+export const PRO_RULES_DEFAULT_URL = "https://ingress-pro-rules.13531nxt.workers.dev";
 /** a refresh is due when the last successful check is older than this */
 export const PRO_RULES_MAX_AGE_MS = 24 * 3600 * 1000;
 /** after any attempt, nothing tries again for this long */

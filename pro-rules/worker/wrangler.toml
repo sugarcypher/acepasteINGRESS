@@ -17,7 +17,7 @@ POLAR_BENEFIT_ID = "b308b177-eb9f-4902-b7fa-0abff4bf43c5"   # ACEPRO License Key
 # Create it with: npx wrangler kv namespace create PRO_KV
 [[kv_namespaces]]
 binding = "PRO_KV"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "e7d59c5ff6e9451ba32b46380451a1f5"
 
 # Workers rate limiting: 30 requests per minute per license-key hash. The Worker runs without it if absent.
 # (Older wrangler versions spell this as [[unsafe.bindings]] with type = "ratelimit".)
