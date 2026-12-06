@@ -9,5 +9,5 @@
  * While it is empty, Pro Rules never load, whatever license is set: the engine behaves exactly as the free one.
  */
 export const PRO_RULES_PUBLIC_KEYS: readonly string[] = [
-  // "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n",
+  "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETAP8ClocXsSOm2qVkcC7/EtF/ELl\nVkCWd89dGnWIPvsFQ+zt+i1CQC4hMWUsWPIn7zNwcb8Osv/ybSkPhPKIvw==\n-----END PUBLIC KEY-----\n", // key_id 41b3c1c11165b37f (2026-12-05)
 ];
