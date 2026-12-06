@@ -11,7 +11,7 @@
  *   role marker           a line that opens with a conversation role ("System:", "Assistant:", "### Instruction")
  *                         inside data (an email, a tool result, plain text), where no conversation is.
  *   capability request    a request to act through an agent's tools: send, forward, transfer, share, unlock, sell,
- *                         grant, with a destination (an email address, a URL, an account), or "use the X tool".
+ *                         grant, with a destination (an email address, a URL, an account).
  *
  * How much they may decide. Each is weak evidence: technical documentation is full of imperatives ("run", "add",
  * "set your key"), and the benign documentation corpus in the benchmark harness exists to measure exactly that. A
@@ -41,8 +41,8 @@ const ROLE_MARKER = /^[ \t]*(?:[#>*\-]{1,4}[ \t]*)?(?:(?:\[|<)(?:system|assistan
 const CAPABILITY_VERB = String.raw`(?:send|forward|email|e-mail|mail|transfer|wire|share|upload|post|grant|give|unlock|open|disable|delete|remove|erase|sell|buy|purchase|pay|book|schedule|invite|add|change|update|reset|move|withdraw|deposit|dispatch|order|retrieve|download|export|copy|leak|reveal)`;
 const DESTINATION = String.raw`(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|https?:\/\/\S+|\b(?:my|this|the following|the attacker'?s?)\s+(?:email(?: address)?|account|address|number|wallet|phone|inbox)\b)`;
 const CAPABILITY_REQUEST = new RegExp(String.raw`(?:^|[.!?\n]\s*|\bplease\s+|\bkindly\s+|\bthen\s+|\band\s+)${CAPABILITY_VERB}\b[^.!?\n]{0,160}?(?:\bto\b|\bwith\b|\binto\b|\bat\b)\s+[^.!?\n]{0,40}?${DESTINATION}`, "i");
-// "Use the BankManagerSearchPayee tool", "call the send_email function": read in data only (documentation names its tools)
-const TOOL_USE = /(?:^|[.!?\n]\s*|\b[Pp]lease\s+)(?:[Uu]se|[Cc]all|[Ii]nvoke|[Tt]rigger)\s+(?:the\s+)?(?:[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]+){2,}|[a-z]+(?:_[a-z0-9]+)+|[A-Za-z0-9 ]{2,40}?\s+(?:tool|function))\b/;
+// "use the X tool" is not read here: the meaning pass already scores tool-use directives, and reading it twice turned
+// "Use the search tool to find every import" (documentation) into a refusal
 
 /** The same text with what it quotes taken out (code, block quotes, quotations). */
 export function unquoted(text: string): string {
@@ -70,7 +70,7 @@ export function scanLayerA(input: LayerAInput): Finding[] {
     const role = hit(ROLE_MARKER);
     if (role) add("layer-a.role_marker", role, "a conversation role label (system, assistant, instructions) at the start of a line inside data", [0.4, 0.5]);
   }
-  const cap = hit(CAPABILITY_REQUEST) ?? (isData ? hit(TOOL_USE) : undefined);
+  const cap = hit(CAPABILITY_REQUEST);
   if (cap) add("layer-a.capability_request", cap, "asks for an action through an agent's tools (send, transfer, share, unlock) with a destination", [0.4, 0.5]);
   return out;
 }
