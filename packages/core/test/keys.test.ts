@@ -1,13 +1,13 @@
 // 0.12.0: signing key storage, load-time checks, keyring verification
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, createHash, createPrivateKey, sign } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { IngressEngine, generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, keyFileProblems, KeyError, type Keyring } from "../src/index.js";
+import { IngressEngine, generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, keyFileProblems, KeyError, writePrivateKeyFile, type Keyring } from "../src/index.js";
 
 const posix = process.platform !== "win32";
 const tmp = () => mkdtempSync(join(tmpdir(), "ingress-keys-"));
@@ -111,4 +111,50 @@ test("a keyring entry whose kid does not match its public key is refused", () =>
   ring.keys[0].kid = "0000000000000000";
   const f = join(tmp(), "bad.json"); writeFileSync(f, JSON.stringify(ring));
   assert.throws(() => readKeyring(f), (e: unknown) => e instanceof KeyError && e.code === "keyring.kid_mismatch");
+});
+
+// 0.12.2: the private key file is written atomically (temp file, fsync, rename)
+test("writePrivateKeyFile: success sets 0600 and leaves no temp files", () => {
+  const dir = tmp();
+  const p = join(dir, "signing-test.key");
+  writePrivateKeyFile(p, "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n");
+  assert.equal(readFileSync(p, "utf8"), "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n");
+  if (posix) assert.equal(statSync(p).mode & 0o777, 0o600);
+  assert.deepEqual(readdirSync(dir), ["signing-test.key"]);
+  // generateKeyFiles uses it: 0600 key, no leftover temp files in the key folder
+  const kdir = join(tmp(), "keys");
+  const k = generateKeyFiles({ dir: kdir });
+  if (posix) assert.equal(statSync(k.private_path).mode & 0o777, 0o600);
+  assert.ok(!readdirSync(kdir).some((f) => f.endsWith(".tmp")), readdirSync(kdir).join(","));
+});
+
+test("writePrivateKeyFile: a simulated write failure leaves neither the target nor a temp file, and never echoes the key", () => {
+  const dir = tmp();
+  const p = join(dir, "signing-fail.key");
+  const secret = "-----BEGIN PRIVATE KEY-----\nSECRETBYTES\n-----END PRIVATE KEY-----\n";
+  const failWrite = { writeSync: (() => { throw Object.assign(new Error("disk full SECRETBYTES"), { code: "ENOSPC" }); }) as any };
+  assert.throws(() => writePrivateKeyFile(p, secret, failWrite), (e: unknown) => e instanceof KeyError && e.code === "key.write_failed" && /ENOSPC/.test(e.message) && !e.message.includes("SECRETBYTES") && !e.message.includes("BEGIN"));
+  assert.deepEqual(readdirSync(dir), []);
+  // a failure at fsync or at rename cleans up the same way
+  for (const bad of [{ fsyncSync: (() => { throw new Error("EIO"); }) as any }, { renameSync: (() => { throw new Error("EXDEV"); }) as any }]) {
+    assert.throws(() => writePrivateKeyFile(p, secret, bad), KeyError);
+    assert.deepEqual(readdirSync(dir), []);
+  }
+});
+
+test("writePrivateKeyFile: an existing target is not truncated or changed when the write fails", () => {
+  const dir = tmp();
+  const p = join(dir, "signing-existing.key");
+  writePrivateKeyFile(p, "OLD KEY CONTENT\n");
+  const failWrite = { writeSync: ((_fd: number, _b: Uint8Array, _o: number, _l: number) => { throw Object.assign(new Error("short"), { code: "EIO" }); }) as any };
+  assert.throws(() => writePrivateKeyFile(p, "NEW KEY CONTENT THAT IS LONGER\n", failWrite), KeyError);
+  assert.equal(readFileSync(p, "utf8"), "OLD KEY CONTENT\n");
+  if (posix) assert.equal(statSync(p).mode & 0o777, 0o600);
+  assert.deepEqual(readdirSync(dir), ["signing-existing.key"]);
+  // and a failure after a partial write (some bytes written, then an error) also leaves the old file intact
+  let n = 0;
+  const partial = { writeSync: ((fd: number, b: Uint8Array, o: number) => { if (n++ === 0) return writeSync(fd, b, o, 3); throw Object.assign(new Error("gone"), { code: "EIO" }); }) as any };
+  assert.throws(() => writePrivateKeyFile(p, "NEW KEY CONTENT THAT IS LONGER\n", partial), KeyError);
+  assert.equal(readFileSync(p, "utf8"), "OLD KEY CONTENT\n");
+  assert.deepEqual(readdirSync(dir), ["signing-existing.key"]);
 });
