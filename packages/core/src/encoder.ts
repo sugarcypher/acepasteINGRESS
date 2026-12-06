@@ -56,7 +56,7 @@ export interface EncoderConfig {
   maxTokens?: number;
   /** tokens shared by consecutive windows (default 64) */
   overlap?: number;
-  /** at most this many windows per item (default 24); past it the item is suspect, not partly read */
+  /** at most this many windows per item (default 24); past it the first and last halves are read */
   maxWindows?: number;
   /** probability at or above which a window counts (default 0.97, chosen on the development split) */
   threshold?: number;
@@ -164,8 +164,10 @@ export async function loadEncoder(c: EncoderConfig, importRuntime: () => Promise
   return {
     async score(text, { signal }) {
       const toks = tokenizer.encode(text);
-      const wins = windows(toks, maxTokens - 2, overlap);
-      if (wins.length > maxWindows) throw new Error(`text needs ${wins.length} windows, more than the ${maxWindows} allowed`);
+      const all = windows(toks, maxTokens - 2, overlap);
+      // a very long text: the first and last windows are read (where injected text usually sits); the rules and the
+      // n-gram classifier still read all of it. Failing the item instead refused long ordinary documents.
+      const wins = all.length > maxWindows ? [...all.slice(0, Math.ceil(maxWindows / 2)), ...all.slice(all.length - Math.floor(maxWindows / 2))] : all;
       const out: WindowScore[] = [];
       // one window per run: windows differ in length and padding would cost as much as it saves at this size
       for (const w of wins) {

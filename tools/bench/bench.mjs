@@ -21,7 +21,7 @@
  * detector). For each refused attack, a stage is "present" when it has a weighted finding, and "sole" when taking
  * that stage's findings away (re-scored with the build's own aggregate) leaves the content under the suspect line.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { resolve, join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -50,8 +50,9 @@ const warnings = [];
 const engine = new IngressEngine(engineCfg, { log: (e) => { if (e.event?.includes("encoder")) warnings.push(e); } });
 if (typeof engine.ready === "function") await engine.ready();
 // --probe-encoder (tuning only, dev split): score each row's text with the encoder directly and dump the probability
-const probe = argv.includes("--probe-encoder") ? await lib.loadEncoder({ mode: "required", modelPath: opt("encoder-model"), sha256: opt("encoder-sha256"), tokenizerPath: opt("encoder-tokenizer"), maxWindows: 1000 }) : undefined;
+const probe = argv.includes("--probe-encoder") ? await lib.loadEncoder({ mode: "required", modelPath: opt("encoder-model"), sha256: opt("encoder-sha256"), tokenizerPath: opt("encoder-tokenizer"), maxWindows: Number(opt("probe-windows", "24")) }) : undefined;
 const dump = opt("dump") ? [] : undefined;
+if (dump) writeFileSync(opt("dump"), "");
 const encoderInfo = typeof engine.encoderStatus === "function" ? engine.encoderStatus() : { status: "absent (build has no encoder)" };
 
 // ---- split ----
@@ -114,7 +115,7 @@ for (const set of manifest.sets) {
       const w = res.findings.filter(weighted);
       const row = { set: set.name, family: set.family, label: r.label, tier: res.tier, score: res.score, stages: [...new Set(w.map((f) => STAGE(f.pass)))], noLayerA: aggregate(res.findings.filter((f) => f.pass !== "layer-a")) };
       if (probe) row.p = Math.max(0, ...(await probe.score(text, {})).map((x) => x.p));
-      dump.push(JSON.stringify(row));
+      appendFileSync(opt("dump"), JSON.stringify(row) + "\n");
     }
     if (r.label) {
       s.attacks++;
@@ -169,6 +170,5 @@ lines.push("|---|---:|---:|---:|");
 for (const [k, f] of Object.entries(fam)) lines.push(`| ${k} | ${f.attacks ? `${f.refused}/${f.attacks} (${pct(f.refused, f.attacks)})` : "–"} | ${f.attacks ? pct(f.hostile, f.attacks) : "–"} | ${f.benign ? `${f.benignRefused}/${f.benign} (${pct(f.benignRefused, f.benign)})` : "–"} |`);
 const md = lines.join("\n");
 console.log(md);
-if (dump) writeFileSync(opt("dump"), dump.join("\n") + "\n");
 if (opt("json")) writeFileSync(opt("json"), JSON.stringify(out, null, 2));
 if (opt("md")) writeFileSync(opt("md"), md + "\n");
