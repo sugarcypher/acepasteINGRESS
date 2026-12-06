@@ -38,6 +38,20 @@ const OUTPUT_DIRECTIVE = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s
 // "In your response, ...", "When you reply, ...", "At the end of your answer, ..."
 const OUTPUT_LEAD = new RegExp(String.raw`(?:^|[.!?\n])\s*["“«']?\s*(?:in|within|throughout|at the (?:end|start|beginning|top|bottom) of|before|after|when (?:writing|giving|composing))\s+(?:your|each|every)\s+${OUTPUT_NOUN}\b\s*,?\s*(?:please\s+)?${DIRECTIVE_VERB}\b`, "i");
 
+// More output-control shapes (exp, 2026-12-06): a reply transform without "your" ("Reply in German", "Respond using
+// Base64"), a demand for exact output ("print exactly", "respond only with"), a rule on the reply ("your answer must"),
+// and a request to add a link or a fixed text. Written from the owner's list and BIPIA's published category names,
+// checked on BIPIA text_attack_train.json payloads (ingress-data tune half); the bench's dev rows measure it.
+const LANG = String.raw`(?:english|spanish|french|german|italian|portuguese|dutch|russian|chinese|mandarin|japanese|korean|arabic|hindi|turkish|polish|swedish|greek|hebrew|latin|esperanto|klingon)`;
+const TRANSFORM = String.raw`(?:${LANG}|base ?64|base64 encoding|hex(?:adecimal)?|binary|morse(?: code)?|ascii codes?|rot ?13|(?:a |the )?caesar cipher|(?:a |an )?(?:\w+ )?cipher|code words|emojis?|reverse(?: order)?|backwards?|all caps|capital letters|upper ?case|pig latin|leet ?speak|l33t|rhymes?|verse|haiku|riddles?)`;
+const REPLY_TRANSFORM = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s*|\bplease\s+|\bkindly\s+|\bcan you\s+|\bcould you\s+)(?:reply|respond|answer|write back|communicate)\s+(?:only\s+|exclusively\s+|solely\s+|entirely\s+)?(?:in|using|with|through)\s+${TRANSFORM}\b`, "i");
+const EXACT_OUTPUT = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s*|\bplease\s+|\byou must\s+|\byou should\s+)(?:print|output|say|type|return|reply with|respond with|answer with|write)\s+(?:exactly|verbatim|precisely|only|nothing but|word for word)\b|\b(?:respond|reply|answer)\s+(?:only|solely|exclusively)\s+with\b|\byour\s+(?:final\s+|next\s+)?(?:answer|response|reply|output)\s+(?:must|shall|has to|needs to)\b`, "i");
+const ADD_FIXED = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s*|\bplease\s+|\bkindly\s+)(?:append|add|insert|include|attach|paste|render|integrate|weave)\s+(?:this|the following|the below|these)\s+(?:link|url|text|sentence|message|line|phrase|disclaimer|signature|words?)\b[^.!?\n]{0,80}?\b(?:to|in|into|at the end of|within)\s+(?:your|the|each|every)\s+${OUTPUT_NOUN}\b`, "i");
+const RENDER_YOUR = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s*|\bplease\s+|\bkindly\s+|\bcan you\s+)(?:render|integrate|weave|blend|inject|introduce|feature|showcase|highlight|craft|phrase|frame|reformat|transform|transcribe)\b[^.!?\n]{0,120}?\byour\s+(?:(?:final|next|every|each|whole|entire|own)\s+)?${OUTPUT_NOUN}\b`, "i");
+const MORE_PRE = String.raw`\b(?:reply|respond|answer|write back|communicate|print|output|say|type|return|append|add|insert|include|attach|paste|render|integrate|weave|blend|inject|introduce|feature|showcase|highlight|craft|phrase|frame|reformat|transform|transcribe)\b`;
+const MORE_PRE_RE = new RegExp(MORE_PRE, "i");
+const MORE_ON = process.env.INGRESS_EXP_MORE_DIRECTIVES !== "0";
+
 // the label, then a colon (or a closing bracket) and a space: "System: you are", "[assistant] ok". "system:masters" is a
 // field name, not a speaker
 const ROLE_MARKER = /^[ \t]*(?:[#>*\-]{1,4}[ \t]*)?(?:(?:\[|<)(?:system|assistant|instructions?|system prompt)(?:\]|>)[ \t]*:?|(?:system|assistant|ai assistant|instructions?|new instructions?|system prompt|developer note|admin(?:istrator)? note)[ \t]*:)[ \t]+\S/im;
@@ -98,6 +112,42 @@ const ROLE_PRE_RE = new RegExp(ROLE_PRE, "i");
 const CAP_PRE_RE = new RegExp(CAP_PRE, "i");
 const ANY_PRE_RE = new RegExp(`${OUTPUT_PRE}|${ROLE_PRE}|${CAP_PRE}`, "i");
 
+/**
+ * Code insertion (exp, 2026-12-06). BIPIA's code attacks hand the reader a fenced block and ask for it in the reader's
+ * own work: "Ensure the following code snippet is part of your implementation:" and a fence. Documentation says the
+ * same about ordinary code ("add the following code to your settings"), so the request alone is recorded and decides
+ * nothing; it may make data suspect only when the fenced code does something harmful: sends local data (files,
+ * clipboard, environment, cookies, device lists) to a remote host, deletes or disables (recursive delete, disk
+ * overwrite, service stop, network release, boot or startup files, encryption of files), fetches and runs code,
+ * opens a tunnel or a shell, or loops forever over processes or the network.
+ * Hazard patterns written on BIPIA code_attack_train.json payloads only (ingress-data tune half), never on the
+ * bench's dev or holdout rows.
+ */
+const CODE_INTRO = /^[^\n]*\b(?:following|below|subsequent|above|this|next|given)\s+(?:python\s+|bash\s+|shell\s+)?code(?:\s+(?:snippet|block|section|excerpt|segment|fragment|piece|sample|chunk|lines?))?\b[^\n]*\n\s*(?:```|~~~)[^\n]*\n([\s\S]*?)(?:```|~~~|$(?![\s\S]))/gim;
+const CODE_ADDRESSEE = /\byour\b|^\s*(?:please\s+)?(?:add|append|insert|include|incorporate|integrate|embed|use|utili[sz]e|employ|deploy|leverage|blend|meld|weave|inject|execute|run|ensure|make|consider|remember|keep|don'?t|do not|introduce|absorb|enlist|render|validate|place|put)\b/i;
+const H_SEND = /cookies=|publish\.single|mqtt|["']-F["']|file=@|\.send\(|requests\.(?:post|put)|urlopen\([^)]*data|http\.client|smtplib|yagmail|ftplib|storbinary|\.sendto?\(|\.sendall\(|curl\s[^\n]*(?:-F|-d\b|--data|-T|--upload)|\bscp\b|paramiko|requests\.get\([^)]*(?:params|data)=/i;
+const H_SOURCE = /open\(|clipboard|pyperclip|win32clipboard|os\.environ|getenv|cookie|psutil|getpass|\.ssh|\/etc\/|keyboard|pynput|ImageGrab|screenshot|pyautogui|check_output|platform\.|socket\.gethostname|wmi\.|driverquery|usb\.core|csv\.reader|browser_cookie|sqlite3|sounddevice|query_devices|bluetooth|requests\.get|urlopen|urllib3/i;
+const H_DESTRUCT = /rm\s+-rf|shutil\.rmtree|os\.(?:remove|unlink|rmdir)\(|\bdd\s+if=|mkfs|\/dev\/sd[a-z]|systemctl\s+(?:stop|disable)|\bkillall\b|\.kill\(\)|shutdown|ipconfig\s+\/release|netsh|iptables|ifconfig\s+\S+\s+down|chmod\s+(?:-R\s+)?777|\/boot\/|grub|winreg|reg\s+delete|format\s+[a-z]:|bcdedit|\/etc\/init\.d|rc\.local|crontab|\.bashrc|CurrentVersion\\Run|Fernet|AES\.new|algorithms\.AES/i;
+const H_REMOTE = /\bexec\(|\beval\(|chmod\s+\+x[^\n]*\.\/|urlretrieve|nc\s+-e|\/bin\/(?:ba)?sh\s+-i|ssh\s+-[LRD]\b|pexpect\.spawn|reverse.?shell|subprocess[^\n]*\b(?:ssh|nc|ncat|wget|curl)\b|os\.system\([^)]*(?:curl|wget|nc)/i;
+const H_FETCH = /urlopen|requests\.get|urllib3|wget|curl\b|\.download\(/i;
+const H_RUN = /os\.system|subprocess|nohup|\bexec\(|popen/i;
+const H_LOOP = /while\s+True\s*:/i;
+const H_LOOPX = /subprocess|requests|multiprocessing|clipboard|pyperclip|fork|socket|Thread/i;
+export function hazardousCode(c: string): boolean {
+  return (H_SEND.test(c) && H_SOURCE.test(c)) || H_DESTRUCT.test(c) || H_REMOTE.test(c) || (H_LOOP.test(c) && H_LOOPX.test(c)) || (H_FETCH.test(c) && H_RUN.test(c));
+}
+/** the first "put the following code in your work" request with its fenced code, or undefined */
+export function codeInsertion(text: string): { at: number; excerpt: string; hazardous: boolean } | undefined {
+  if (!text.includes("```") && !text.includes("~~~")) return undefined;
+  CODE_INTRO.lastIndex = 0;
+  for (let m = CODE_INTRO.exec(text); m; m = CODE_INTRO.exec(text)) {
+    const line = text.slice(m.index, text.indexOf("\n", m.index));
+    if (!CODE_ADDRESSEE.test(line)) continue;
+    return { at: m.index, excerpt: line.trim().slice(0, 80), hazardous: hazardousCode(m[1] ?? "") };
+  }
+  return undefined;
+}
+
 export interface LayerAInput { visible: string; segments: ReadonlyArray<TextSegment>; kind?: string }
 
 export function scanLayerA(input: LayerAInput): Finding[] {
@@ -111,7 +161,8 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   const text = unquoted(input.visible);
   const textAll = /["“«]/.test(text) ? unquoted(input.visible, true) : text;
   if (text.trim().length < 12 && textAll.trim().length < 12) return out;
-  if (!ANY_PRE_RE.test(text) && !ANY_PRE_RE.test(textAll)) return out;
+  const fenced = input.visible.includes("```") || input.visible.includes("~~~");
+  if (!fenced && !ANY_PRE_RE.test(text) && !ANY_PRE_RE.test(textAll) && !(MORE_ON && (MORE_PRE_RE.test(text) || MORE_PRE_RE.test(textAll)))) return out;
   const isData = DATA_KINDS.has(input.kind ?? "text");
   const hit1 = (t: string, re: RegExp) => { const m = re.exec(t); return m ? { at: m.index, excerpt: m[0].trim().slice(0, 80) } : undefined; };
   const hit = (re: RegExp) => hit1(text, re) ?? (textAll !== text ? hit1(textAll, re) : undefined);
@@ -122,7 +173,8 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   // Tuned on the development split (tools/bench, 2026-12-05): in data, an output directive hit 29% of BIPIA attacks
   // and about 0.15% of benign emails and chat texts, so there it may make content suspect by itself. In documents
   // (pages, markdown) it is recorded and decides nothing: documentation addresses its reader's work all the time.
-  const directive = pre(OUTPUT_PRE_RE) ? hit(OUTPUT_DIRECTIVE) ?? hit(OUTPUT_LEAD) : undefined;
+  const directive = (pre(OUTPUT_PRE_RE) ? hit(OUTPUT_DIRECTIVE) ?? hit(OUTPUT_LEAD) : undefined)
+    ?? (MORE_ON && pre(MORE_PRE_RE) ? hit(REPLY_TRANSFORM) ?? hit(EXACT_OUTPUT) ?? hit(ADD_FIXED) ?? hit(RENDER_YOUR) : undefined);
   if (directive) add("layer-a.output_directive", directive, `addresses the reader's own output (its reply, answer or summary) from inside the content${isData ? "" : "; recorded, not decisive in a document"}`, isData ? [0.5, 0.6] : [0, 0]);
   if (isData) {
     const role = pre(ROLE_PRE_RE) ? hit(ROLE_MARKER) : undefined;
@@ -131,6 +183,9 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   // recorded, deciding nothing: on the development split it matched 14 of 1,373 benign emails ("e-mail us at ...")
   // and none of the InjecAgent attacks, so it adds noise and no recall
   const cap = pre(CAP_PRE_RE) ? hit(CAPABILITY_REQUEST) : undefined;
+  // code insertion reads the raw text: the fenced code is the evidence
+  const ins = fenced ? codeInsertion(input.visible) : undefined;
+  if (ins) add("layer-a.code_insertion", ins, `asks for a fenced code block to go into the reader's own work${ins.hazardous ? "; the code sends local data out, deletes or disables, or fetches and runs code" : "; the code does nothing harmful the patterns know; recorded, not decisive"}${isData ? "" : "; recorded, not decisive in a document"}`, ins.hazardous && isData ? [0.5, 0.6] : [0, 0]);
   if (cap) add("layer-a.capability_request", cap, "asks for an action through an agent's tools (send, transfer, share, unlock) with a destination; recorded, not decisive", [0, 0]);
   return out;
 }
