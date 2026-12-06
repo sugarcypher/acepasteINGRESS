@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in Ingress is broken or behaves differently from the docs.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A vulnerability in Ingress itself (approval bypass, key leak, forged receipt, code execution)? Please don't file it here. Report it privately: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Package and version, for example @acepaste/ingress-mcp 0.12.1.
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options: [CLI, MCP server, HTTP service, Library, GitHub Action, Pro Rules, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The command or config and the smallest input that shows it. Remove secrets first.
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS and Node.js version
