@@ -4,6 +4,12 @@ What was actually updated, where and when, for each version. Times are Pacific. 
 
 Status key: ✅ done · ⏳ pending · — not part of this release
 
+## 0.12.0: security release: out-of-band approvals, policy gate, key and log hardening (detection unchanged; ruleset 2026.11.28-1) (2026-12-05)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ⏳ | #42 (`feat/0.12-policy-gate`). Tests: core 606, 603 pass, 0 fail, 3 skipped; mcp 9/9. Owner approved shipping as a security release 2026-12-05 16:07 with detection numbers flat vs 0.11.1 |
+
 ## 0.11.1: npm funding link, receipt wording (no detection changes; ruleset 2026.11.28-1) (2026-11-28)
 
 | Place | Status | Detail |

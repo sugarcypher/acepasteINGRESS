@@ -46,7 +46,7 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.12.0.
+Node.js 20 or newer. The current release is 0.12.0, a security release (detection unchanged from 0.11.1; see [CHANGELOG.md](CHANGELOG.md) for breaking changes).
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients):
 

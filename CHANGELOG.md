@@ -5,11 +5,24 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## 0.12.0 (unreleased, ruleset 2026.11.28-1)
+## 0.12.0 (2026-12-05, ruleset 2026.11.28-1) — security release
 
-Security hardening of the gate itself. **Breaking:** a model can no longer release suspect content. The ruleset id
-stays **2026.11.28-1**: no detector changed, and the engine's verdicts on every local evaluation set are identical to
-0.11.1 (see "Measured" below).
+**Security release.** Hardening of the gate itself: a model can no longer release suspect content. **Detection
+numbers are unchanged from 0.11.1.** The ruleset id stays **2026.11.28-1**: no detector changed, and the engine's
+verdicts on every local evaluation set are identical to 0.11.1 (see "Measured" below). Upgrade for the security
+fixes, not for better detection.
+
+**Breaking changes at a glance** (details below)
+
+- `--override` (and `override: true` anywhere) is inert unless `INGRESS_OVERRIDE_MODE=legacy`; the MCP server
+  ignores it in every mode. Release suspect content with an out-of-band approval instead.
+- `ingress --keygen` / `approval-keygen` write 0600 key files and print no private key unless `--print-private`.
+- A signing key file with loose permissions stops startup unless `--allow-loose-key-perms` /
+  `INGRESS_ALLOW_LOOSE_KEY_PERMS=1`.
+- Logs carry sha256 digests only: no excerpts, decoded payloads or finding messages.
+- Withheld output now reads `content: REFUSED (WITHHELD)`; match on that string if you parse results.
+- A cache hit costs one extra fetch: a cached verdict is reused only when a fresh fetch hashes to the same bytes at
+  the same final URL.
 
 **Breaking changes**
 
@@ -33,7 +46,7 @@ stays **2026.11.28-1**: no detector changed, and the engine's verdicts on every 
   world-writable folder refuses to start unless `--allow-loose-key-perms` / `INGRESS_ALLOW_LOOSE_KEY_PERMS=1`.
   `ingress --keygen` now writes 0600 files under `~/.acepaste-ingress/keys/` and prints no private key unless
   `--print-private`. `docs/KEYS.md`.
-- **The taint guard counts `unreachable` as suspect** (content that could not be checked is not clean);
+- **The taint check counts `unreachable` as suspect** (content that could not be checked is not clean);
   `unreachableAs: "clean"` restores 0.11.
 - The paste marker `[ingress: send as is]` no longer waves through prompts carrying invisible tag characters.
 
