@@ -13,6 +13,13 @@ node tools/bench/bench.mjs --data <dir> --repo <checkout-at-v0.12.1>  # the same
 node tools/bench/bench.mjs --data <dir> --encoder-mode prefer --encoder-model model-int8.onnx --encoder-sha256 <hex> [--encoder-threshold 0.9997]
 ```
 
+Encoder gating and cache (perf/0.13-latency): `--encoder-gate off` reads every row (the ungated reference);
+`--encoder-gate-low`, `--encoder-gate-min-chars`, `--encoder-gate-max-clean-chars` set the band; `--encoder-cache N` the cache size (rows are distinct,
+so the cache rarely hits here). The output adds a per-stage table (p50/p95 ms over the rows where the stage ran), the
+encoder gate decisions and the number of encoder timeouts; `--json` carries `stages` overall and per set. `--dump`
+rows carry `preEncoder` (the cheaper stages' score), `noEncoder`, `len`, `encoderMs` and `gate`, for choosing the band
+on the dev split.
+
 **Discipline.** Thresholds and heuristics are chosen on `--split dev` only. `--split holdout` is reported, not
 tuned on. Rows are assigned by a salted sha256 of their group: the BIPIA attack string, the InjecAgent attacker
 instruction, otherwise the text, so one attack string never sits in both halves. `--cap N` keeps at most N rows per
