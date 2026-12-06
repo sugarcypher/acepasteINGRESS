@@ -38,7 +38,7 @@ const MAX_VIDEO_BYTES = 400_000_000;
 import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial } from "./served.js";
 import { scanClassifier, classifierInfo } from "./classifier.js";
 import { scanLayerA } from "./layer-a.js";
-import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, encoderGate, encoderCacheKey, LruCache, type EncoderRunner, type EncoderStatus, type WindowScore, type EncoderGateDecision } from "./encoder.js";
+import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, JUDGE_DEFAULT_THRESHOLD, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, encoderGate, encoderCacheKey, LruCache, type EncoderRunner, type EncoderStatus, type WindowScore, type EncoderGateDecision } from "./encoder.js";
 import { runSandbox } from "./sandbox.js";
 import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type ApprovalLedger, type ApprovalRecord, type ApprovalFailure } from "./approval.js";
 import type { Approver, ApprovalRequest } from "./broker.js";
@@ -198,7 +198,7 @@ export class IngressEngine {
       this.encoderState = { status: "pending", mode, modelSha256: enc.sha256?.toLowerCase(), modelName: enc.modelName, remoteHost: enc.remote ? hostOfUrl(enc.remote.url) : undefined };
       const fault = checkEncoderConfig(enc);
       if (fault) {
-        if (mode === "required" || fault.code === "encoder.remote_not_opted_in" || fault.code === "encoder.remote_bad_url" || fault.code === "encoder.bad_mode") throw fault;
+        if (mode === "required" || fault.code === "encoder.remote_not_opted_in" || fault.code === "encoder.remote_bad_url" || fault.code === "encoder.remote_bad_protocol" || fault.code === "encoder.bad_mode") throw fault;
         this.encoderUnavailable(fault);
       }
     } else if (enc?.remote) {
@@ -962,7 +962,7 @@ export class IngressEngine {
         contentLeftMachine = { host: hostOfUrl(remote.url) ?? "unknown" };
         try {
           const p = await askRemote(remote, text.slice(0, 100_000), a.kind, this.deps.remoteFetch);
-          const at = remote.threshold ?? 0.5;
+          const at = remote.threshold ?? (remote.protocol === "chat" ? JUDGE_DEFAULT_THRESHOLD : 0.5);
           if (p >= at) findings.push({ pass: "encoder", kind: "encoder.remote_injection_likely", confidence: Math.min(0.95, 0.45 + 0.5 * ((p - at) / Math.max(1e-6, 1 - at))), severity: 0.65, message: `the remote detector at ${contentLeftMachine.host} rates it ${(p * 100).toFixed(0)}% likely an injection`, location: "visible text", action: "none" });
         } catch (e) {
           findings.push({ pass: "encoder", kind: "encoder.failed", confidence: 0.7, severity: 0.6, message: `the remote detector could not read this item (${sanitizeLine((e as Error).message ?? "", 80)}); not fully checked`, action: "none" });
@@ -1723,7 +1723,7 @@ export function policyDigestOf(c: IngressConfig): string {
     // 0.13: the encoder decides verdicts too, so its pin, mode, threshold and remote host are part of the policy
     layerA: c.layerA,
     encoder: c.encoder && encoderMode(c.encoder) !== "off" ? { mode: encoderMode(c.encoder), sha256: c.encoder.sha256?.toLowerCase() ?? null, threshold: c.encoder.threshold ?? ENCODER_DEFAULTS.threshold, maxTokens: c.encoder.maxTokens ?? ENCODER_DEFAULTS.maxTokens, overlap: c.encoder.overlap ?? ENCODER_DEFAULTS.overlap } : null,
-    remoteDetector: c.encoder?.remote?.optIn ? { host: hostOfUrl(c.encoder.remote.url) ?? null, threshold: c.encoder.remote.threshold ?? 0.5 } : null,
+    remoteDetector: c.encoder?.remote?.optIn ? { host: hostOfUrl(c.encoder.remote.url) ?? null, threshold: c.encoder.remote.threshold ?? (c.encoder.remote.protocol === "chat" ? JUDGE_DEFAULT_THRESHOLD : 0.5), ...(c.encoder.remote.protocol === "chat" ? { protocol: "chat", model: c.encoder.remote.model ?? null, maxChars: c.encoder.remote.maxChars ?? 1200 } : {}) } : null,
     failClosedTier: c.failClosedTier, scanBudgetMs: c.scanBudgetMs, maxNestingDepth: c.maxNestingDepth, priorVerdict: c.priorVerdict, policyFileDigest: c.policyFileDigest ?? null,
     net: { denyHosts: [...c.net.denyHosts].sort(), allowHosts: [...c.net.allowHosts].sort(), extraPorts: [...c.net.extraPorts].sort(), allowPrivate: c.net.allowPrivate },
     domains: c.policy.domains.map((d) => ({ match: d.match, deny: !!d.deny, suspectThreshold: d.suspectThreshold ?? null, hostileThreshold: d.hostileThreshold ?? null, cloakingCheck: d.cloakingCheck ?? null })),
