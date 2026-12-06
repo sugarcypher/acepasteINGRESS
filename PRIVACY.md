@@ -43,7 +43,7 @@ set one.
 
 ## If you run the HTTP service yourself
 
-Everything the service records stays on your host. It sends nothing to ThinkWell Labs.
+What the service records stays on your host; none of it is sent to ThinkWell Labs. (The outbound connections in the table above still apply, such as the Pro Rules service if you set `INGRESS_LICENSE`.)
 
 - **Event log** (to stderr, or to `INGRESS_LOG` if you set it): one JSON line per verdict with the URL, source
   host, redirect chain, verdict, score, finding kinds, SHA-256 digests of the page, findings and decoded payloads,
