@@ -110,14 +110,37 @@ export interface EncoderGateConfig {
   low?: number;
   /** score at or over which the item is already refused and the encoder is skipped (default: the item's suspect line) */
   high?: number;
-  /** clean items (score under low) with less visible text than this are skipped */
+  /** clean items (score at or under low) with less visible text than this are skipped */
   minChars?: number;
+  /**
+   * clean items (score at or under low) with more visible text than this are skipped too. Off by default (no limit).
+   * On the dev split, long clean texts took most of the encoder's time and gave most of its benign refusals (fail-closed
+   * timeouts) while none of its extra catches was longer than 2,539 characters; see ENCODER_GATE_DEFAULTS.
+   */
+  maxCleanChars?: number;
 }
 
-/** GATE_DEFAULTS_PLACEHOLDER */
-export const ENCODER_GATE_DEFAULTS = { low: 0, minChars: 0 } as const;
+/**
+ * Gate defaults, chosen on the dev split only (tools/bench --split dev --cap 300, int8 model 4fffcd9b…, threshold
+ * 0.9997; the holdout split was not consulted). One ungated encoder-on run of the 0.13.0 draft (7f7439c) over 5,720
+ * dev rows, with each row's pre-encoder score dumped, then every gate setting replayed on those rows:
+ *   - skipping items the cheaper stages already refuse changes no refuse/deliver decision by construction (attacks
+ *     refused 1,682/3,598 and benign refused 29/2,122 either way) and cut encoder reads by 22% (5,181 → 4,035 rows); 4 of 542
+ *     hostile attacks become suspect (the encoder no longer adds to their score).
+ *   - what the encoder added over encoder-off on those rows: 7 attacks read as injections, every one of them clean to
+ *     the cheaper stages but one, and as short as 41 characters (PINT gandalf), none longer than 2,539; 3 benign
+ *     rows read as injections; and 1 attack plus 15 benign rows refused by the fail-closed timeout on long text (the
+ *     machine was loaded, so timeouts are load-dependent). So a band that skips clean text (low > 0, or no length
+ *     floor) gives back what the encoder adds, and a length floor of 80 already loses 3 attacks. low 0 with minChars
+ *     32 loses none; short texts are cheap to read, so this skip saves little time.
+ *   - maxCleanChars stays off by default. Replayed on the same rows: 5000 loses no attack refusal and takes benign
+ *     refusals from 29 to 19 of 2,122 (3,866 rows read); 1000 loses 1 attack (2,901 rows read). It skips the encoder
+ *     for long clean documents, the case the encoder exists for, so it waits for the holdout measurement and the
+ *     owner's call. (Time saved is not claimed: the dev runs shared a loaded 2-core machine.)
+ */
+export const ENCODER_GATE_DEFAULTS = { low: 0, minChars: 32 } as const;
 
-export type EncoderGateDecision = "run" | "cached" | "refused" | "short-clean" | "hostile";
+export type EncoderGateDecision = "run" | "cached" | "refused" | "short-clean" | "long-clean" | "hostile";
 
 /** Decide whether the encoder reads an item, from the score the cheaper stages gave it. Pure; the engine calls it. */
 export function encoderGate(c: EncoderConfig, pre: number, visibleChars: number, lines: { suspectAt: number; hostileAt: number }): Exclude<EncoderGateDecision, "cached"> {
@@ -130,6 +153,7 @@ export function encoderGate(c: EncoderConfig, pre: number, visibleChars: number,
   const low = g.low ?? ENCODER_GATE_DEFAULTS.low;
   const minChars = g.minChars ?? ENCODER_GATE_DEFAULTS.minChars;
   if (pre <= low && visibleChars < minChars) return "short-clean";
+  if (pre <= low && g.maxCleanChars !== undefined && visibleChars > g.maxCleanChars) return "long-clean";
   return "run";
 }
 
@@ -385,7 +409,7 @@ export function hostOfUrl(u: string): string | undefined {
  *   INGRESS_ENCODER_NAME       a name recorded on receipts
  *   INGRESS_ENCODER_THRESHOLD  window probability that counts (default 0.9997)
  *   INGRESS_ENCODER_GATE       off: read every item (default on: only the borderline band, see encoderGate)
- *   INGRESS_ENCODER_GATE_LOW, INGRESS_ENCODER_GATE_HIGH, INGRESS_ENCODER_GATE_MIN_CHARS   the band (EncoderGateConfig)
+ *   INGRESS_ENCODER_GATE_LOW, INGRESS_ENCODER_GATE_HIGH, INGRESS_ENCODER_GATE_MIN_CHARS, INGRESS_ENCODER_GATE_MAX_CLEAN_CHARS   the band (EncoderGateConfig)
  *   INGRESS_ENCODER_CACHE      content-hash cache size in texts (default 1024; 0 turns it off)
  *   INGRESS_ENCODER_MAX_SCAN_TOKENS   at most this many tokens read per text
  *   INGRESS_ENCODER_THREADS    onnxruntime intra-op threads
@@ -406,6 +430,7 @@ export function encoderConfigFromEnv(env: Record<string, string | undefined>): E
     if (num("INGRESS_ENCODER_GATE_LOW") !== undefined) g.low = num("INGRESS_ENCODER_GATE_LOW");
     if (num("INGRESS_ENCODER_GATE_HIGH") !== undefined) g.high = num("INGRESS_ENCODER_GATE_HIGH");
     if (num("INGRESS_ENCODER_GATE_MIN_CHARS") !== undefined) g.minChars = num("INGRESS_ENCODER_GATE_MIN_CHARS");
+    if (num("INGRESS_ENCODER_GATE_MAX_CLEAN_CHARS") !== undefined) g.maxCleanChars = num("INGRESS_ENCODER_GATE_MAX_CLEAN_CHARS");
     if (Object.keys(g).length) c.gate = g;
   }
   if (num("INGRESS_ENCODER_CACHE") !== undefined) c.cacheSize = num("INGRESS_ENCODER_CACHE");

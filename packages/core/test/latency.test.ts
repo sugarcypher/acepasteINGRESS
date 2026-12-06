@@ -43,6 +43,10 @@ test("gate: decides from the cheaper stages' score and the text length", () => {
   // gate off: every item under the hostile line is read (the 0.13.0 draft behavior)
   assert.equal(encoderGate({ mode: "required", gate: false }, 0.6, 5, lines), "run");
   assert.equal(encoderGate({ mode: "required", gate: false }, 0.7, 5, lines), "hostile");
+  // maxCleanChars (off by default): long clean text skipped too
+  assert.equal(encoderGate({ mode: "required", gate: { maxCleanChars: 1000 } }, 0, 5000, lines), "long-clean");
+  assert.equal(encoderGate({ mode: "required", gate: { maxCleanChars: 1000 } }, 0.1, 5000, lines), "run", "borderline long text is still read");
+  assert.equal(encoderGate({ mode: "required" }, 0, 1_000_000, lines), "run", "off by default");
   // the defaults
   const d: EncoderConfig = { mode: "required" };
   assert.equal(encoderGate(d, 0.3, 5000, lines), "refused");

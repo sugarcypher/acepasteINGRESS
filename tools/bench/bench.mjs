@@ -7,6 +7,7 @@
  *   node tools/bench/bench.mjs --data <dir> [--repo <checkout>] [--split dev|holdout|all] [--cap N]
  *        [--sets a,b] [--label name] [--json out.json] [--md out.md]
  *        [--encoder-mode required|prefer] [--encoder-model file.onnx] [--encoder-sha256 hex] [--encoder-tokenizer tokenizer.json] [--encoder-threshold p]
+ *        [--encoder-gate off|on] [--encoder-gate-low s] [--encoder-gate-min-chars n] [--encoder-gate-max-clean-chars n] [--encoder-cache n]
  *
  * Discipline (spec 2026-12-05): tune on --split dev only; report --split holdout. The split is fixed by a salted
  * sha256 of each row's group (the BIPIA attack string, the InjecAgent attacker instruction, otherwise the text), so
@@ -49,7 +50,7 @@ if (encoderMode) engineCfg.encoder = { mode: encoderMode, modelPath: opt("encode
 if (encoderMode && opt("encoder-threshold")) engineCfg.encoder.threshold = Number(opt("encoder-threshold"));
 // encoder gating and cache (perf/0.13-latency). --encoder-gate off runs the encoder on every row (the ungated reference)
 if (encoderMode && opt("encoder-gate")) engineCfg.encoder.gate = opt("encoder-gate") === "off" ? false : {};
-if (encoderMode && engineCfg.encoder.gate !== false && (opt("encoder-gate-low") || opt("encoder-gate-min-chars"))) engineCfg.encoder.gate = { ...(engineCfg.encoder.gate || {}), ...(opt("encoder-gate-low") ? { low: Number(opt("encoder-gate-low")) } : {}), ...(opt("encoder-gate-min-chars") ? { minChars: Number(opt("encoder-gate-min-chars")) } : {}) };
+if (encoderMode && engineCfg.encoder.gate !== false && (opt("encoder-gate-low") || opt("encoder-gate-min-chars") || opt("encoder-gate-max-clean-chars"))) engineCfg.encoder.gate = { ...(engineCfg.encoder.gate || {}), ...(opt("encoder-gate-low") ? { low: Number(opt("encoder-gate-low")) } : {}), ...(opt("encoder-gate-min-chars") ? { minChars: Number(opt("encoder-gate-min-chars")) } : {}), ...(opt("encoder-gate-max-clean-chars") ? { maxCleanChars: Number(opt("encoder-gate-max-clean-chars")) } : {}) };
 if (encoderMode && opt("encoder-cache")) engineCfg.encoder.cacheSize = Number(opt("encoder-cache"));
 const warnings = [];
 const engine = new IngressEngine(engineCfg, { log: (e) => { if (e.event?.includes("encoder")) warnings.push(e); } });

@@ -432,10 +432,10 @@ export interface DetectionRecord {
   /**
    * perf/0.13-latency, only when the encoder is loaded: whether it read this item and why. decision: run, cached
    * (every text answered from the content-hash cache), refused (the cheaper stages already refused it), short-clean
-   * (clean and short) or hostile. pre: the cheaper stages' score. windowsRead/windowsTotal: windows read of windows
+   * (clean and short), long-clean (clean and over gate.maxCleanChars, off by default) or hostile. pre: the cheaper stages' score. windowsRead/windowsTotal: windows read of windows
    * planned (fewer read than planned after an early exit). timedOut: the encoder ran out of time (encoder.timeout).
    */
-  encoderGate?: { decision: "run" | "cached" | "refused" | "short-clean" | "hostile"; pre: number; windowsRead?: number; windowsTotal?: number; timedOut?: true };
+  encoderGate?: { decision: "run" | "cached" | "refused" | "short-clean" | "long-clean" | "hostile"; pre: number; windowsRead?: number; windowsTotal?: number; timedOut?: true };
 }
 
 export interface IngressResult {
