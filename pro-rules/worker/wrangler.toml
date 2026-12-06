@@ -1,0 +1,29 @@
+# DRAFT: not deployed. Fill the placeholders, then `npx wrangler deploy` from this directory (see docs/pro-rules.md).
+name = "ingress-pro-rules"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+account_id = "81db02368010b91a6886ff46f5af22f7"
+workers_dev = true
+
+# Route on your own domain once ready (the client default is https://pro-rules.acepaste.xyz):
+# routes = [{ pattern = "pro-rules.acepaste.xyz", custom_domain = true }]
+
+[vars]
+POLAR_ORG_ID = "2b0f5d6d-1fb5-4a60-8718-39d537c11b54"   # Polar org: AcePaste-Ingress (live)
+POLAR_ENV = "production"                               # live Polar org (no sandbox org exists)
+POLAR_BENEFIT_ID = "b308b177-eb9f-4902-b7fa-0abff4bf43c5"   # ACEPRO License Keys benefit
+
+# One namespace holds the signed feed (key "feed:latest") and the cached license verdicts (keys "lic:<sha256>").
+# Create it with: npx wrangler kv namespace create PRO_KV
+[[kv_namespaces]]
+binding = "PRO_KV"
+id = "e7d59c5ff6e9451ba32b46380451a1f5"
+
+# Workers rate limiting: 30 requests per minute per license-key hash. The Worker runs without it if absent.
+# (Older wrangler versions spell this as [[unsafe.bindings]] with type = "ratelimit".)
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 30
+  period = 60

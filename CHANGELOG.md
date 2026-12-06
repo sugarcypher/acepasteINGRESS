@@ -5,6 +5,19 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## 0.12.1 (2026-12-05, ruleset 2026.11.28-1)
+
+0.12.1: optional Pro Rules subscription (signed daily rules feed, Polar license key). No change to free detection.
+
+- **Pro Rules (optional, $5/month).** Set `INGRESS_LICENSE` to the `ACEPRO-...` key Polar issues and the gate
+  fetches a signed rules feed from `https://ingress-pro-rules.13531nxt.workers.dev` on its existing background
+  refresh, verifies it against the pinned signing key (`key_id 41b3c1c11165b37f`) and loads it as one more detector.
+  Pro rules can only add findings or raise a verdict. New commands: `ingress pro-rules status`, `ingress pro-rules update`;
+  `INGRESS_PRO_RULES=off` turns it off. See [docs/pro-rules.md](docs/pro-rules.md).
+- **Without a license nothing changes:** nothing is contacted, nothing is loaded, and the free gate, its ruleset id and
+  its detection numbers are the same as 0.12.0.
+- Not done yet: receipts don't carry the Pro feed version; there is one product only (no Team tier, no seat limits).
+
 ## 0.12.0 (2026-12-05, ruleset 2026.11.28-1) — security release
 
 **Security release.** Hardening of the gate itself: a model can no longer release suspect content. **Detection

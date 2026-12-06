@@ -1,0 +1,18 @@
+{
+  "name": "acepaste-ingress-pro-rules-worker",
+  "private": true,
+  "version": "0.0.0-draft",
+  "description": "DRAFT: Cloudflare Worker that serves the signed Ingress Pro Rules feed to holders of an active Polar license key.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "engines": { "node": ">=20" },
+  "license": "FSL-1.1-ALv2"
+}

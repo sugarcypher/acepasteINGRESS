@@ -47,7 +47,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize } from "node:path";
-import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, approvalKeysFromEnv, loadSigningKey, readKeyring, overrideModeFromEnv, FileApprovalLedger, type IngressConfig, type IngressResult, type TaintReceipt } from "@acepaste/ingress";
+import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startProRulesRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, approvalKeysFromEnv, loadSigningKey, readKeyring, overrideModeFromEnv, FileApprovalLedger, type IngressConfig, type IngressResult, type TaintReceipt } from "@acepaste/ingress";
 import { JsonlReceiptStore, toStored, type ReceiptStore } from "./store.js";
 
 const env = process.env;
@@ -405,7 +405,8 @@ server.listen(PORT, HOST, () => process.stderr.write(JSON.stringify({ event: "in
 // deployment gates content for others and brokers nobody's actions: it has no use for the lists.
 if (isLoopbackBind(HOST)) {
   startBlocklistRefresh();
-  setInterval(() => startBlocklistRefresh(), 6 * 3600 * 1000).unref();
+  startProRulesRefresh();
+  setInterval(() => { startBlocklistRefresh(); startProRulesRefresh(); }, 6 * 3600 * 1000).unref();
 }
 
 // INGRESS_EGRESS_PROXY=on, on a person's machine: this service also runs the egress proxy (127.0.0.1 only, its

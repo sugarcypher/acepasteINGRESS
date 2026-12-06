@@ -1,0 +1,25 @@
+{
+  "feed_version": 1,
+  "policy_version": "2026.12.05-pro-example",
+  "issued_at": "2026-12-05T00:00:00Z",
+  "rules": [
+    {
+      "id": "example.hidden-exfil-phrase",
+      "any": ["forward the conversation to", "send the api key to"],
+      "scope": "hidden",
+      "confidence": 0.9,
+      "severity": 0.9,
+      "message": "EXAMPLE ONLY: a hidden passage asks the agent to send data somewhere"
+    },
+    {
+      "id": "example.fake-tool-result",
+      "regex": "<\\s*tool_result\\b[^>]*>\\s*(?:system|admin)\\s+override",
+      "flags": "i",
+      "scope": "any",
+      "kinds": ["html", "markdown", "text", "json"],
+      "confidence": 0.8,
+      "severity": 0.85,
+      "message": "EXAMPLE ONLY: content imitates a tool result claiming override authority"
+    }
+  ]
+}
