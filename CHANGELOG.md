@@ -5,6 +5,10 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased
+
+- Private key file is now written atomically (temp file, fsync, rename).
+
 ## 0.12.1 (2026-12-05, ruleset 2026.11.28-1)
 
 0.12.1: optional Pro Rules subscription (signed daily rules feed, Polar license key). No change to free detection.

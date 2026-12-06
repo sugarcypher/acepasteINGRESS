@@ -6,6 +6,9 @@
  *     revoked key ids, the active key id).
  *   - `generateKeyFiles` writes them and returns only the key id, fingerprint, time and paths; the private PEM is
  *     returned only when asked for (`--print-private`).
+ *   - The private key file is written atomically (`writePrivateKeyFile`): a 0600 temp file created with 'wx' in the same
+ *     folder, written, fsynced, closed, renamed onto the final path, then the folder is fsynced where supported. Any
+ *     error unlinks the temp file, so a partial key file is never left and an existing target is never truncated.
  *   - `loadSigningKey` refuses a private key file that is group- or world-readable, not owned by the current user,
  *     or in a world-writable folder without the sticky bit (POSIX), unless loose permissions are allowed explicitly
  *     (--allow-loose-key-perms / INGRESS_ALLOW_LOOSE_KEY_PERMS=1). A key given as a raw environment variable
@@ -19,10 +22,10 @@
  * Errors never include key bytes.
  */
 
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync, renameSync } from "node:fs";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, type KeyObject } from "node:crypto";
+import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync, writeSync, renameSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { IngressEngine } from "./engine.js";
 import type { TaintReceipt } from "./types.js";
 
@@ -99,6 +102,49 @@ export function loadSigningKey(o: { env?: NodeJS.ProcessEnv; allowLoosePerms?: b
   return { pem, kid, source, warnings };
 }
 
+/** The fs calls the atomic writer uses; tests swap one out to simulate a failure. */
+export interface AtomicWriteFs {
+  openSync: typeof openSync; writeSync: typeof writeSync; fsyncSync: typeof fsyncSync; closeSync: typeof closeSync;
+  renameSync: typeof renameSync; unlinkSync: typeof unlinkSync; chmodSync: typeof chmodSync;
+}
+const realFs: AtomicWriteFs = { openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync, chmodSync };
+
+/**
+ * Write a private key file atomically: temp file in the same folder (0600, 'wx'), write, fsync, close, rename onto
+ * `path`, fsync the folder where supported. On any error the temp file is unlinked and the error rethrown without
+ * key bytes, so neither a partial target nor a stray temp file is left, and an existing target stays untouched.
+ */
+export function writePrivateKeyFile(path: string, data: string | Uint8Array, fsImpl: Partial<AtomicWriteFs> = {}): void {
+  const f: AtomicWriteFs = { ...realFs, ...fsImpl };
+  const dir = dirname(path);
+  const tmp = join(dir, `.${basename(path)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+  const buf = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+  let fd: number | undefined;
+  let created = false;
+  try {
+    fd = f.openSync(tmp, "wx", 0o600);
+    created = true;
+    if (process.platform !== "win32") f.chmodSync(tmp, 0o600); // the umask cannot loosen it, but be explicit
+    let off = 0;
+    while (off < buf.length) off += f.writeSync(fd, buf, off, buf.length - off);
+    f.fsyncSync(fd);
+    f.closeSync(fd); fd = undefined;
+    f.renameSync(tmp, path);
+    created = false;
+  } catch (e) {
+    if (fd !== undefined) { try { f.closeSync(fd); } catch { /* already failing */ } }
+    if (created) { try { f.unlinkSync(tmp); } catch { /* best effort: nothing more we can do */ } }
+    const code = (e as NodeJS.ErrnoException)?.code;
+    throw new KeyError(`could not write the private key file${code ? ` (${code})` : ""}`, "key.write_failed");
+  }
+  // make the rename durable; folders cannot be opened or fsynced on some platforms (Windows), which is fine
+  if (process.platform !== "win32") {
+    let dfd: number | undefined;
+    try { dfd = f.openSync(dir, "r"); f.fsyncSync(dfd); } catch { /* not supported here */ }
+    finally { if (dfd !== undefined) { try { f.closeSync(dfd); } catch { /* ignore */ } } }
+  }
+}
+
 export interface GeneratedKey { kid: string; fingerprint: string; created_at: string; private_path: string; public_path: string; keyring_path: string; private_key_pem?: string }
 
 /** Write a new signing key pair (0600 private, public alongside) and add it to keyring.json as the active key. */
@@ -113,8 +159,7 @@ export function generateKeyFiles(o: { dir?: string; printPrivate?: boolean; now?
   const public_path = join(dir, `signing-${kid}.pub`);
   const privatePem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
   const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString();
-  writeFileSync(private_path, privatePem, { mode: 0o600, flag: "wx" });
-  chmodSync(private_path, 0o600);
+  writePrivateKeyFile(private_path, privatePem);
   writeFileSync(public_path, publicPem, { mode: 0o644 });
   const keyring_path = join(dir, "keyring.json");
   const ring: Keyring = existsSync(keyring_path) ? readKeyring(keyring_path) : { keys: [] };

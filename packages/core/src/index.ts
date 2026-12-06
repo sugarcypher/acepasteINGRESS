@@ -130,5 +130,5 @@ export { IngressGate, envelopeOf, DEFAULT_GATE_CONFIG } from "./gate.js";
 export type { IngressEnvelope, GateConfig, GateResult, DecisionArtifact, AdvisoryClassifier } from "./gate.js";
 export { canonicalize, DEFAULT_CANON_LIMITS } from "./canonicalize.js";
 export type { Canonical, CanonFlag, CanonLimits } from "./canonicalize.js";
-export { generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, keyStatus, keyFileProblems, defaultKeyDir, KeyError } from "./keys.js";
-export type { Keyring, KeyringEntry, KeyStatus, KeyringVerdict, LoadedKey, GeneratedKey } from "./keys.js";
+export { generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, keyStatus, keyFileProblems, defaultKeyDir, KeyError, writePrivateKeyFile } from "./keys.js";
+export type { Keyring, KeyringEntry, KeyStatus, KeyringVerdict, LoadedKey, GeneratedKey, AtomicWriteFs } from "./keys.js";
