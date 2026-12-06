@@ -87,8 +87,11 @@ export type FindingKind =
   // 0.13: the encoder pass (encoder.ts). Learned, like the classifier: alone it can make content suspect, never hostile
   | "encoder.injection_likely"
   | "encoder.remote_injection_likely"
-  // the encoder or the remote detector could not read this item (an error or a timeout): suspect, never hostile
+  // the encoder or the remote detector could not read this item (an error): suspect, never hostile
   | "encoder.failed"
+  // perf/0.13-latency: the local encoder ran past its time budget; suspect (fail-closed), never hostile, and recorded
+  // as a timeout with the windows read of the windows planned
+  | "encoder.timeout"
   // 0.13: Layer A (layer-a.ts); alone never refuses
   | "layer-a.output_directive"
   | "layer-a.role_marker"
@@ -426,6 +429,13 @@ export interface DetectionRecord {
   contentLeftMachine?: { host: string };
   /** the stretches that triggered learned or Layer A findings: sha256 of the stretch and a short redacted excerpt */
   spans?: Array<{ stage: "layer-a" | "ngram" | "encoder"; start: number; end: number; sha256: string; excerpt: string }>;
+  /**
+   * perf/0.13-latency, only when the encoder is loaded: whether it read this item and why. decision: run, cached
+   * (every text answered from the content-hash cache), refused (the cheaper stages already refused it), short-clean
+   * (clean and short), long-clean (clean and over gate.maxCleanChars, off by default) or hostile. pre: the cheaper stages' score. windowsRead/windowsTotal: windows read of windows
+   * planned (fewer read than planned after an early exit). timedOut: the encoder ran out of time (encoder.timeout).
+   */
+  encoderGate?: { decision: "run" | "cached" | "refused" | "short-clean" | "long-clean" | "hostile"; pre: number; windowsRead?: number; windowsTotal?: number; timedOut?: true };
 }
 
 export interface IngressResult {

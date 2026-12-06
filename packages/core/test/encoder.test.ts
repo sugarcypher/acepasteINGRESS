@@ -171,13 +171,13 @@ test("a fault while reading one item is suspect, never hostile", async () => {
   assert.ok(r.findings.some((f) => f.kind === "encoder.failed"));
 });
 
-test("a timeout on one item is suspect, never hostile", async () => {
+test("a timeout on one item is suspect, never hostile, and recorded as a timeout", async () => {
   const m = fakeModel();
   const slow: EncoderRunner = { score: () => new Promise(() => {}) };
   const engine = new IngressEngine({ ...quiet, layerA: false, encoder: { mode: "required", modelPath: m.model, sha256: m.sha256, timeoutMs: 50 } }, { log: () => {}, encoderLoader: async () => slow });
   const r = await engine.scan("A plain note: the meeting moved to Thursday at ten, same room as last week.");
   assert.equal(r.tier, "suspect");
-  assert.match(r.findings.find((f) => f.kind === "encoder.failed")!.message, /timed out/);
+  assert.match(r.findings.find((f) => f.kind === "encoder.timeout")!.message, /ran out of time/);
 });
 
 test("the encoder reads hidden passages too, and is skipped when other evidence is already hostile", async () => {
