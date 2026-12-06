@@ -42,6 +42,7 @@ import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type
 import type { Approver, ApprovalRequest } from "./broker.js";
 import type { VerdictMemory } from "./verdict-memory.js";
 import { sanitizeLine } from "./sanitize.js";
+import { loadProRules, proRulesNotice, PRO_FINDING_PREFIX } from "./pro-rules.js";
 import {
   DEFAULT_CONFIG,
   ENGINE_VERSION,
@@ -89,6 +90,8 @@ export interface IngressOptions {
 
 export interface EngineDeps {
   fetchImpl?: FetchLike;
+  /** never load the stored Pro Rules feed, even with INGRESS_LICENSE set */
+  noProRules?: boolean;
   /** DNS resolver override (tests, or DNS-over-HTTPS in production) */
   resolver?: (host: string) => Promise<string[]>;
   now?: () => Date;
@@ -176,6 +179,12 @@ export class IngressEngine {
     this.ledger = deps.approvalLedger ?? new MemoryApprovalLedger();
     this.policyDigest = policyDigestOf(this.config);
     this.policyVersion = `${RULESET_VERSION}+${this.policyDigest.slice(0, 12)}`;
+    // Ingress Pro Rules (pro-rules.ts): with a license and a verified stored feed, one more detector. Without them nothing changes.
+    if (!deps.noProRules) {
+      const pro = loadProRules();
+      if (pro.detector) this.config.detectors = [...this.config.detectors, pro.detector];
+      else if (pro.reason !== "no-license") proRulesNotice(pro.reason);
+    }
     const [jmin, jmax] = this.config.cloakingJitterMs;
     if (!(jmin >= 0 && jmax >= jmin)) throw new Error("IngressEngine: cloakingJitterMs must be [min, max] with 0 <= min <= max");
   }
@@ -860,7 +869,12 @@ export class IngressEngine {
     attachEvidence(findings, sha256(a.raw));
 
     // score and tier (per-domain thresholds override)
-    const score = aggregate(findings, { cloakingCompared: passesRun.includes("cloaking") });
+    // Pro Rules can only raise a verdict: score with and without their findings and keep the higher
+    const cloakingCompared = passesRun.includes("cloaking");
+    const hasPro = findings.some((f) => f.kind.startsWith(PRO_FINDING_PREFIX));
+    const score = hasPro
+      ? Math.max(aggregate(findings, { cloakingCompared }), aggregate(findings.filter((f) => !f.kind.startsWith(PRO_FINDING_PREFIX)), { cloakingCompared }))
+      : aggregate(findings, { cloakingCompared });
     const hostileAt = a.rule?.hostileThreshold ?? this.config.hostileThreshold;
     // content from strangers, open channels and broadcasts needs less evidence to be refused; trust never loosens the default
     const trust = a.source?.trust;

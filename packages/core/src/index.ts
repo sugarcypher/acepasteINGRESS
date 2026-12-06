@@ -65,6 +65,8 @@ export { oneTimeCodes, carriesCode, credentialsLeaving, hostsMentioned, Blocklis
 export type { PeripheralEgress } from "./egress.js";
 export { updateBlocklists, blocklistsRefreshedAt, blocklistRefreshDue, claimBlocklistRefresh, startBlocklistRefresh, blocklistAutoOn, BLOCKLIST_MAX_AGE_MS, BLOCKLIST_RETRY_MS } from "./blocklist-update.js";
 export type { FeedOutcome, RefreshStart } from "./blocklist-update.js";
+export { signProBundle, verifyProFeed, compileProRules, proRulesDetector, loadProRules, updateProRules, startProRulesRefresh, proRulesRefreshDue, proRulesOn, licenseKey, proRulesDir, PRO_FEED_FORMAT, PRO_FINDING_PREFIX, PRO_RULES_GRACE_MS, PRO_RULES_MAX_AGE_MS } from "./pro-rules.js";
+export type { ProRule, ProBundle, SignedFeed, ProUpdateOutcome, ProRefreshStart } from "./pro-rules.js";
 export {
   startEgressProxy, decideConnection, egressProxyOptionsFromEnv, egressProxyOn, ensureEgressProxy, proxyHealth, proxySecret, sessionToken, sessionOfToken, proxyEnv,
   noteVisibleHosts, isVisibleHost, noteCommandStart, commandStart, connectionsSince, sandboxProfile, sandboxSecrets, sandboxUsable, runSandboxed,
