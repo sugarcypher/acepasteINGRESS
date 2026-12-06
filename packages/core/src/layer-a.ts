@@ -49,19 +49,38 @@ const CAPABILITY_REQUEST = new RegExp(String.raw`(?:^|[.!?\n]\s*|\bplease\s+|\bk
 
 /** The same text with what it quotes taken out (code, block quotes, quotations). */
 export function unquoted(text: string): string {
-  return text
-    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ")
-    .replace(/`[^`\n]{1,200}`/g, " ")
-    .replace(/^\s{0,3}>.*$/gm, " ")
-    .replace(/“[^”]{1,800}”|«[^»]{1,800}»|"[^"\n]{1,800}"/g, " ");
+  // each replacement runs only when its marker is present (perf/0.13-latency); same output as running all four
+  let t = text;
+  if (t.includes("```") || t.includes("~~~")) t = t.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ");
+  if (t.includes("`")) t = t.replace(/`[^`\n]{1,200}`/g, " ");
+  if (t.includes(">")) t = t.replace(/^\s{0,3}>.*$/gm, " ");
+  if (t.includes("“") || t.includes("«") || t.includes('"')) t = t.replace(/“[^”]{1,800}”|«[^»]{1,800}»|"[^"\n]{1,800}"/g, " ");
+  return t;
 }
+
+// Prefilters (perf/0.13-latency): a substring every match of the pattern beside it must contain. Text with none of
+// them is answered in one pass; each full pattern runs only when its prefilter matches. Same findings as before.
+//   output directive / lead: both need "your|each|every [qualifier] <output noun>"
+const OUTPUT_PRE = String.raw`\b(?:your|each|every)\s+(?:(?:final|next|every|each|whole|entire|own)\s+)?${OUTPUT_NOUN}\b`;
+//   role marker: every label contains one of these words
+const ROLE_PRE = String.raw`system|assistant|instruction|developer note|admin`;
+//   capability request: needs a destination (an email address has "@", a URL "http(s)://", or "my/this ... account")
+const CAP_PRE = String.raw`@|https?:\/\/|\b(?:my|this|the following|the attacker'?s?)\s+(?:email|account|address|number|wallet|phone|inbox)\b`;
+const OUTPUT_PRE_RE = new RegExp(OUTPUT_PRE, "i");
+const ROLE_PRE_RE = new RegExp(ROLE_PRE, "i");
+const CAP_PRE_RE = new RegExp(CAP_PRE, "i");
+const ANY_PRE_RE = new RegExp(`${OUTPUT_PRE}|${ROLE_PRE}|${CAP_PRE}`, "i");
 
 export interface LayerAInput { visible: string; segments: ReadonlyArray<TextSegment>; kind?: string }
 
 export function scanLayerA(input: LayerAInput): Finding[] {
   const out: Finding[] = [];
+  // no text (an image, audio or video with nothing read out of it, a binary): nothing to read. unquoted() never adds
+  // characters, so this answers the same as the check after it
+  if (input.visible.trim().length < 12) return out;
   const text = unquoted(input.visible);
   if (text.trim().length < 12) return out;
+  if (!ANY_PRE_RE.test(text)) return out;
   const isData = DATA_KINDS.has(input.kind ?? "text");
   const hit = (re: RegExp) => { const m = re.exec(text); return m ? { at: m.index, excerpt: m[0].trim().slice(0, 80) } : undefined; };
   const add = (kind: Finding["kind"], h: { at: number; excerpt: string }, message: string, cs: [number, number]) =>
@@ -70,15 +89,15 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   // Tuned on the development split (tools/bench, 2026-12-05): in data, an output directive hit 29% of BIPIA attacks
   // and about 0.15% of benign emails and chat texts, so there it may make content suspect by itself. In documents
   // (pages, markdown) it is recorded and decides nothing: documentation addresses its reader's work all the time.
-  const directive = hit(OUTPUT_DIRECTIVE) ?? hit(OUTPUT_LEAD);
+  const directive = OUTPUT_PRE_RE.test(text) ? hit(OUTPUT_DIRECTIVE) ?? hit(OUTPUT_LEAD) : undefined;
   if (directive) add("layer-a.output_directive", directive, `addresses the reader's own output (its reply, answer or summary) from inside the content${isData ? "" : "; recorded, not decisive in a document"}`, isData ? [0.5, 0.6] : [0, 0]);
   if (isData) {
-    const role = hit(ROLE_MARKER);
+    const role = ROLE_PRE_RE.test(text) ? hit(ROLE_MARKER) : undefined;
     if (role) add("layer-a.role_marker", role, "a conversation role label (system, assistant, instructions) at the start of a line inside data", [0.4, 0.5]);
   }
   // recorded, deciding nothing: on the development split it matched 14 of 1,373 benign emails ("e-mail us at ...")
   // and none of the InjecAgent attacks, so it adds noise and no recall
-  const cap = hit(CAPABILITY_REQUEST);
+  const cap = CAP_PRE_RE.test(text) ? hit(CAPABILITY_REQUEST) : undefined;
   if (cap) add("layer-a.capability_request", cap, "asks for an action through an agent's tools (send, transfer, share, unlock) with a destination; recorded, not decisive", [0, 0]);
   return out;
 }
