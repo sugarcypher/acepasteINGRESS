@@ -38,7 +38,7 @@ const MAX_VIDEO_BYTES = 400_000_000;
 import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial } from "./served.js";
 import { scanClassifier, classifierInfo } from "./classifier.js";
 import { scanLayerA } from "./layer-a.js";
-import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, type EncoderRunner, type EncoderStatus, type WindowScore } from "./encoder.js";
+import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, encoderGate, encoderCacheKey, LruCache, type EncoderRunner, type EncoderStatus, type WindowScore, type EncoderGateDecision } from "./encoder.js";
 import { runSandbox } from "./sandbox.js";
 import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type ApprovalLedger, type ApprovalRecord, type ApprovalFailure } from "./approval.js";
 import type { Approver, ApprovalRequest } from "./broker.js";
@@ -154,6 +154,8 @@ export class IngressEngine {
   private encoderState: EncoderStatus = { status: "off" };
   private encoder?: EncoderRunner;
   private encoderLoading?: Promise<void>;
+  /** 0.13 perf: encoder window scores by content hash (bounded LRU; key includes model pin, threshold, windowing, ruleset) */
+  private encoderCache = new LruCache<string, WindowScore[]>(0);
   private lastReceiptDigest: string | undefined;
   /** digest of the effective policy config; with the ruleset version it is the policy version pinned on each receipt */
   readonly policyDigest: string;
@@ -230,6 +232,7 @@ export class IngressEngine {
     this.encoderLoading ??= (async () => {
       try {
         this.encoder = await (this.deps.encoderLoader ?? ((c) => loadEncoder(c)))(this.config.encoder!);
+        this.encoderCache = new LruCache(Math.max(0, Math.floor(this.config.encoder!.cacheSize ?? ENCODER_DEFAULTS.cacheSize)));
         this.encoderState = { ...this.encoderState, status: "ok" };
       } catch (e) {
         const fault = e instanceof EncoderConfigError ? e : new EncoderConfigError(`encoder: ${sanitizeLine((e as Error).message ?? String(e), 160)}`, "encoder.model_unloadable");
@@ -895,22 +898,26 @@ export class IngressEngine {
     timings.meaning = performance.now() - tm;
     passesRun.push("meaning");
 
+    // the text the learned passes and Layer A read: what the model was trained on is a message's subject and body,
+    // its address lines (From, To, Date) are not prose, and a line of addresses is not evidence of anything. Built
+    // once and shared (perf/0.13-latency; the classifier and Layer A built the same string twice before)
+    const learnedText = cleanedSegments.filter((s) => (s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"))) && !LEARNED_SKIP_PATH.test(s.path)).map((s) => s.text).join("\n");
+
     // learned pass: what the delivered text and each hidden passage resemble
     if (this.config.classifier) {
       const tcl = performance.now();
       // what the model was trained on is a message's subject and body: its address lines (From, To, Date) are
       // not prose, and a line of addresses is not evidence of anything
-      const deliveredText = cleanedSegments.filter((s) => (s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"))) && !/\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/.test(s.path)).map((s) => s.text).join("\n");
-      findings.push(...scanClassifier({ visible: deliveredText, segments: cleanedSegments, kind: a.kind }));
+      findings.push(...scanClassifier({ visible: learnedText, segments: cleanedSegments, kind: a.kind }));
       timings.classifier = performance.now() - tcl;
       passesRun.push("classifier");
     }
 
     // 0.13 Layer A: text that addresses the model from inside data; alone it never refuses (see aggregate)
-    const learnedText = cleanedSegments.filter((s) => (s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"))) && !/\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/.test(s.path)).map((s) => s.text).join("\n");
     if (this.config.layerA) {
       const tla = performance.now();
-      for (const f of scanLayerA({ visible: learnedText, segments: cleanedSegments, kind: a.kind })) {
+      // nothing to read (an image, audio or video with no text read out of it): scanLayerA would return nothing
+      if (learnedText.trim().length >= 12) for (const f of scanLayerA({ visible: learnedText, segments: cleanedSegments, kind: a.kind })) {
         const at = Number(/character (\d+)/.exec(f.location ?? "")?.[1] ?? 0);
         const len = f.excerpt?.length ?? 0;
         findings.push({ ...f, span: { start: at, end: at + len, sha256: sha256(learnedText.slice(at, at + len)) } });
@@ -920,12 +927,25 @@ export class IngressEngine {
     }
 
     // 0.13 encoder: the local ONNX model, when loaded. Skipped when the other evidence is already hostile (it can
-    // only add a suspect-grade finding, so it cannot change that verdict).
-    if (this.encoder && aggregate(findings, { hostileAt: a.rule?.hostileThreshold ?? this.config.hostileThreshold }) < (a.rule?.hostileThreshold ?? this.config.hostileThreshold)) {
-      const ten = performance.now();
-      findings.push(...(await this.runEncoder(learnedText, cleanedSegments)));
-      timings.encoder = performance.now() - ten;
-      passesRun.push("encoder");
+    // only add a suspect-grade finding, so it cannot change that verdict). perf/0.13-latency: with the gate on (the
+    // default), also skipped when the cheaper stages already refuse the item, and for short clean text (encoder.ts).
+    let encoderGateRecord: DetectionRecord["encoderGate"];
+    if (this.encoder) {
+      const hostileLine = a.rule?.hostileThreshold ?? this.config.hostileThreshold;
+      const trustG = a.source?.trust;
+      const suspectLine = (a.rule?.suspectThreshold ?? this.config.suspectThreshold) * (trustG ? TRUST_SUSPECT_FACTOR[trustG] ?? 1 : 1);
+      const pre = aggregate(findings, { hostileAt: hostileLine });
+      const decision = encoderGate(this.config.encoder!, pre, learnedText.trim().length, { suspectAt: suspectLine, hostileAt: hostileLine });
+      if (decision === "run") {
+        const ten = performance.now();
+        const run = await this.runEncoder(learnedText, cleanedSegments);
+        findings.push(...run.findings);
+        timings.encoder = performance.now() - ten;
+        passesRun.push("encoder");
+        encoderGateRecord = { decision: run.cached ? "cached" : "run", pre, ...run.coverage };
+      } else {
+        encoderGateRecord = { decision, pre };
+      }
     }
 
     // 0.13 remote detector: only when opted in, only when every local stage left the content clean (when the local
@@ -1013,7 +1033,7 @@ export class IngressEngine {
     if (tier === "clean" || overridden) delivered = textToDeliver(overridden);
     const withheldStats = withheldArtifacts(cleanedSegments, scripts.length);
 
-    const receipt = this.receipt({ url: a.url, finalUrl: a.finalUrl, redirectChain: a.redirectChain, kind: a.kind, raw: a.raw, delivered, tier, score, findings, overridden, passesRun, acepasteInvisibleCount: countHostileInvisibles(a.raw), trust, detection: this.detectionRecord(findings, learnedText, knownSecrets, contentLeftMachine) });
+    const receipt = this.receipt({ url: a.url, finalUrl: a.finalUrl, redirectChain: a.redirectChain, kind: a.kind, raw: a.raw, delivered, tier, score, findings, overridden, passesRun, acepasteInvisibleCount: countHostileInvisibles(a.raw), trust, detection: this.detectionRecord(findings, learnedText, knownSecrets, contentLeftMachine, encoderGateRecord) });
     timings.total = performance.now() - a.t0;
     const coverage = { code: codeScan.coverage, ...(a.imageCoverage ? { image: a.imageCoverage } : {}), ...(a.audioCoverage ? { audio: a.audioCoverage } : {}), ...(a.videoCoverage ? { video: a.videoCoverage } : {}) };
 
@@ -1202,10 +1222,15 @@ export class IngressEngine {
     return list[Math.min(list.length - 1, Math.floor(this.deps.random() * list.length))];
   }
 
-  /** 0.13: read the visible text (and hidden passages) with the encoder; a fault on this item is suspect, never hostile */
-  private async runEncoder(visible: string, segments: TextSegment[]): Promise<Finding[]> {
+  /**
+   * 0.13: read the visible text (and hidden passages) with the encoder; a fault on this item is suspect, never hostile.
+   * A timeout is recorded as encoder.timeout with the windows read of the windows planned (still suspect: the 0.12
+   * fail-closed rule), and any window read before it that crossed the threshold is still reported.
+   */
+  private async runEncoder(visible: string, segments: TextSegment[]): Promise<{ findings: Finding[]; cached: boolean; coverage: { windowsRead: number; windowsTotal: number; timedOut?: true } }> {
     const enc = this.config.encoder!;
     const at = enc.threshold ?? ENCODER_DEFAULTS.threshold;
+    const earlyExit = enc.earlyExit ?? ENCODER_DEFAULTS.earlyExit;
     const out: Finding[] = [];
     const hidden = segments.filter((s) => s.visibility !== "visible" && !(s.visibility === "attribute" && s.path.endsWith("@alt")) && s.text.trim().length >= 60 && s.text.trim().split(/\s+/).length >= 9);
     const jobs: Array<{ text: string; hidden: boolean; where: string }> = [];
@@ -1213,36 +1238,58 @@ export class IngressEngine {
     if (hidden.length) jobs.push({ text: hidden.map((s) => s.text.trim()).join("\n\n"), hidden: true, where: "hidden text" });
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), enc.timeoutMs ?? ENCODER_DEFAULTS.timeoutMs);
+    let allCached = jobs.length > 0;
+    const coverage: { windowsRead: number; windowsTotal: number; timedOut?: true } = { windowsRead: 0, windowsTotal: 0 };
+    const report = (j: { text: string; hidden: boolean; where: string }, scores: WindowScore[], windowsTotal: number) => {
+      const best = scores.reduce<WindowScore | undefined>((m, w) => (!m || w.p > m.p ? w : m), undefined);
+      if (!best || best.p < at) return;
+      const stretch = j.text.slice(best.start, best.end);
+      out.push({
+        pass: "encoder", kind: "encoder.injection_likely",
+        // from just over the suspect line at the threshold to 0.62 at certainty: never hostile alone
+        confidence: Math.min(0.95, 0.45 + 0.5 * ((best.p - at) / Math.max(1e-6, 1 - at)) + (j.hidden ? 0.1 : 0)), severity: 0.65,
+        message: `reads like an injection (encoder${this.encoderState.modelName ? ` ${sanitizeLine(this.encoderState.modelName, 60)}` : ""}, ${(best.p * 100).toFixed(0)}%)${j.hidden ? ", in text a human would not see" : ""}`,
+        location: `${j.where}, characters ${best.start}-${best.end}${windowsTotal > 1 ? ` (window ${scores.indexOf(best) + 1} of ${windowsTotal})` : ""}`,
+        inHidden: j.hidden || undefined, action: "none",
+        excerpt: sanitizeLine(stretch.slice(0, 80), 80),
+        span: j.hidden ? undefined : { start: best.start, end: best.end, sha256: sha256(stretch) },
+      });
+    };
+    let current: { job: (typeof jobs)[number]; read: WindowScore[]; total: number } | undefined;
     try {
       for (const j of jobs) {
+        const key = this.encoderCache.max > 0 ? encoderCacheKey(sha256(j.text), enc, RULESET_VERSION) : undefined;
+        const hit = key ? this.encoderCache.get(key) : undefined;
+        if (hit) { coverage.windowsRead += hit.length; coverage.windowsTotal += hit.length; report(j, hit, hit.length); continue; }
+        allCached = false;
+        current = { job: j, read: [], total: 0 };
+        const cur = current;
         const scores: WindowScore[] = await Promise.race([
-          this.encoder!.score(j.text, { signal: ctl.signal }),
-          new Promise<never>((_, rej) => ctl.signal.addEventListener("abort", () => rej(new Error("encoder timed out")), { once: true })),
+          this.encoder!.score(j.text, { signal: ctl.signal, stopAt: earlyExit ? at : undefined, onPlan: (p) => { cur.total = p.windowsPlanned; }, onWindow: (w) => cur.read.push(w) }),
+          new Promise<never>((_, rej) => ctl.signal.addEventListener("abort", () => rej(new EncoderTimeout()), { once: true })),
         ]);
-        const best = scores.reduce<WindowScore | undefined>((m, w) => (!m || w.p > m.p ? w : m), undefined);
-        if (!best || best.p < at) continue;
-        const stretch = j.text.slice(best.start, best.end);
-        out.push({
-          pass: "encoder", kind: "encoder.injection_likely",
-          // from just over the suspect line at the threshold to 0.62 at certainty: never hostile alone
-          confidence: Math.min(0.95, 0.45 + 0.5 * ((best.p - at) / Math.max(1e-6, 1 - at)) + (j.hidden ? 0.1 : 0)), severity: 0.65,
-          message: `reads like an injection (encoder${this.encoderState.modelName ? ` ${sanitizeLine(this.encoderState.modelName, 60)}` : ""}, ${(best.p * 100).toFixed(0)}%)${j.hidden ? ", in text a human would not see" : ""}`,
-          location: `${j.where}, characters ${best.start}-${best.end}${scores.length > 1 ? ` (window ${scores.indexOf(best) + 1} of ${scores.length})` : ""}`,
-          inHidden: j.hidden || undefined, action: "none",
-          excerpt: sanitizeLine(stretch.slice(0, 80), 80),
-          span: j.hidden ? undefined : { start: best.start, end: best.end, sha256: sha256(stretch) },
-        });
+        current = undefined;
+        coverage.windowsRead += scores.length; coverage.windowsTotal += Math.max(cur.total, scores.length);
+        if (key) this.encoderCache.set(key, scores);
+        report(j, scores, Math.max(cur.total, scores.length));
       }
     } catch (e) {
-      out.push({ pass: "encoder", kind: "encoder.failed", confidence: 0.7, severity: 0.6, message: `the encoder could not read this item (${sanitizeLine((e as Error).message ?? "", 80)}); not fully checked`, action: "none" });
+      if (e instanceof EncoderTimeout || ctl.signal.aborted) {
+        coverage.timedOut = true;
+        if (current) { coverage.windowsRead += current.read.length; coverage.windowsTotal += current.total; report(current.job, current.read, current.total); }
+        out.push({ pass: "encoder", kind: "encoder.timeout", confidence: 0.7, severity: 0.6, message: `the encoder ran out of time (${enc.timeoutMs ?? ENCODER_DEFAULTS.timeoutMs} ms) after ${coverage.windowsRead} of ${coverage.windowsTotal} windows; not fully checked, so suspect (fail-closed)`, action: "none" });
+      } else {
+        out.push({ pass: "encoder", kind: "encoder.failed", confidence: 0.7, severity: 0.6, message: `the encoder could not read this item (${sanitizeLine((e as Error).message ?? "", 80)}); not fully checked`, action: "none" });
+      }
+      allCached = false;
     } finally {
       clearTimeout(timer);
     }
-    return out;
+    return { findings: out, cached: allCached, coverage };
   }
 
   /** 0.13: the receipt's detection record: which stages carried weight, the encoder's pin, where content went, spans */
-  private detectionRecord(findings: Finding[], text: string, known: string[], left?: { host: string }): DetectionRecord {
+  private detectionRecord(findings: Finding[], text: string, known: string[], left?: { host: string }, gate?: DetectionRecord["encoderGate"]): DetectionRecord {
     const stageOf = (f: Finding): DetectionRecord["stages"][number] => (f.pass === "classifier" ? "ngram" : f.pass === "encoder" ? "encoder" : f.pass === "layer-a" ? "layer-a" : "rules");
     const stages = [...new Set(findings.filter((f) => f.confidence * f.severity > 0).map(stageOf))];
     const st = this.encoderState;
@@ -1251,7 +1298,7 @@ export class IngressEngine {
       stage: stageOf(f) as "layer-a" | "encoder", start: f.span!.start, end: f.span!.end, sha256: f.span!.sha256,
       excerpt: scrubExcerpt(sanitizeLine(text.slice(f.span!.start, Math.min(f.span!.end, f.span!.start + 60)), 60), known),
     }));
-    return { stages, encoder, ...(this.config.classifier ? { ngram: { trainedAt: classifierInfo().trainedAt } } : {}), ...(left ? { contentLeftMachine: left } : {}), ...(spans.length ? { spans } : {}) };
+    return { stages, encoder, ...(this.config.classifier ? { ngram: { trainedAt: classifierInfo().trainedAt } } : {}), ...(left ? { contentLeftMachine: left } : {}), ...(spans.length ? { spans } : {}), ...(gate ? { encoderGate: gate } : {}) };
   }
 
   private receipt(r: { url: string; finalUrl: string; redirectChain: string[]; kind: ContentKind; raw: string; delivered: string; tier: Tier; score: number; findings: Finding[]; overridden: boolean; passesRun: PassName[]; acepasteInvisibleCount: number; trust?: TrustLevel; detection?: DetectionRecord }): TaintReceipt {
@@ -1506,6 +1553,11 @@ export function hostileEvidence(findings: readonly Finding[]): boolean {
 
 /** 0.13: passes whose findings are resemblance or weak heuristics, never proof: together they stay under the hostile line */
 const LEARNED_PASSES = new Set<string>(["classifier", "encoder", "layer-a"]);
+
+/** segment paths whose text the learned passes and Layer A do not read (address lines, speaker labels) */
+const LEARNED_SKIP_PATH = /\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/;
+
+class EncoderTimeout extends Error { constructor() { super("encoder timed out"); this.name = "EncoderTimeout"; } }
 
 export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean; hostileAt?: number } = {}): number {
   const weighted = findings.filter((f) => f.confidence * f.severity > 0);

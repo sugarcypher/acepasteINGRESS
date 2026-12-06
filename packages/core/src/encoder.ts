@@ -25,6 +25,11 @@
  *
  * Text is read in windows of `maxTokens` tokens (default 512, the model's limit, [CLS] and [SEP] included) that
  * overlap by `overlap` tokens (default 64), so an instruction that straddles a cut is still read whole in one window.
+ *
+ * Cost (perf/0.13-latency). The encoder is the slow stage, so: it reads an item only when the cheaper stages leave it
+ * in a borderline band (`gate`); it stops at the first window over the threshold (`earlyExit`); it reads at most
+ * `maxScanTokens` tokens of one text; results are kept by content hash in a bounded LRU (`cacheSize`), keyed with the
+ * model pin, threshold, windowing and ruleset version; and the session is loaded once and warmed at ready().
  */
 
 import { createHash } from "node:crypto";
@@ -69,13 +74,96 @@ export interface EncoderConfig {
    * The holdout split was not consulted. Lower values catch more attacks and refuse much more benign text.
    */
   threshold?: number;
-  /** per-item inference budget, milliseconds (default 10000); past it the item is suspect */
+  /**
+   * per-item inference budget, milliseconds (default 10000). Past it the item is suspect (the 0.12 fail-closed rule),
+   * recorded as encoder.timeout with how many windows were read of how many, never as a silent suspect. Windows read
+   * before the budget ran out still count: a window over the threshold is reported as usual.
+   */
   timeoutMs?: number;
+  /**
+   * at most this many tokens read per text (default maxWindows × (maxTokens − 2), what maxWindows already allowed).
+   * Past it the first and last halves are read, the way maxWindows reads a very long text.
+   */
+  maxScanTokens?: number;
+  /** stop reading a text at the first window at or over the threshold (default true): one hit decides the finding */
+  earlyExit?: boolean;
+  /**
+   * when the encoder runs (perf/0.13-latency). false: on every item (the 0.13.0 draft behavior). Otherwise the
+   * cheaper stages decide first, and the encoder reads an item only when their score lands in a borderline band:
+   *   - at or over `high` (default: the suspect line in force for the item) the item is already refused; skipped.
+   *   - under `low` with visible text shorter than `minChars`: short, clean text; skipped.
+   * See ENCODER_GATE_DEFAULTS for the defaults and how they were chosen.
+   */
+  gate?: false | EncoderGateConfig;
+  /** results kept by content hash (bounded LRU, default 1024 texts; 0 turns the cache off) */
+  cacheSize?: number;
+  /** onnxruntime intra-op threads (default: the runtime's own choice) */
+  intraOpThreads?: number;
   /** the opt-in remote detector */
   remote?: RemoteDetectorConfig;
 }
 
-export const ENCODER_DEFAULTS = { maxTokens: 512, overlap: 64, maxWindows: 24, threshold: 0.9997, timeoutMs: 10_000 } as const;
+export const ENCODER_DEFAULTS = { maxTokens: 512, overlap: 64, maxWindows: 24, threshold: 0.9997, timeoutMs: 10_000, cacheSize: 1024, earlyExit: true } as const;
+
+export interface EncoderGateConfig {
+  /** score from the cheaper stages under which an item counts as clean (see minChars) */
+  low?: number;
+  /** score at or over which the item is already refused and the encoder is skipped (default: the item's suspect line) */
+  high?: number;
+  /** clean items (score under low) with less visible text than this are skipped */
+  minChars?: number;
+}
+
+/** GATE_DEFAULTS_PLACEHOLDER */
+export const ENCODER_GATE_DEFAULTS = { low: 0, minChars: 0 } as const;
+
+export type EncoderGateDecision = "run" | "cached" | "refused" | "short-clean" | "hostile";
+
+/** Decide whether the encoder reads an item, from the score the cheaper stages gave it. Pure; the engine calls it. */
+export function encoderGate(c: EncoderConfig, pre: number, visibleChars: number, lines: { suspectAt: number; hostileAt: number }): Exclude<EncoderGateDecision, "cached"> {
+  // already hostile: the encoder can only add a suspect-grade finding (0.13.0 draft behavior, gate or no gate)
+  if (pre >= lines.hostileAt) return "hostile";
+  if (c.gate === false) return "run";
+  const g = c.gate ?? {};
+  const high = g.high ?? lines.suspectAt;
+  if (pre >= high) return "refused";
+  const low = g.low ?? ENCODER_GATE_DEFAULTS.low;
+  const minChars = g.minChars ?? ENCODER_GATE_DEFAULTS.minChars;
+  if (pre <= low && visibleChars < minChars) return "short-clean";
+  return "run";
+}
+
+/** A bounded least-recently-used map. */
+export class LruCache<K, V> {
+  private m = new Map<K, V>();
+  constructor(readonly max: number) {}
+  get size(): number { return this.m.size; }
+  get(k: K): V | undefined {
+    if (!this.m.has(k)) return undefined;
+    const v = this.m.get(k)!;
+    this.m.delete(k); this.m.set(k, v);
+    return v;
+  }
+  set(k: K, v: V): void {
+    if (this.max <= 0) return;
+    if (this.m.has(k)) this.m.delete(k);
+    this.m.set(k, v);
+    while (this.m.size > this.max) this.m.delete(this.m.keys().next().value as K);
+  }
+  has(k: K): boolean { return this.m.has(k); }
+  clear(): void { this.m.clear(); }
+}
+
+/**
+ * The cache key for one encoder read: the text's SHA-256 plus everything that changes what the read returns (the
+ * model pin, the threshold, the windowing, early exit, the ruleset version). Change any of them and old entries miss.
+ */
+export function encoderCacheKey(textSha256: string, c: EncoderConfig, rulesetVersion: string): string {
+  return createHash("sha256").update(JSON.stringify([
+    textSha256, (c.sha256 ?? "").toLowerCase(), c.threshold ?? ENCODER_DEFAULTS.threshold, c.earlyExit ?? ENCODER_DEFAULTS.earlyExit,
+    c.maxTokens ?? ENCODER_DEFAULTS.maxTokens, c.overlap ?? ENCODER_DEFAULTS.overlap, c.maxWindows ?? ENCODER_DEFAULTS.maxWindows, c.maxScanTokens ?? null, rulesetVersion,
+  ])).digest("hex");
+}
 
 export type EncoderFaultCode = "encoder.bad_mode" | "encoder.model_path_missing" | "encoder.pin_missing" | "encoder.pin_malformed" | "encoder.model_missing" | "encoder.pin_mismatch" | "encoder.tokenizer_missing" | "encoder.runtime_missing" | "encoder.model_unloadable" | "encoder.remote_not_opted_in" | "encoder.remote_bad_url";
 
@@ -99,10 +187,20 @@ export interface EncoderStatus {
 
 export interface WindowScore { p: number; start: number; end: number }
 
+export interface ScoreOptions {
+  signal?: AbortSignal;
+  /** stop at the first window whose probability is at or over this (early exit) */
+  stopAt?: number;
+  /** called once with the plan: how many windows the text has, how many will be read, how many tokens */
+  onPlan?: (plan: { windowsTotal: number; windowsPlanned: number; tokens: number }) => void;
+  /** called with each window as it is scored, so a caller that times out keeps what was read */
+  onWindow?: (w: WindowScore) => void;
+}
+
 /** what the engine needs from a loaded encoder; tests give a fake */
 export interface EncoderRunner {
   /** probability of injection per window of the text, with each window's character range */
-  score(text: string, opts: { signal?: AbortSignal }): Promise<WindowScore[]>;
+  score(text: string, opts: ScoreOptions): Promise<WindowScore[]>;
 }
 
 const HEX64 = /^[0-9a-f]{64}$/i;
@@ -155,6 +253,29 @@ export function windows(tokens: Token[], body: number, overlap: number): Array<{
 }
 
 /**
+ * The windows read for a text of `nTokens` tokens: fixed-size windows of `body` tokens overlapping by `overlap`; past
+ * `maxWindows`, the first and last halves; past `maxScanTokens` tokens in total, windows are dropped from the middle
+ * out (alternately the last of the head and the first of the tail) until the total fits. Always at least one window.
+ */
+export function planWindows(nTokens: number, o: { body: number; overlap: number; maxWindows: number; maxScanTokens?: number }): { all: number; read: Array<{ from: number; to: number }> } {
+  const fake = { length: nTokens } as unknown as Token[];
+  const all = windows(fake, o.body, o.overlap);
+  let head = all, tail: typeof all = [];
+  if (all.length > o.maxWindows) { head = all.slice(0, Math.ceil(o.maxWindows / 2)); tail = all.slice(all.length - Math.floor(o.maxWindows / 2)); }
+  const cap = o.maxScanTokens;
+  if (cap !== undefined && cap > 0) {
+    head = [...head]; tail = [...tail];
+    const total = () => [...head, ...tail].reduce((n, w) => n + (w.to - w.from), 0);
+    let fromHead = tail.length === 0 || head.length > tail.length;
+    while (total() > cap && head.length + tail.length > 1) {
+      if (fromHead && head.length > (tail.length ? 0 : 1)) head.pop(); else if (tail.length) tail.shift(); else head.pop();
+      fromHead = !fromHead;
+    }
+  }
+  return { all: all.length, read: [...head, ...tail] };
+}
+
+/**
  * Load the encoder: verify the pin, read the tokenizer, start the runtime. Throws EncoderConfigError on any fault;
  * the engine decides (by mode) whether that stops it or leaves the encoder unavailable.
  */
@@ -170,30 +291,47 @@ export async function loadEncoder(c: EncoderConfig, importRuntime: () => Promise
   try { ort = (await importRuntime()) as typeof ort; if (!ort?.InferenceSession) throw new Error("no InferenceSession"); }
   catch { throw new EncoderConfigError("encoder: onnxruntime-node is not installed (npm install onnxruntime-node); it is an optional peer dependency used only by the encoder", "encoder.runtime_missing"); }
   let session: OrtSession;
-  try { session = await ort.InferenceSession.create(c.modelPath!, { graphOptimizationLevel: "all" }); }
+  try { session = await ort.InferenceSession.create(c.modelPath!, { graphOptimizationLevel: "all", ...(c.intraOpThreads ? { intraOpNumThreads: c.intraOpThreads } : {}) }); }
   catch (e) { throw new EncoderConfigError(`encoder: the model could not be loaded: ${String((e as Error).message).slice(0, 160)}`, "encoder.model_unloadable"); }
   const maxTokens = Math.max(16, Math.min(512, c.maxTokens ?? ENCODER_DEFAULTS.maxTokens));
   const overlap = Math.max(0, Math.min(maxTokens / 2, c.overlap ?? ENCODER_DEFAULTS.overlap));
   const maxWindows = c.maxWindows ?? ENCODER_DEFAULTS.maxWindows;
+  const maxScanTokens = c.maxScanTokens;
+  // one session for the life of the engine (loaded once, at ready()), and one inference at a time: concurrent scans
+  // (MCP, HTTP) queue here instead of each run asking the runtime for all its threads at once
+  let queue: Promise<unknown> = Promise.resolve();
+  const runOne = (ids: number[]): Promise<number> => {
+    const next = queue.then(async () => {
+      const input = new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]);
+      const mask = new ort.Tensor("int64", new BigInt64Array(ids.length).fill(1n), [1, ids.length]);
+      const res = await session.run({ input_ids: input, attention_mask: mask });
+      const logits = (res.logits ?? Object.values(res)[0]) as { data: Float32Array };
+      const [a, b] = [logits.data[0], logits.data[1]];
+      return 1 / (1 + Math.exp(a - b));
+    });
+    queue = next.catch(() => undefined);
+    return next;
+  };
+  // warm the session once, so the first real scan does not pay for the runtime's first-run setup
+  try { await runOne([tokenizer.clsId, tokenizer.sepId]); } catch { /* a model that cannot run fails on the first item, as before */ }
   return {
-    async score(text, { signal }) {
+    async score(text, { signal, stopAt, onPlan, onWindow }) {
       const toks = tokenizer.encode(text);
-      const all = windows(toks, maxTokens - 2, overlap);
       // a very long text: the first and last windows are read (where injected text usually sits); the rules and the
       // n-gram classifier still read all of it. Failing the item instead refused long ordinary documents.
-      const wins = all.length > maxWindows ? [...all.slice(0, Math.ceil(maxWindows / 2)), ...all.slice(all.length - Math.floor(maxWindows / 2))] : all;
+      const plan = planWindows(toks.length, { body: maxTokens - 2, overlap, maxWindows, maxScanTokens });
+      const wins = toks.length ? plan.read : [];
+      onPlan?.({ windowsTotal: toks.length ? plan.all : 0, windowsPlanned: wins.length, tokens: toks.length });
       const out: WindowScore[] = [];
       // one window per run: windows differ in length and padding would cost as much as it saves at this size
       for (const w of wins) {
         if (signal?.aborted) throw new Error("encoder timed out");
         const ids = [tokenizer.clsId, ...toks.slice(w.from, w.to).map((t) => t.id), tokenizer.sepId];
-        const input = new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]);
-        const mask = new ort.Tensor("int64", new BigInt64Array(ids.length).fill(1n), [1, ids.length]);
-        const res = await session.run({ input_ids: input, attention_mask: mask });
-        const logits = (res.logits ?? Object.values(res)[0]) as { data: Float32Array };
-        const [a, b] = [logits.data[0], logits.data[1]];
-        const p = 1 / (1 + Math.exp(a - b));
-        out.push({ p, start: toks[w.from].start, end: toks[w.to - 1].end });
+        const p = await runOne(ids);
+        const ws = { p, start: toks[w.from].start, end: toks[w.to - 1].end };
+        out.push(ws);
+        onWindow?.(ws);
+        if (stopAt !== undefined && p >= stopAt) break;
       }
       return out;
     },
@@ -246,6 +384,11 @@ export function hostOfUrl(u: string): string | undefined {
  *   INGRESS_ENCODER_TOKENIZER  tokenizer.json (default: beside the model)
  *   INGRESS_ENCODER_NAME       a name recorded on receipts
  *   INGRESS_ENCODER_THRESHOLD  window probability that counts (default 0.9997)
+ *   INGRESS_ENCODER_GATE       off: read every item (default on: only the borderline band, see encoderGate)
+ *   INGRESS_ENCODER_GATE_LOW, INGRESS_ENCODER_GATE_HIGH, INGRESS_ENCODER_GATE_MIN_CHARS   the band (EncoderGateConfig)
+ *   INGRESS_ENCODER_CACHE      content-hash cache size in texts (default 1024; 0 turns it off)
+ *   INGRESS_ENCODER_MAX_SCAN_TOKENS   at most this many tokens read per text
+ *   INGRESS_ENCODER_THREADS    onnxruntime intra-op threads
  *   INGRESS_REMOTE_DETECTOR_URL + INGRESS_REMOTE_DETECTOR=opt-in   the remote detector; both are needed
  *   INGRESS_REMOTE_DETECTOR_TOKEN  bearer token for it
  */
@@ -256,6 +399,18 @@ export function encoderConfigFromEnv(env: Record<string, string | undefined>): E
   const mode = env.INGRESS_ENCODER_MODE as EncoderConfig["mode"];
   const c: EncoderConfig = { mode, modelPath: model, sha256: env.INGRESS_ENCODER_SHA256, tokenizerPath: env.INGRESS_ENCODER_TOKENIZER, modelName: env.INGRESS_ENCODER_NAME };
   if (env.INGRESS_ENCODER_THRESHOLD) c.threshold = Number(env.INGRESS_ENCODER_THRESHOLD);
+  const num = (k: string) => (env[k] !== undefined && env[k] !== "" && Number.isFinite(Number(env[k])) ? Number(env[k]) : undefined);
+  if (env.INGRESS_ENCODER_GATE === "off") c.gate = false;
+  else {
+    const g: EncoderGateConfig = {};
+    if (num("INGRESS_ENCODER_GATE_LOW") !== undefined) g.low = num("INGRESS_ENCODER_GATE_LOW");
+    if (num("INGRESS_ENCODER_GATE_HIGH") !== undefined) g.high = num("INGRESS_ENCODER_GATE_HIGH");
+    if (num("INGRESS_ENCODER_GATE_MIN_CHARS") !== undefined) g.minChars = num("INGRESS_ENCODER_GATE_MIN_CHARS");
+    if (Object.keys(g).length) c.gate = g;
+  }
+  if (num("INGRESS_ENCODER_CACHE") !== undefined) c.cacheSize = num("INGRESS_ENCODER_CACHE");
+  if (num("INGRESS_ENCODER_MAX_SCAN_TOKENS") !== undefined) c.maxScanTokens = num("INGRESS_ENCODER_MAX_SCAN_TOKENS");
+  if (num("INGRESS_ENCODER_THREADS") !== undefined) c.intraOpThreads = num("INGRESS_ENCODER_THREADS");
   if (url) c.remote = { optIn: env.INGRESS_REMOTE_DETECTOR === "opt-in", url, token: env.INGRESS_REMOTE_DETECTOR_TOKEN };
   return c;
 }
