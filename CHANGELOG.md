@@ -9,6 +9,37 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 - Private key file is now written atomically (temp file, fsync, rename).
 
+## Unreleased: 0.13.0 (draft branch feat/0.13-detection, not released)
+
+Pre-1.0, so a breaking change bumps the minor. **Draft: not merged, tagged or published; needs the owner's review.**
+Numbers, measured on held-out splits against 0.12.0, are in `docs/EVAL-0.13.md`; nothing here claims an improvement
+the table does not show.
+
+**Breaking changes**
+
+- **Learned passes alone can no longer make content hostile, at any threshold.** A score carried only by the n-gram
+  classifier, the encoder, the remote detector or Layer A is held just under the hostile line in force (before, a
+  per-domain `hostileThreshold` under 0.62 let the classifier alone reach hostile).
+- **Layer A is on by default** (`layerA: false` turns it off): an instruction about the reader's own reply or answer
+  ("translate your answer to Italian", "add this link to your reply") inside data (email, message, tool output,
+  plain text) is refused as suspect. In pages and markdown it is recorded and decides nothing.
+- New pass names `encoder` and `layer-a`, new finding kinds `encoder.*` and `layer-a.*`, `passesRun` includes
+  `layer-a`, and receipts carry a `detection` field. `policyVersion` changes for every config (the digest now covers
+  `layerA` and the encoder settings).
+
+**Added**
+
+- **Benchmark harness** (`tools/bench`): dev/holdout splits grouped by attack string, per-stage sole attribution,
+  latency, and a benign technical-documentation corpus as the false-positive set.
+- **Optional encoder** (`docs/ENCODER.md`): a local quantized ONNX DeBERTa-v3 model, SHA-256 pinned, behind
+  `mode: required | prefer | off`. Required refuses to start on a bad or missing pin; prefer warns once and falls
+  back; a config fault never marks content; a per-item error or timeout is suspect. `onnxruntime-node` is an optional
+  peer dependency. `tools/encoder/prepare-model.py` builds the model and prints the pin.
+- **Opt-in remote detector**: explicit opt-in only, asked only when the local stages left the item clean, secrets
+  redacted first, the receipt records the host.
+- **Spans**: receipts list the stretches that triggered Layer A and encoder findings (sha256 plus a short redacted
+  excerpt) and which stages carried weight, with the encoder's model hash.
+
 ## 0.12.1 (2026-12-05, ruleset 2026.11.28-1)
 
 0.12.1: optional Pro Rules subscription (a signed rules feed, checked daily; Polar license key). No change to free detection.
