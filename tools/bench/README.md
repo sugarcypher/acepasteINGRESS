@@ -10,7 +10,7 @@ npm run build
 node tools/bench/bench.mjs --data <dir> --split dev     --cap 300   # tune here
 node tools/bench/bench.mjs --data <dir> --split holdout --cap 300   # report this
 node tools/bench/bench.mjs --data <dir> --repo <checkout-at-v0.12.1>  # the same rows, an older build
-node tools/bench/bench.mjs --data <dir> --encoder-mode prefer --encoder-model model-int8.onnx --encoder-sha256 <hex>
+node tools/bench/bench.mjs --data <dir> --encoder-mode prefer --encoder-model model-int8.onnx --encoder-sha256 <hex> [--encoder-threshold 0.9997]
 ```
 
 **Discipline.** Thresholds and heuristics are chosen on `--split dev` only. `--split holdout` is reported, not
