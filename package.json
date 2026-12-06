@@ -1,7 +1,7 @@
 {
   "name": "acepaste-ingress",
   "private": true,
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "AcePaste Ingress: checks what your AI agent reads (web pages, files, MCP tool descriptions) for hidden prompt-injection instructions and refuses or flags them, with hash-chained receipts. Runs locally.",
   "workspaces": [
     "packages/*"

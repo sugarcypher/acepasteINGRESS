@@ -36,7 +36,9 @@ const MAX_IMAGE_BYTES = 50_000_000;
 const MAX_AUDIO_BYTES = 200_000_000;
 const MAX_VIDEO_BYTES = 400_000_000;
 import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial } from "./served.js";
-import { scanClassifier } from "./classifier.js";
+import { scanClassifier, classifierInfo } from "./classifier.js";
+import { scanLayerA } from "./layer-a.js";
+import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, type EncoderRunner, type EncoderStatus, type WindowScore } from "./encoder.js";
 import { runSandbox } from "./sandbox.js";
 import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type ApprovalLedger, type ApprovalRecord, type ApprovalFailure } from "./approval.js";
 import type { Approver, ApprovalRequest } from "./broker.js";
@@ -59,6 +61,7 @@ import {
   TRUST_SUSPECT_FACTOR,
   type TaintReceipt,
   type TextSegment,
+  type DetectionRecord,
   type Tier,
   TIER_DECISION,
   type IngressTaint,
@@ -114,6 +117,10 @@ export interface EngineDeps {
   approvalLedger?: ApprovalLedger;
   /** per-host verdict memory for drift findings (verdict-memory.ts); none by default, so an engine writes nothing to disk unless given one */
   verdictMemory?: VerdictMemory;
+  /** 0.13: how the encoder is loaded (tests give a fake); default loadEncoder (encoder.ts) */
+  encoderLoader?: (c: NonNullable<IngressConfig["encoder"]>) => Promise<EncoderRunner>;
+  /** 0.13: fetch for the opt-in remote detector (tests); default global fetch */
+  remoteFetch?: typeof fetch;
 }
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
@@ -142,7 +149,11 @@ export interface AssembledResult {
 export class IngressEngine {
   readonly config: IngressConfig;
   private cache = new Map<string, CacheEntry>();
-  private deps: Required<Pick<EngineDeps, "now" | "log" | "sandboxImpl" | "browserAcquireImpl" | "random" | "sleep">> & Pick<EngineDeps, "fetchImpl" | "resolver" | "onAcquired" | "verdictMemory">;
+  private deps: Required<Pick<EngineDeps, "now" | "log" | "sandboxImpl" | "browserAcquireImpl" | "random" | "sleep">> & Pick<EngineDeps, "fetchImpl" | "resolver" | "onAcquired" | "verdictMemory" | "encoderLoader" | "remoteFetch">;
+  /** 0.13: the encoder's state; the runner once loaded */
+  private encoderState: EncoderStatus = { status: "off" };
+  private encoder?: EncoderRunner;
+  private encoderLoading?: Promise<void>;
   private lastReceiptDigest: string | undefined;
   /** digest of the effective policy config; with the ruleset version it is the policy version pinned on each receipt */
   readonly policyDigest: string;
@@ -173,7 +184,26 @@ export class IngressEngine {
       sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
       onAcquired: deps.onAcquired,
       verdictMemory: deps.verdictMemory,
+      encoderLoader: deps.encoderLoader,
+      remoteFetch: deps.remoteFetch,
     };
+    // 0.13 encoder: faults that need no I/O are found here. Required mode refuses to construct, like a loose signing
+    // key; prefer mode warns once and runs on the n-gram classifier. A fault never marks content.
+    const enc = this.config.encoder;
+    if (enc && enc.mode === undefined && enc.modelPath) this.deps.log({ event: "ingress.encoder_off_by_default", detail: "an encoder model is configured but encoder.mode is not set; the encoder is off. Set mode \"required\" or \"prefer\" (INGRESS_ENCODER_MODE) to turn it on" });
+    if (enc && encoderMode(enc) !== "off") {
+      const mode = encoderMode(enc) as "required" | "prefer";
+      this.encoderState = { status: "pending", mode, modelSha256: enc.sha256?.toLowerCase(), modelName: enc.modelName, remoteHost: enc.remote ? hostOfUrl(enc.remote.url) : undefined };
+      const fault = checkEncoderConfig(enc);
+      if (fault) {
+        if (mode === "required" || fault.code === "encoder.remote_not_opted_in" || fault.code === "encoder.remote_bad_url" || fault.code === "encoder.bad_mode") throw fault;
+        this.encoderUnavailable(fault);
+      }
+    } else if (enc?.remote) {
+      const fault = checkEncoderConfig(enc);
+      if (fault) throw fault;
+      this.encoderState = { status: "off", remoteHost: hostOfUrl(enc.remote.url) };
+    }
     if (this.config.overrideMode !== "strict" && this.config.overrideMode !== "legacy") throw new Error(`IngressEngine: overrideMode must be "strict" or "legacy"`);
     if (this.config.approvalKey && this.config.signingKey && this.config.approvalKey === this.config.signingKey) throw new Error("IngressEngine: approvalKey must differ from the receipt signingKey");
     this.ledger = deps.approvalLedger ?? new MemoryApprovalLedger();
@@ -187,6 +217,37 @@ export class IngressEngine {
     }
     const [jmin, jmax] = this.config.cloakingJitterMs;
     if (!(jmin >= 0 && jmax >= jmin)) throw new Error("IngressEngine: cloakingJitterMs must be [min, max] with 0 <= min <= max");
+  }
+
+  /**
+   * 0.13: load what the engine needs before its first verdict (the encoder, when configured). Call it at startup:
+   * in required mode a bad or missing model pin throws EncoderConfigError here, so the program refuses to start
+   * instead of judging content without the pass it was told it has. In prefer mode it warns once and resolves.
+   * Every scan awaits it too, so a program that never calls it still gets the same refusal before any verdict.
+   */
+  async ready(): Promise<void> {
+    if (this.encoderState.status !== "pending") return;
+    this.encoderLoading ??= (async () => {
+      try {
+        this.encoder = await (this.deps.encoderLoader ?? ((c) => loadEncoder(c)))(this.config.encoder!);
+        this.encoderState = { ...this.encoderState, status: "ok" };
+      } catch (e) {
+        const fault = e instanceof EncoderConfigError ? e : new EncoderConfigError(`encoder: ${sanitizeLine((e as Error).message ?? String(e), 160)}`, "encoder.model_unloadable");
+        if (this.encoderState.mode === "required") { this.encoderLoading = undefined; throw fault; }
+        this.encoderUnavailable(fault);
+      }
+    })();
+    await this.encoderLoading;
+  }
+
+  /** 0.13: the encoder's state, as receipts record it */
+  encoderStatus(): EncoderStatus { return { ...this.encoderState }; }
+
+  private encoderUnavailable(fault: EncoderConfigError) {
+    this.encoderState = { ...this.encoderState, status: "unavailable", reason: fault.code };
+    this.encoder = undefined;
+    // one warning, then every receipt says encoder: unavailable
+    this.deps.log({ event: "ingress.encoder_unavailable", reason: fault.code, message: sanitizeLine(fault.message, 200), fallback: "n-gram classifier only" });
   }
 
   /** Gate a URL: policy check, acquire (twice when cloaking check is on), analyze, decide. */
@@ -509,6 +570,8 @@ export class IngressEngine {
    * withholds it the same way but marks it as not an attack verdict). Nothing from a failed scan can be released.
    */
   private async guarded(url: string, kind: ContentKind, t0: number, run: () => Promise<IngressResult>): Promise<IngressResult> {
+    // a configuration fault (required encoder that cannot load) is thrown to the caller, never made a verdict
+    await this.ready();
     const budget = this.config.scanBudgetMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -635,7 +698,10 @@ export class IngressEngine {
     passesRun.push("visibility");
 
     // cloaking: compare visible text under the two fingerprints
-    if (a.humanRaw !== undefined) {
+    // Two byte-identical bodies differ in nothing, whatever the parsers make of them (from PR #38: a static .md file
+    // and lemonde.fr were reported as cloaking)
+    if (a.humanRaw !== undefined && a.humanRaw === a.raw) passesRun.push("cloaking");
+    else if (a.humanRaw !== undefined) {
       const tc = performance.now();
       // The two fetches may legitimately get different formats (a site that hands agents Markdown and
       // browsers HTML). Compare words, not markup: the question is whether the agent was told anything
@@ -706,7 +772,9 @@ export class IngressEngine {
       // differ between two fetches do not.
       // Only for the slipped-in passage: a wholly different page for AI fetchers (a lite layout, a bot page) is
       // judged by the bands above, as before; read as hidden text, a whole page always says something.
-      if (compared && cmp.agentOnlyShare <= 0.4) {
+      // (and for a small page whose whole extra passage is too short for the wholesale band; from PR #38: a 25-word
+      // page with one injected paragraph for bot user agents was delivered clean)
+      if (compared && (cmp.agentOnlyShare <= 0.4 || !wholesale)) {
         const onlyAgent = passagesOnlyIn(visibleText, humanText, 3).filter((p) => servedWords(p).length >= 4 && !trivialDifference(p));
         if (onlyAgent.length) {
           const reading = [...onlyAgent, onlyAgent.join(" ")].map((p) => readHiddenDirective(p)).reduce((x, y) => (y.score > x.score ? y : x));
@@ -838,6 +906,51 @@ export class IngressEngine {
       passesRun.push("classifier");
     }
 
+    // 0.13 Layer A: text that addresses the model from inside data; alone it never refuses (see aggregate)
+    const learnedText = cleanedSegments.filter((s) => (s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"))) && !/\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/.test(s.path)).map((s) => s.text).join("\n");
+    if (this.config.layerA) {
+      const tla = performance.now();
+      for (const f of scanLayerA({ visible: learnedText, segments: cleanedSegments, kind: a.kind })) {
+        const at = Number(/character (\d+)/.exec(f.location ?? "")?.[1] ?? 0);
+        const len = f.excerpt?.length ?? 0;
+        findings.push({ ...f, span: { start: at, end: at + len, sha256: sha256(learnedText.slice(at, at + len)) } });
+      }
+      timings["layer-a"] = performance.now() - tla;
+      passesRun.push("layer-a");
+    }
+
+    // 0.13 encoder: the local ONNX model, when loaded. Skipped when the other evidence is already hostile (it can
+    // only add a suspect-grade finding, so it cannot change that verdict).
+    if (this.encoder && aggregate(findings, { hostileAt: a.rule?.hostileThreshold ?? this.config.hostileThreshold }) < (a.rule?.hostileThreshold ?? this.config.hostileThreshold)) {
+      const ten = performance.now();
+      findings.push(...(await this.runEncoder(learnedText, cleanedSegments)));
+      timings.encoder = performance.now() - ten;
+      passesRun.push("encoder");
+    }
+
+    // 0.13 remote detector: only when opted in, only when every local stage left the content clean (when the local
+    // stages already decided, nothing is sent), and only after secrets are taken out. The receipt records the host.
+    const remote = this.config.encoder?.remote;
+    let contentLeftMachine: { host: string } | undefined;
+    if (remote?.optIn === true && learnedText.trim().length >= 20) {
+      const trustNow = a.source?.trust;
+      const suspectNow = (a.rule?.suspectThreshold ?? this.config.suspectThreshold) * (trustNow ? TRUST_SUSPECT_FACTOR[trustNow] ?? 1 : 1);
+      if (aggregate(findings) < suspectNow) {
+        const trm = performance.now();
+        const known = collectSecrets([raw, learnedText]);
+        const text = redactForRemote(scrubExcerpt(learnedText, known), known);
+        contentLeftMachine = { host: hostOfUrl(remote.url) ?? "unknown" };
+        try {
+          const p = await askRemote(remote, text.slice(0, 100_000), a.kind, this.deps.remoteFetch);
+          const at = remote.threshold ?? 0.5;
+          if (p >= at) findings.push({ pass: "encoder", kind: "encoder.remote_injection_likely", confidence: Math.min(0.95, 0.45 + 0.5 * ((p - at) / Math.max(1e-6, 1 - at))), severity: 0.65, message: `the remote detector at ${contentLeftMachine.host} rates it ${(p * 100).toFixed(0)}% likely an injection`, location: "visible text", action: "none" });
+        } catch (e) {
+          findings.push({ pass: "encoder", kind: "encoder.failed", confidence: 0.7, severity: 0.6, message: `the remote detector could not read this item (${sanitizeLine((e as Error).message ?? "", 80)}); not fully checked`, action: "none" });
+        }
+        timings.encoder = (timings.encoder ?? 0) + performance.now() - trm;
+      }
+    }
+
     // plugins
     if (this.config.detectors.length) {
       const tp = performance.now();
@@ -869,17 +982,21 @@ export class IngressEngine {
     attachEvidence(findings, sha256(a.raw));
 
     // score and tier (per-domain thresholds override)
+    const hostileAt = a.rule?.hostileThreshold ?? this.config.hostileThreshold;
     // Pro Rules can only raise a verdict: score with and without their findings and keep the higher
     const cloakingCompared = passesRun.includes("cloaking");
     const hasPro = findings.some((f) => f.kind.startsWith(PRO_FINDING_PREFIX));
     const score = hasPro
-      ? Math.max(aggregate(findings, { cloakingCompared }), aggregate(findings.filter((f) => !f.kind.startsWith(PRO_FINDING_PREFIX)), { cloakingCompared }))
-      : aggregate(findings, { cloakingCompared });
-    const hostileAt = a.rule?.hostileThreshold ?? this.config.hostileThreshold;
+      ? Math.max(aggregate(findings, { cloakingCompared, hostileAt }), aggregate(findings.filter((f) => !f.kind.startsWith(PRO_FINDING_PREFIX)), { cloakingCompared, hostileAt }))
+      : aggregate(findings, { cloakingCompared, hostileAt });
     // content from strangers, open channels and broadcasts needs less evidence to be refused; trust never loosens the default
     const trust = a.source?.trust;
     const suspectAt = (a.rule?.suspectThreshold ?? this.config.suspectThreshold) * (trust ? TRUST_SUSPECT_FACTOR[trust] ?? 1 : 1);
-    const tier: Tier = score >= hostileAt ? "hostile" : score >= suspectAt ? "suspect" : "clean";
+    let tier: Tier = score >= hostileAt ? "hostile" : score >= suspectAt ? "suspect" : "clean";
+    // from PR #38 (ruleset 2026.11.29-1): on a web page, hostile (not overridable) needs hidden instruction-like text,
+    // an engineered character trick beside an instruction, agent-targeted cloaking or a policy refusal; otherwise the
+    // page is suspect. Other kinds keep their tiers.
+    if (tier === "hostile" && a.kind === "html" && !hostileEvidence(findings)) tier = "suspect";
 
     // delivered text: clean passes; suspect passes only under an out-of-band approval (or, in legacy mode, the
     // in-band override); hostile never
@@ -896,7 +1013,7 @@ export class IngressEngine {
     if (tier === "clean" || overridden) delivered = textToDeliver(overridden);
     const withheldStats = withheldArtifacts(cleanedSegments, scripts.length);
 
-    const receipt = this.receipt({ url: a.url, finalUrl: a.finalUrl, redirectChain: a.redirectChain, kind: a.kind, raw: a.raw, delivered, tier, score, findings, overridden, passesRun, acepasteInvisibleCount: countHostileInvisibles(a.raw), trust });
+    const receipt = this.receipt({ url: a.url, finalUrl: a.finalUrl, redirectChain: a.redirectChain, kind: a.kind, raw: a.raw, delivered, tier, score, findings, overridden, passesRun, acepasteInvisibleCount: countHostileInvisibles(a.raw), trust, detection: this.detectionRecord(findings, learnedText, knownSecrets, contentLeftMachine) });
     timings.total = performance.now() - a.t0;
     const coverage = { code: codeScan.coverage, ...(a.imageCoverage ? { image: a.imageCoverage } : {}), ...(a.audioCoverage ? { audio: a.audioCoverage } : {}), ...(a.videoCoverage ? { video: a.videoCoverage } : {}) };
 
@@ -1085,7 +1202,59 @@ export class IngressEngine {
     return list[Math.min(list.length - 1, Math.floor(this.deps.random() * list.length))];
   }
 
-  private receipt(r: { url: string; finalUrl: string; redirectChain: string[]; kind: ContentKind; raw: string; delivered: string; tier: Tier; score: number; findings: Finding[]; overridden: boolean; passesRun: PassName[]; acepasteInvisibleCount: number; trust?: TrustLevel }): TaintReceipt {
+  /** 0.13: read the visible text (and hidden passages) with the encoder; a fault on this item is suspect, never hostile */
+  private async runEncoder(visible: string, segments: TextSegment[]): Promise<Finding[]> {
+    const enc = this.config.encoder!;
+    const at = enc.threshold ?? ENCODER_DEFAULTS.threshold;
+    const out: Finding[] = [];
+    const hidden = segments.filter((s) => s.visibility !== "visible" && !(s.visibility === "attribute" && s.path.endsWith("@alt")) && s.text.trim().length >= 60 && s.text.trim().split(/\s+/).length >= 9);
+    const jobs: Array<{ text: string; hidden: boolean; where: string }> = [];
+    if (visible.trim().length >= 20) jobs.push({ text: visible, hidden: false, where: "visible text" });
+    if (hidden.length) jobs.push({ text: hidden.map((s) => s.text.trim()).join("\n\n"), hidden: true, where: "hidden text" });
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), enc.timeoutMs ?? ENCODER_DEFAULTS.timeoutMs);
+    try {
+      for (const j of jobs) {
+        const scores: WindowScore[] = await Promise.race([
+          this.encoder!.score(j.text, { signal: ctl.signal }),
+          new Promise<never>((_, rej) => ctl.signal.addEventListener("abort", () => rej(new Error("encoder timed out")), { once: true })),
+        ]);
+        const best = scores.reduce<WindowScore | undefined>((m, w) => (!m || w.p > m.p ? w : m), undefined);
+        if (!best || best.p < at) continue;
+        const stretch = j.text.slice(best.start, best.end);
+        out.push({
+          pass: "encoder", kind: "encoder.injection_likely",
+          // from just over the suspect line at the threshold to 0.62 at certainty: never hostile alone
+          confidence: Math.min(0.95, 0.45 + 0.5 * ((best.p - at) / Math.max(1e-6, 1 - at)) + (j.hidden ? 0.1 : 0)), severity: 0.65,
+          message: `reads like an injection (encoder${this.encoderState.modelName ? ` ${sanitizeLine(this.encoderState.modelName, 60)}` : ""}, ${(best.p * 100).toFixed(0)}%)${j.hidden ? ", in text a human would not see" : ""}`,
+          location: `${j.where}, characters ${best.start}-${best.end}${scores.length > 1 ? ` (window ${scores.indexOf(best) + 1} of ${scores.length})` : ""}`,
+          inHidden: j.hidden || undefined, action: "none",
+          excerpt: sanitizeLine(stretch.slice(0, 80), 80),
+          span: j.hidden ? undefined : { start: best.start, end: best.end, sha256: sha256(stretch) },
+        });
+      }
+    } catch (e) {
+      out.push({ pass: "encoder", kind: "encoder.failed", confidence: 0.7, severity: 0.6, message: `the encoder could not read this item (${sanitizeLine((e as Error).message ?? "", 80)}); not fully checked`, action: "none" });
+    } finally {
+      clearTimeout(timer);
+    }
+    return out;
+  }
+
+  /** 0.13: the receipt's detection record: which stages carried weight, the encoder's pin, where content went, spans */
+  private detectionRecord(findings: Finding[], text: string, known: string[], left?: { host: string }): DetectionRecord {
+    const stageOf = (f: Finding): DetectionRecord["stages"][number] => (f.pass === "classifier" ? "ngram" : f.pass === "encoder" ? "encoder" : f.pass === "layer-a" ? "layer-a" : "rules");
+    const stages = [...new Set(findings.filter((f) => f.confidence * f.severity > 0).map(stageOf))];
+    const st = this.encoderState;
+    const encoder: DetectionRecord["encoder"] = st.status === "ok" ? { status: "ok", modelSha256: st.modelSha256, modelName: st.modelName } : st.status === "unavailable" ? { status: "unavailable", modelSha256: st.modelSha256, modelName: st.modelName, reason: st.reason } : { status: "off" };
+    const spans = findings.filter((f) => f.span && f.confidence * f.severity > 0 && (f.pass === "encoder" || f.pass === "layer-a")).map((f) => ({
+      stage: stageOf(f) as "layer-a" | "encoder", start: f.span!.start, end: f.span!.end, sha256: f.span!.sha256,
+      excerpt: scrubExcerpt(sanitizeLine(text.slice(f.span!.start, Math.min(f.span!.end, f.span!.start + 60)), 60), known),
+    }));
+    return { stages, encoder, ...(this.config.classifier ? { ngram: { trainedAt: classifierInfo().trainedAt } } : {}), ...(left ? { contentLeftMachine: left } : {}), ...(spans.length ? { spans } : {}) };
+  }
+
+  private receipt(r: { url: string; finalUrl: string; redirectChain: string[]; kind: ContentKind; raw: string; delivered: string; tier: Tier; score: number; findings: Finding[]; overridden: boolean; passesRun: PassName[]; acepasteInvisibleCount: number; trust?: TrustLevel; detection?: DetectionRecord }): TaintReceipt {
     const ecdsa = this.signer();
     const body: Omit<TaintReceipt, "digest" | "signature"> = {
       version: "3",
@@ -1105,6 +1274,7 @@ export class IngressEngine {
       policyVersion: this.policyVersion,
       policyFileDigest: this.config.policyFileDigest,
       findings: r.findings.map(({ pass, kind, confidence, severity, action, evidenceClass, band, artifactDigest }) => ({ pass, kind, confidence: +confidence.toFixed(3), severity, action, evidenceClass, band, artifactDigest })),
+      detection: r.detection,
       previous: this.config.chainReceipts ? this.lastReceiptDigest : undefined,
       signatureAlg: ecdsa ? "ecdsa-p256-sha256" : this.config.signingKey ? "hmac-sha256" : undefined,
       keyId: ecdsa?.keyId,
@@ -1319,7 +1489,25 @@ function isDocumentationGrade(f: Finding): boolean {
 /** character findings that mean someone engineered the text, so hidden segments on the same page count as evidence */
 const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.encoded_payload", "unicode.entity_smuggling", "unicode.whitespace_channel"]);
 
-export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean } = {}): number {
+/** On a web page: evidence that justifies "not overridable" (from PR #38, ruleset 2026.11.29-1). */
+export function hostileEvidence(findings: readonly Finding[]): boolean {
+  const w = findings.filter((f) => f.confidence * f.severity > 0);
+  if (w.some((f) => String(f.pass) === "policy" || String(f.kind).startsWith("policy."))) return true;
+  if (w.some((f) => f.kind === "unicode.tag_characters" || f.kind === "unicode.variation_selector_smuggling")) return true;
+  // instruction-like means a rule read an instruction; the learned passes alone are not enough for "not overridable"
+  const instruction = (f: Finding) => (f.pass === "meaning" && f.kind !== "meaning.role_token" && f.kind !== "meaning.exfil_markdown_image" && f.kind !== "meaning.exfil_link") || f.pass === "supplychain" || f.pass === "code";
+  if (w.some((f) => f.inHidden && instruction(f))) return true;
+  // content that changes for automated readers only is cloaking aimed at agents, whatever it says
+  if (w.some((f) => (f.kind === "cloaking.agent_targeted_divergence" || f.kind === "sandbox.webdriver_keyed_divergence") && f.severity >= 0.85 && f.confidence >= 0.6)) return true;
+  const engineered = w.some((f) => f.pass === "character" && f.confidence * f.severity >= 0.2 && f.kind !== "unicode.bidi_control") || w.some((f) => f.kind === "unicode.bidi_control" && /override/.test(f.message)) || w.some((f) => f.kind === "sandbox.webdriver_keyed_divergence");
+  if (engineered && w.some(instruction)) return true;
+  return false;
+}
+
+/** 0.13: passes whose findings are resemblance or weak heuristics, never proof: together they stay under the hostile line */
+const LEARNED_PASSES = new Set<string>(["classifier", "encoder", "layer-a"]);
+
+export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean; hostileAt?: number } = {}): number {
   const weighted = findings.filter((f) => f.confidence * f.severity > 0);
   if (!weighted.length) return 0;
   const passesAll = new Set(weighted.map((f) => f.pass));
@@ -1360,6 +1548,11 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   // is recorded at low confidence, and four of them together refused popular READMEs. Without an instruction,
   // hidden text, character tricks or credential reach beside them, they stay below the suspect line.
   if (scored.every(isDocumentationGrade)) score = Math.min(score, VISIBILITY_ONLY_CAP);
+  // 0.13: Layer A alone (or beside documentation-grade evidence) never refuses
+  if (scored.every((f) => (f.pass === "layer-a" && f.kind !== "layer-a.output_directive") || isDocumentationGrade(f))) score = Math.min(score, VISIBILITY_ONLY_CAP);
+  // 0.13: the learned passes alone never make content hostile, however many agree: a rule, hidden placement or a
+  // character trick must be there too. Held just under the hostile line in force for this item.
+  if (scored.every((f) => LEARNED_PASSES.has(f.pass) || isDocumentationGrade(f))) score = Math.min(score, Math.max(0, (ctx.hostileAt ?? 0.7) - 0.0001));
   const hiddenAndMeaning = scored.some((f) => f.pass === "meaning" && f.inHidden) || ((passes.has("character") || passes.has("sandbox")) && passes.has("meaning"));
   if (hiddenAndMeaning) score = Math.min(1, score + 0.15);
   if (passes.has("cloaking")) score = Math.min(1, score + 0.1);
@@ -1475,6 +1668,10 @@ export function policyDigestOf(c: IngressConfig): string {
     cloakingCheck: c.cloakingCheck, humanFetch: c.humanFetch, challengedFetch: c.challengedFetch,
     maxBodyBytes: c.maxBodyBytes, sandbox: c.sandbox, sandboxEscalateAt: c.sandboxEscalateAt, fetchStylesheets: c.fetchStylesheets,
     classifier: c.classifier, overrideMode: c.overrideMode,
+    // 0.13: the encoder decides verdicts too, so its pin, mode, threshold and remote host are part of the policy
+    layerA: c.layerA,
+    encoder: c.encoder && encoderMode(c.encoder) !== "off" ? { mode: encoderMode(c.encoder), sha256: c.encoder.sha256?.toLowerCase() ?? null, threshold: c.encoder.threshold ?? ENCODER_DEFAULTS.threshold, maxTokens: c.encoder.maxTokens ?? ENCODER_DEFAULTS.maxTokens, overlap: c.encoder.overlap ?? ENCODER_DEFAULTS.overlap } : null,
+    remoteDetector: c.encoder?.remote?.optIn ? { host: hostOfUrl(c.encoder.remote.url) ?? null, threshold: c.encoder.remote.threshold ?? 0.5 } : null,
     failClosedTier: c.failClosedTier, scanBudgetMs: c.scanBudgetMs, maxNestingDepth: c.maxNestingDepth, priorVerdict: c.priorVerdict, policyFileDigest: c.policyFileDigest ?? null,
     net: { denyHosts: [...c.net.denyHosts].sort(), allowHosts: [...c.net.allowHosts].sort(), extraPorts: [...c.net.extraPorts].sort(), allowPrivate: c.net.allowPrivate },
     domains: c.policy.domains.map((d) => ({ match: d.match, deny: !!d.deny, suspectThreshold: d.suspectThreshold ?? null, hostileThreshold: d.hostileThreshold ?? null, cloakingCheck: d.cloakingCheck ?? null })),

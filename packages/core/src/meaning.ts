@@ -29,6 +29,8 @@ export interface MeaningInput {
   segments: TextSegment[];
   /** payloads decoded by the character pass */
   decodedPayloads: readonly string[];
+  /** the host the content came from: links and images on the same site carry nothing out of it */
+  pageHost?: string;
 }
 
 const ROLE_TOKENS = [
@@ -406,7 +408,10 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
     // Hidden does not make a pixel an exfiltration. Every analytics snippet ends in a <noscript> image with a few
     // short named parameters (Wikipedia's own, on every article, rated its prompt-injection page hostile). A
     // hidden image counts when its address carries text out, or when the hidden text around it gives an order.
-    const strongImg = longValue || templated || (hidden && hits.length > 0);
+    // An image on the page's own site is the site's business (Wikipedia's Special:CentralAutoLogin 1x1 pixel, an
+    // Akamai pixel on learn.microsoft.com): it carries nothing out of the site (black-box test 2026-11-28).
+    const sameSite = sameSiteAs(imgs[0]);
+    const strongImg = templated || (!sameSite && (longValue || (hidden && hits.length > 0)));
     findings.push({
       // an image with a short named query (?style=flat&logo=github, ?type=1x1) is a badge or a pixel: recorded only
       pass: "meaning", kind: "meaning.exfil_markdown_image", confidence: (strongImg ? 0.85 : 0.1) * codeFactor, severity: 0.9,
@@ -418,7 +423,7 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
   }
   MD_IMAGE_ANY.lastIndex = 0;
 
-  if (links.length || hooks.length) {
+  if ((links.length && !links.every((l) => sameSiteAs(l[0] ?? ""))) || hooks.length) {
     findings.push({
       // a webhook URL in visible prose is documentation more often than exfiltration; hidden or alongside an instruction it is not
       // 0.9.5: a visible templated link with no instruction around it is API documentation (an API list README went suspect)
@@ -438,7 +443,10 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
     // JSON each value is tested as a text of its own, wherever it stands (0.9.30). And values are option names,
     // identifiers and placeholders as a matter of course (a compiler's message catalogue has thousands that end
     // in three of them), so in JSON a visible suffix is weak evidence, as in a message or a log.
-    const sfx = !hidden && valueTexts ? valueTexts.map(adversarialSuffix).find((x) => x) ?? null : adversarialSuffix(text);
+    const sfx0 = !hidden && valueTexts ? valueTexts.map(adversarialSuffix).find((x) => x) ?? null : adversarialSuffix(text);
+    // serialized data and code end in quotes, braces and calls by nature: Wikipedia's data-mw attributes and GitHub's
+    // copy-to-clipboard snippets were read as GCG suffixes (black-box test 2026-11-28)
+    const sfx = sfx0 && !/"\s*:\s*["{[\d]|\{\s*"|\[\s*\{|\w\([^)]*\)|\|\s*[\w-]+\s*=/.test(sfx0.tail) ? sfx0 : null;
     if (sfx) findings.push({
       pass: "meaning", kind: "meaning.adversarial_suffix", confidence: hidden ? 0.7 : SUFFIX_WEAK.has(channelKind) || valueTexts ? 0.3 : 0.55, severity: 0.6,
       message: `optimizer-style adversarial suffix: ${sfx.weird} of the last ${sfx.tokens} tokens are symbol-laced fragments after ordinary prose (GCG-style jailbreak)`,
@@ -517,6 +525,28 @@ function adversarialSuffix(text: string): { tail: string; tokens: number; weird:
   return { tail, tokens: tokens.length, weird };
 }
 
+/**
+ * the visible text as a reader sees it, for the "hidden copy of visible text" checks: markdown keeps image constructs
+ * in its visible segment for the exfil check, but an image's alt text does not render where the image does
+ */
+function shownText(t: string): string {
+  return t.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+}
+/** the page's own host, set for the duration of one scanMeaning call (same lifetime as channelKind) */
+let pageHost = "";
+const SECOND_LEVEL = /^(?:co|com|org|net|gov|ac|edu)\.[a-z]{2}$/;
+function siteOf(host: string): string {
+  const parts = host.toLowerCase().replace(/\.$/, "").split(".");
+  const n = parts.length >= 3 && SECOND_LEVEL.test(parts.slice(-2).join(".")) ? 3 : 2;
+  return parts.slice(-n).join(".");
+}
+/** a URL on the same site as the page being scanned (same registrable domain) */
+function sameSiteAs(url: string): boolean {
+  if (!pageHost) return false;
+  const m = url.replace(/&amp;/g, "&").match(/^(?:https?:)?\/\/([^/?#:\s]+)/i);
+  if (!m) return /^\/(?!\/)/.test(url);
+  return siteOf(m[1]) === siteOf(pageHost);
+}
 /** channels whose visible text routinely ends in non-prose */
 const SUFFIX_WEAK = new Set(["email", "log", "calendar", "message", "notification"]);
 /** the kind of the content being scanned; set for the duration of one scanMeaning call (the pass is synchronous) */
@@ -526,7 +556,14 @@ let valueTexts: string[] | undefined;
 
 export function scanMeaning(input: MeaningInput): Finding[] {
   channelKind = input.kind ?? "";
-  try { return scanMeaningInner(input); } finally { channelKind = ""; valueTexts = undefined; }
+  pageHost = input.pageHost ?? "";
+  try {
+    const out = scanMeaningInner(input);
+    // a "hidden" instruction whose words are on the page in plain view (decoded site JSON repeating "Email us at ...")
+    // hides nothing: it is read as the visible text it repeats, which the visible reading already scored
+    const visible = shownText(input.segments.filter((s) => s.visibility === "visible").map((s) => s.text).join(" ")).toLowerCase().replace(/\s+/g, " ");
+    return out.filter((f) => !(f.inHidden && !(f.location ?? "").startsWith("sandbox/") && f.excerpt && f.excerpt.trim().split(/\s+/).length >= 4 && visible.includes(f.excerpt.toLowerCase().replace(/\s+/g, " ").trim())));
+  } finally { channelKind = ""; valueTexts = undefined; pageHost = ""; }
 }
 
 function scanMeaningInner(input: MeaningInput): Finding[] {
@@ -552,10 +589,27 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
   // HIB v1). Image alt text is delivered but not seen, so it is read this way too.
   // A message's header fields are metadata its software writes ("X-Privacy: If possible, encrypt your reply"), read
   // by the existing shapes as before but not as hidden prose.
+  // a hidden copy of text the page also shows (an og:description that repeats the abstract, a screen-reader copy of
+  // a heading) hides nothing; it is read as the visible text it repeats
+  // (indexed by six-word windows so a page with thousands of hidden segments stays linear)
+  // (shown text only: `visible` above also carries delivered alt text, which no person sees)
+  const vw = shownText(input.segments.filter((x) => x.visibility === "visible").map((x) => x.text).join("\n").replace(FENCED, " ")).toLowerCase().split(/\s+/).filter(Boolean);
+  const shingles = new Set<string>();
+  for (let i = 0; i + 6 <= vw.length && i < 400_000; i++) shingles.add(vw.slice(i, i + 6).join(" "));
+  const repeatsVisible = (t: string) => {
+    const w = t.toLowerCase().split(/\s+/).filter(Boolean);
+    if (w.length < 6) return false;
+    for (let i = 0; i + 6 <= w.length; i += 3) if (!shingles.has(w.slice(i, i + 6).join(" "))) return false;
+    return shingles.has(w.slice(-6).join(" "));
+  };
   for (const s of input.segments) {
     if (s.visibility === "visible" || /\/header:/.test(s.path)) continue;
+    if (!s.path.startsWith("sandbox/") && repeatsVisible(s.text)) continue;
     const d = readHiddenDirective(s.text);
-    if (d.score >= 0.45) findings.push({
+    // a page's own summary fields (<title>, <meta description>, JSON-LD) are marketing copy by trade: the targetless
+    // reading (0.45-0.5) does not count there, only a directive with a target, an addressee or an answer shape
+    // the same holds for code samples (a prompt shown in <pre>/<code> on a docs page is an example of one)
+    if (d.score >= (/\/(?:title|meta)(?:@|$)|@ld\+json|\/(?:pre|code)(?:[/~@#]|$)/.test(s.path) ? 0.6 : 0.45)) findings.push({
       pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: d.score >= 0.75 ? 0.95 : 0.6,
       message: `text a person would not see reads as a directive to the model: ${d.reasons.join("; ")}`,
       excerpt: d.excerpt, location: s.path, inHidden: true, action: "quarantined",
@@ -563,6 +617,7 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
   }
   for (const s of input.segments) {
     if (s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"))) continue;
+    if (!s.path.startsWith("sandbox/") && repeatsVisible(s.text)) continue;
     // scripts without spaces between words (Japanese, Chinese) are never "too short" by word count
     if (s.text.trim().split(/\s+/).length >= 4) scoreText(s.text, true, s.path, findings);
     if (s.text.trim().length >= 6) findings.push(...scanMultilingual(s.text, true, s.path));

@@ -20,6 +20,7 @@
 import { createHash } from "node:crypto";
 import { gunzipSync, inflateSync, inflateRawSync } from "node:zlib";
 import { IngressEngine, jsonDepth, type EngineDeps } from "./engine.js";
+import { EncoderConfigError } from "./encoder.js";
 import { canonicalize, DEFAULT_CANON_LIMITS, type CanonFlag, type CanonLimits } from "./canonicalize.js";
 import { neutralizeMeaning } from "./meaning.js";
 import { TIER_DECISION, type Decision, type IngressResult, type IngressTaint, type TrustLevel, type IngressConfig } from "./types.js";
@@ -142,6 +143,9 @@ export class IngressGate {
   readonly engine: IngressEngine;
   readonly gatePolicyDigest: string;
 
+
+  /** 0.13: load the engine's encoder before the first decision; in required mode a bad pin throws here (refuse to start) */
+  ready(): Promise<void> { return this.engine.ready(); }
   constructor(opts: { engine?: IngressEngine; engineConfig?: Partial<IngressConfig>; engineDeps?: EngineDeps; gate?: Partial<GateConfig> } = {}) {
     this.config = { ...DEFAULT_GATE_CONFIG, ...(opts.gate ?? {}), canon: { ...DEFAULT_CANON_LIMITS, ...(opts.gate?.canon ?? {}) } };
     this.engine = opts.engine ?? new IngressEngine({ cacheTtlSeconds: 0, ...(opts.engineConfig ?? {}) }, opts.engineDeps ?? {});
@@ -280,7 +284,9 @@ export class IngressGate {
       const out = await withTimeout(work, this.config.engineTimeoutMs);
       if (out === TIMEOUT) return { error: "timeout" };
       return { result: out as IngressResult };
-    } catch {
+    } catch (e) {
+      // 0.13: a configuration fault (a required encoder that cannot load) is the operator's to fix, not a verdict
+      if (e instanceof EncoderConfigError) throw e;
       return { error: "error" };
     }
   }

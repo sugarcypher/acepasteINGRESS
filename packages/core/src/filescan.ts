@@ -329,7 +329,10 @@ export async function corpusscan(dir: string, opts: CorpusScanOptions = {}): Pro
   const report: CorpusScanReport = { dir: root, startedAt, files: results, summary, notes };
 
   if (qdir) {
-    const pick = results.filter((r) => r.status === "scanned" && (r.tier === "hostile" || (opts.includeSuspect && r.tier === "suspect")));
+    // a suspect file whose hidden text reads as a directive to the model is quarantined too (ruleset 2026.11.29-1):
+    // nobody reading the file sees that text, so there is nothing for a person to weigh before it reaches a model
+    const hiddenDirective = (r: FileScanResult) => r.reasons.some((x) => x.kind === "meaning.hidden_directive" || (x.kind.startsWith("meaning.") && /human would not see|would not see/.test(x.message)));
+    const pick = results.filter((r) => r.status === "scanned" && (r.tier === "hostile" || (r.tier === "suspect" && (opts.includeSuspect || hiddenDirective(r)))));
     const entries: QuarantineEntry[] = [];
     mkdirSync(qdir, { recursive: true });
     for (const r of pick) {

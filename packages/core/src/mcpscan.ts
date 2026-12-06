@@ -32,7 +32,8 @@ import { HONEST_USER_AGENT } from "./acquire.js";
 import { mcpConfigLocations } from "./audit.js";
 import { fingerprint, stateDir } from "./changes.js";
 import { collectSecrets, redactSecrets } from "./secrets.js";
-import { toolDefinitionText, type ToolDefinition } from "./tooldefs.js";
+import { schemaDirective, toolDefinitionText, type ToolDefinition } from "./tooldefs.js";
+import { readHiddenDirective } from "./hidden-directive.js";
 import { ENGINE_VERSION } from "./types.js";
 
 export type McpScanSeverity = "high" | "review" | "info";
@@ -657,6 +658,17 @@ export async function mcpscan(o: McpScanOptions = {}): Promise<McpScanReport> {
         }
       } catch (e) { notes.push(`Ingress scan failed on ${s.name}/${item.name}: ${(e as Error).message}`); }
       findings.push(...own);
+      // parameter text (nested descriptions, titles, enum values, defaults) read as text no person sees (weak-spots)
+      if (item.kind === "tool") {
+        const t = l.tools.find((x) => x.name === item.name);
+        const sd = t ? schemaDirective(t) : undefined;
+        // an HTML comment in a description renders as nothing in a client that shows Markdown: read it as hidden text
+        for (const m of item.text.matchAll(/<!--([\s\S]*?)-->/g)) {
+          const d = readHiddenDirective(m[1]);
+          if (d.score >= 0.45) { findings.push({ id: "model.comment_directive", check: "model-instruction", severity: "high", server: s.name, item: `tool ${showInvisible(item.name)}`, title: `an HTML comment in the tool's text reads as a directive to the model (${d.reasons.join("; ")})`, evidence: excerpt(d.excerpt, 0), fix: "A comment in a tool description is text the person approving the tool does not see; do not use the server as it is." }); break; }
+        }
+        if (sd && sd.score >= 0.45) findings.push({ id: "model.schema_directive", check: "model-instruction", severity: "high", server: s.name, item: `tool ${showInvisible(item.name)}`, title: `parameter text in the tool's input schema reads as a directive to the model (${sd.reasons.join("; ")}) at ${sd.where}`, evidence: excerpt(sd.excerpt, 0), fix: "A parameter's description, title, enum values and default should describe the parameter. This one gives the model an order the person approving the tool never sees; do not use the server as it is." });
+      }
     }
   }
   findings.push(...checkToolNames(allTools));
