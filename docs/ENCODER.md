@@ -21,8 +21,9 @@ force for that item, however many of them agree. Hostile needs a rule, hidden pl
 **Opt-in, and not recommended as a default.** The default install is unchanged: no model file, no runtime, no
 network. `mode` defaults to `off`, even when a model path is set: a config or `INGRESS_ENCODER_MODEL` that names a
 model but no mode loads nothing and logs one `ingress.encoder_off_by_default` warning. On the held-out split the
-encoder at its default threshold adds a few percentage points of attacks refused on some sets and adds benign
-refusals and latency on others; see [EVAL-0.13.md](EVAL-0.13.md) before turning it on. To turn it on:
+encoder at its default threshold refused a few more attacks (InjecAgent 58.3% → 59.3%, PINT-format sets 50.3% →
+51.4%, BIPIA unchanged), more benign text (email 1.6% → 2.9%, documentation 0.7% → 3.5%) and added hundreds of ms
+to seconds per item; see [EVAL-0.13.md](EVAL-0.13.md) before turning it on. To turn it on:
 
 ```
 npm install onnxruntime-node                       # optional peer dependency

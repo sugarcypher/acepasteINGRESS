@@ -5,15 +5,25 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## Unreleased
-
-- Private key file is now written atomically (temp file, fsync, rename).
-
-## Unreleased: 0.13.0 (draft branch feat/0.13-detection, not released)
+## 0.13.0 (unreleased, ruleset 2026.12.05-1)
 
 Pre-1.0, so a breaking change bumps the minor. **Draft: not merged, tagged or published; needs the owner's review.**
-Numbers, measured on held-out splits against 0.12.0, are in `docs/EVAL-0.13.md`; nothing here claims an improvement
-the table does not show.
+Numbers, measured on held-out splits against 0.12.0, are in [docs/EVAL-0.13.md](docs/EVAL-0.13.md); nothing here
+claims an improvement the table does not show. The detectors can be evaded by paraphrase.
+
+**Measured (holdout split, cap 300 per category, against 0.12.0)**
+
+| family | 0.12.0 | 0.13, encoder off (default) | 0.13, encoder prefer at 0.9997 (opt-in) |
+|---|---|---|---|
+| BIPIA (plain text) attacks refused | 0.1% | 32.4% | 32.4% |
+| InjecAgent attacks refused | 58.3% | 58.3% | 59.3% |
+| PINT-format public sets attacks refused / benign refused | 50.1% / 0.5% | 50.3% / 0.5% | 51.4% / 0.9% |
+| Email attacks refused / benign refused | 89.0% / 1.4% | 89.0% / 1.6% | 89.2% / 2.9% |
+| Documentation corpus benign refused | 0.7% | 0.7% | 3.5% |
+
+The BIPIA difference comes from Layer A, on plain-text scans only (in pages and markdown Layer A decides nothing).
+The encoder adds a few attacks refused, more benign refusals (some from its fail-closed timeout on long text) and
+large latency on a shared machine, so it ships off.
 
 **Breaking changes**
 
@@ -23,22 +33,46 @@ the table does not show.
 - **Layer A is on by default** (`layerA: false` turns it off): an instruction about the reader's own reply or answer
   ("translate your answer to Italian", "add this link to your reply") inside data (email, message, tool output,
   plain text) is refused as suspect. In pages and markdown it is recorded and decides nothing.
+- **On HTML, hostile now needs hostile evidence** (a rule, hidden placement or a character trick, from the PR #38
+  weak-spot fixes); a page that only reaches the hostile score otherwise is suspect.
 - New pass names `encoder` and `layer-a`, new finding kinds `encoder.*` and `layer-a.*`, `passesRun` includes
-  `layer-a`, and receipts carry a `detection` field. `policyVersion` changes for every config (the digest now covers
+  `layer-a`, and receipts carry an optional `detection` field. **Receipt version stays 3** (`version` names the
+  receipt kind: 3 verdict, 4 out-of-band release); older receipts verify unchanged. A strict schema of your own must
+  allow `detection` (docs/ENCODER.md, Receipts). `policyVersion` changes for every config (the digest now covers
   `layerA` and the encoder settings).
 
 **Added**
 
 - **Benchmark harness** (`tools/bench`): dev/holdout splits grouped by attack string, per-stage sole attribution,
   latency, and a benign technical-documentation corpus as the false-positive set.
-- **Optional encoder** (`docs/ENCODER.md`): a local quantized ONNX DeBERTa-v3 model, SHA-256 pinned, behind
-  `mode: required | prefer | off`. Required refuses to start on a bad or missing pin; prefer warns once and falls
+- **Optional encoder, opt-in and off by default** (`docs/ENCODER.md`): a local quantized ONNX DeBERTa-v3 model,
+  SHA-256 pinned, behind `mode: off | required | prefer`. `mode` defaults to `off` even when a model path is set (one
+  `ingress.encoder_off_by_default` warning); it is measured, and not recommended as a default. Window threshold
+  0.9997, chosen on the dev split only (PINT benign refusals within +1 of encoder-off). Required refuses to start on a bad or missing pin; prefer warns once and falls
   back; a config fault never marks content; a per-item error or timeout is suspect. `onnxruntime-node` is an optional
   peer dependency. `tools/encoder/prepare-model.py` builds the model and prints the pin.
 - **Opt-in remote detector**: explicit opt-in only, asked only when the local stages left the item clean, secrets
   redacted first, the receipt records the host.
 - **Spans**: receipts list the stretches that triggered Layer A and encoder findings (sha256 plus a short redacted
   excerpt) and which stages carried weight, with the encoder's model hash.
+- **PR #38 weak-spot fixes that still apply** (ruleset 2026.12.05-1): character (LRE/PDF around Latin names is not
+  Trojan Source), colour and opacity contrast, wider hidden-directive reading (markdown image alt included),
+  meaning (form prompts are not answer-shaping; a hidden copy of shown text), static-hiding gaps in visibility,
+  MCP `inputSchema` review, xlsx zero-width columns and zero-height rows, supply-chain hidden placement, corpus scan
+  quarantine of suspect files with hidden directives; byte-identical bodies are not cloaking; small-page agent-only
+  passage. Not ported: worker threads and a shared Chromium, the insertion-render trigger and overlay/concealed
+  render segments (need the sandbox rework), CLI exit-code changes.
+
+**Fixed**
+
+- The private key file is written atomically (temp file, fsync, rename) (#45).
+
+**Not done**
+
+- The encoder is not recommended as a default and is not turned on anywhere by default; the remote detector has
+  only been tested against a local stub.
+- No claim beyond the measured numbers: these are public sets split by attack string, not traffic in the wild.
+- Latency figures come from a shared 2-core machine and are indicative only.
 
 ## 0.12.1 (2026-12-05, ruleset 2026.11.28-1)
 
