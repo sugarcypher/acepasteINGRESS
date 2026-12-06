@@ -2,7 +2,7 @@
 
 > Part of the [AcePaste Ingress](../README.md) documentation. Everything the README summarises: the passes, verdicts, receipts, every MCP tool and environment variable, the HTTP service, the library, the policy file, the cloaking check, hardening, and building from source. The CLI tools have their own page: [TOOLS.md](TOOLS.md).
 
-Contents: [Principle](#principle) · [Verdict policy](#verdict-policy) · [Receipts](#receipts) · [How the cloaking check works](#how-the-cloaking-check-works) · [Hardening](#hardening) · [As a Model Context Protocol server](#as-a-model-context-protocol-server) · [As the metered HTTP service](#as-the-metered-http-service) · [As a library, with the taint guard](#as-a-library-with-the-taint-guard) · [Custom detectors](#custom-detectors-plugins) · [Policy file](#policy-file) · [Run from source](#run) · [Layout](#layout) · [Two halves: the gate and underlight](#two-halves-the-gate-and-underlight)
+Contents: [Principle](#principle) · [Verdict policy](#verdict-policy) · [Receipts](#receipts) · [How the cloaking check works](#how-the-cloaking-check-works) · [Hardening](#hardening) · [As a Model Context Protocol server](#as-a-model-context-protocol-server) · [As the metered HTTP service](#as-the-metered-http-service) · [As a library, with taint tracking](#as-a-library-with-taint-tracking) · [Custom detectors](#custom-detectors-plugins) · [Policy file](#policy-file) · [Run from source](#run) · [Layout](#layout) · [Two halves: the gate and underlight](#two-halves-the-gate-and-underlight)
 
 ## Principle
 
@@ -125,16 +125,16 @@ Endpoints: `POST /v1/fetch`, `POST /v1/scan`, `POST /v1/verify`; `GET /v1/feed` 
 
 **Deploy:** `Dockerfile` and `DEPLOY.md` stand up a single small host. The public instance runs with the sandbox off (no Chromium shipped); the paid/self-hosted tier turns `INGRESS_SANDBOX=escalate` on. `LAUNCH.md` has the launch copy and the MCP install snippet.
 
-## As a library, with the taint guard
+## As a library, with taint tracking
 
 ```ts
 import { IngressEngine, createTaintGuard } from "@acepaste/ingress";
 const ingress = new IngressEngine({ signingKey: process.env.KEY });
-const guard = createTaintGuard();
+const taint = createTaintGuard();
 const r = await ingress.fetch("https://example.com/doc");
-guard.ingest(r);
+taint.ingest(r);
 model.push(r.envelope);                 // hand the envelope to the model verbatim
-if (!guard.allow("send_email")) { /* ask the human, then guard.confirm() */ }
+if (!taint.allow("send_email")) { /* ask the human, then taint.confirm() */ }
 ```
 
 ## Custom detectors (plugins)
@@ -181,7 +181,7 @@ The browser sandbox needs a Chromium binary. Playwright is an optional dependenc
 ## Layout
 
 ```
-packages/core   engine, passes, normalizer, taint guard, policy loader, CLI   @acepaste/ingress
+packages/core   engine, passes, normalizer, taint tracking, policy loader, CLI   @acepaste/ingress
 packages/mcp    Model Context Protocol server                                 @acepaste/ingress-mcp
 packages/http   metered HTTP service, public attack feed, audit console        @acepaste/ingress-http
 packages/core/eval   attack + benign + ambiguous corpus and the harness

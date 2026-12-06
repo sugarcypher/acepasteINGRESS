@@ -11,7 +11,7 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## 0.12.1 (2026-12-05, ruleset 2026.11.28-1)
 
-0.12.1: optional Pro Rules subscription (signed daily rules feed, Polar license key). No change to free detection.
+0.12.1: optional Pro Rules subscription (a signed rules feed, checked daily; Polar license key). No change to free detection.
 
 - **Pro Rules (optional, $5/month).** Set `INGRESS_LICENSE` to the `ACEPRO-...` key Polar issues and the gate
   fetches a signed rules feed from `https://ingress-pro-rules.13531nxt.workers.dev` on its existing background

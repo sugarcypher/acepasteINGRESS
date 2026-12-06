@@ -75,7 +75,7 @@ npx @acepaste/ingress https://example.com                 # check one page
 npx @acepaste/ingress show https://example.com --open     # what a person sees beside what the agent gets
 ```
 
-Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`. Library use: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-library-with-the-taint-guard).
+Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`. Library use: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-library-with-taint-tracking).
 
 **As an HTTP service you host:**
 
@@ -139,8 +139,8 @@ Also: `show` (the side-by-side report above), a [Claude Code integration](integr
 
 ## Pro Rules (optional, $5/month)
 
-Ingress stays free and complete. Pro Rules is an optional subscription to a daily, signed feed of extra detection
-rules from ThinkWell Labs. [Buy Pro Rules through Polar](https://buy.polar.sh/polar_cl_PCZy0HtCoxsa6D4117hpLRJZUApPjaXcuVIB73E4un5)
+Ingress stays free and complete. Pro Rules is an optional subscription to a signed feed of extra detection rules
+from ThinkWell Labs, checked daily. [Buy Pro Rules through Polar](https://buy.polar.sh/polar_cl_PCZy0HtCoxsa6D4117hpLRJZUApPjaXcuVIB73E4un5)
 ($5/month; Polar is the merchant of record), then set `INGRESS_LICENSE` to the `ACEPRO-...` key Polar gives you. The
 gate fetches the feed on its existing background refresh, checks the signature, and adds the rules
 (`ingress pro-rules status` shows whether they are loaded). Pro rules can only add detections or raise a verdict,

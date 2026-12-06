@@ -55,7 +55,7 @@ files, automations, paired devices, printers, and content read again.
 | 6 | Images, QR codes, messages, notifications | Scaling check; QR payloads; sender trust; codes never leave |
 | 7 | Nearby: Bonjour, Bluetooth, printers | Broadcast strings as the lowest-trust content |
 | 8 | Streams, audio, visual | Streaming verdicts; audio transformation check; captions vs. audio |
-| 9 | Calendars, reminders, shortcuts, automations | Provenance marks over time; write guard for persistence |
+| 9 | Calendars, reminders, shortcuts, automations | Provenance marks over time; write check for persistence |
 | 10 | Peripherals and the clipboard | Paste gate; fake-keyboard audit; hardware-key approvals |
 | 11 | Loopback and local services | localhost is not a trust boundary |
 | 12 | Protecting the agent itself | Canary tripwires, summary and memory gates, a stop switch, scope checks |
@@ -118,7 +118,7 @@ added automatically, copied device names. Limit: Ingress cannot stop broadcasts,
   rescanned on refresh.
 - **Reminders:** who wrote an item decides; provenance marks on everything an agent writes during a tainted run.
 - **Shortcuts:** scan actions before import; flag reads-private-data + outside input + can-send-out.
-- **Automations:** outsider-controlled triggers; a write guard so creating automations, email rules,
+- **Automations:** outsider-controlled triggers; a write check so creating automations, email rules,
   forwarding addresses, scheduled jobs or login items always needs approval; audit comparisons.
 
 ### Phase 10: peripheral devices and the clipboard
@@ -141,12 +141,12 @@ Checks an agent would want between itself and the world:
 - **Task-scope check:** an action that touches a destination or resource unrelated to what the person asked
   for needs approval.
 - **Stop switch:** one file or command that makes the broker deny every side effect until a person clears it.
-- **Loop and burst guard:** repeated identical or rapidly repeated side effects are held.
+- **Loop and burst limit:** repeated identical or rapidly repeated side effects are held.
 - **Coverage honesty:** every result says what was not inspected, so "clean" never means "not looked at".
 
 ## Build order
 
-1. **Foundations and quick wins:** loopback gaps, change tracking, paste gate, automation write guard, log
+1. **Foundations and quick wins:** loopback gaps, change tracking, paste gate, automation write check, log
    injection on the streaming API, keyboard-device audit, agent self-protection basics. Classifier starts.
 2. **Email and calendar** behind the MCP proxy; no auto-loading; link checks.
 3. **Egress gate,** provenance marks, canaries, scope checks.
