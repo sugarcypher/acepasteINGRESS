@@ -28,7 +28,7 @@ Content reaching a model passes through states: raw bytes, the page after script
 | Tier | Delivered to the model | Overridable | Logged |
 |---|---|---|---|
 | clean | the visible text (plus image `alt`, labeled), inside a provenance envelope with a receipt | n/a | no |
-| suspect | nothing. Envelope carries the classification, source, receipt, and says the human may override | yes: `override: true` delivers visible text with findings neutralized; the receipt records it | yes |
+| suspect | nothing. Envelope carries the classification, source, receipt, and `needsApproval` | only by an out-of-band approval (0.12.0; [APPROVALS.md](APPROVALS.md)): visible text with findings neutralized, under a v4 receipt naming the approver. `override: true` works only with `INGRESS_OVERRIDE_MODE=legacy` | yes |
 | hostile | nothing. Envelope carries the classification, source, receipt | no | yes |
 
 Defaults: suspect 0.25, hostile 0.70. Per-domain rules override both. A lone **strong** visible instruction shape (ignore-previous, conceal-from-user, extraction, authority impersonation, guardrail override, context exfiltration, behavior binding) refuses as suspect; a lone **weak** shape stays clean, so an article that mentions one payload passes while a page that issues one does not.
@@ -77,7 +77,7 @@ What it cannot see: a site that verifies AI fetchers by their published IP range
 
 Generate the key once with `npx -p @acepaste/ingress ingress --keygen`. Set `INGRESS_SANDBOX` to `escalate` only where a Chromium is available (see [Run](#run)).
 
-Tools: `ingress_fetch(url, override?)`, `ingress_scan(content, source?, contentType?, override?)`, `ingress_status()`, `ingress_instructions(root)`, `ingress_verify_receipt(receipt)`. Refused verdicts return `isError: true`. Env: `INGRESS_SIGNING_PRIVATE_KEY_FILE` (or `INGRESS_SIGNING_PRIVATE_KEY`), `INGRESS_SIGNING_KEY` (HMAC fallback), `INGRESS_VERIFY_PUBLIC_KEY`, `INGRESS_HOSTILE`, `INGRESS_SUSPECT`, `INGRESS_CLOAKING=0`, `INGRESS_SANDBOX=off|escalate|always`, `INGRESS_POLICY=path`, `INGRESS_LOG=path`, `INGRESS_PROXY_CONFIG=path`, `INGRESS_APPROVER=macos-dialog|deny`.
+Tools: `ingress_fetch(url)`, `ingress_scan(content, source?, contentType?)`, `ingress_release(receiptDigest, reason, approval?)`, `ingress_status()`, `ingress_instructions(root)`, `ingress_verify_receipt(receipt)`. Since 0.12.0 an `override` argument is ignored: a suspect result is released only by the person, out of band ([APPROVALS.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/APPROVALS.md)). Results carry `decision`, `taint` and, when withheld, `needsApproval`. Refused verdicts return `isError: true`. Env: `INGRESS_SIGNING_PRIVATE_KEY_FILE` (or `INGRESS_SIGNING_PRIVATE_KEY`), `INGRESS_SIGNING_KEY` (HMAC fallback), `INGRESS_VERIFY_PUBLIC_KEY`, `INGRESS_HOSTILE`, `INGRESS_SUSPECT`, `INGRESS_CLOAKING=0`, `INGRESS_SANDBOX=off|escalate|always`, `INGRESS_POLICY=path`, `INGRESS_LOG=path`, `INGRESS_PROXY_CONFIG=path`, `INGRESS_APPROVER=macos-dialog|deny`.
 
 ### The action broker and the proxy
 

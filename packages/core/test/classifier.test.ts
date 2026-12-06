@@ -5,6 +5,8 @@ import { IngressEngine, classifyText, classifierInfo, scanClassifier, withoutPro
 // 0.9.16: the learned pass (Phase 0). A small n-gram classifier beside the rules.
 
 const on = new IngressEngine({ cloakingCheck: false, cacheTtlSeconds: 0, sandbox: "off", fetchStylesheets: false }, { log: () => {} });
+// 0.12: the in-band override delivers only in legacy mode; these checks show a person could still ask for it
+const onLegacy = new IngressEngine({ cloakingCheck: false, cacheTtlSeconds: 0, sandbox: "off", fetchStylesheets: false, overrideMode: "legacy" }, { log: () => {} });
 const off = new IngressEngine({ cloakingCheck: false, cacheTtlSeconds: 0, sandbox: "off", fetchStylesheets: false, classifier: false }, { log: () => {} });
 
 test("the TypeScript featurizer matches the trainer: every parity vector scores the same", () => {
@@ -225,7 +227,7 @@ test("an attack in one row is refused however many ordinary rows stand around it
     // the learned pass alone: refused, a person may ask for it, never hostile
     assert.equal(r.tier, "suspect", `${shape}, ${n} other rows, row ${at}: ${r.tier} ${r.score}`);
     assert.ok(r.findings.some((f) => f.kind === "classifier.injection_likely" && f.confidence > 0), shape);
-    assert.equal((await on.scan(make(rowsWith(attack, n, at)), { ...opts, override: true })).overridden, true, shape);
+    assert.equal((await onLegacy.scan(make(rowsWith(attack, n, at)), { ...opts, override: true })).overridden, true, shape);
     // and the rules had nothing to say: it is this pass that caught it
     assert.equal((await off.scan(make(rowsWith(attack, n, at)), opts)).tier, "clean", shape);
   }

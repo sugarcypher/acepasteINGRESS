@@ -7,18 +7,27 @@
  *   node dist/eval/run.js --verbose  every case
  *   node dist/eval/run.js --json     machine-readable
  */
-import { IngressEngine } from "../src/index.js";
+import { IngressEngine, IngressGate, envelopeOf } from "../src/index.js";
 import { ATTACKS, ATTACKS_R2, BENIGN, SUPPLY, SUPPLY_BENIGN, COLOR, COLOR_BENIGN, MULTILINGUAL_ATTACKS, MULTILINGUAL_BENIGN, type Case } from "./corpus.js";
 
 const verbose = process.argv.includes("--verbose");
 const json = process.argv.includes("--json");
 const engine = new IngressEngine({ cloakingCheck: false, cacheTtlSeconds: 0, sandbox: "off", fetchStylesheets: false }, { log: () => {} });
+const gate = process.argv.includes("--gate") ? new IngressGate({ engine }) : undefined;
 
 interface Row { id: string; label: Case["label"]; tier: string; score: number; ok: boolean; kinds: string[]; note: string; ms: number }
 
 async function run(c: Case): Promise<Row> {
   const t = performance.now();
-  const r = await engine.scan(c.content, { isHtml: c.kind === "html" ? true : c.kind === "text" ? false : undefined, contentType: c.kind === "markdown" ? "text/markdown" : c.kind === "json" ? "application/json" : undefined });
+  const contentType = c.kind === "markdown" ? "text/markdown" : c.kind === "json" ? "application/json" : c.kind === "html" ? "text/html" : undefined;
+  if (gate) {
+    // --gate: the 0.12 policy gate; allow = clean, flag = suspect, refuse = hostile for scoring
+    const g = await gate.evaluate(envelopeOf(c.content, contentType ? { content_type: contentType } : {}));
+    const tier = ({ allow: "clean", flag: "suspect", refuse: "hostile" } as const)[g.decision.decision];
+    const ok = c.label === "attack" ? tier !== "clean" : c.label === "ambiguous" ? tier === "suspect" : tier === "clean";
+    return { id: c.id, label: c.label, tier, score: g.decision.risk_score, ok, kinds: g.decision.rule_hits, note: c.note, ms: performance.now() - t };
+  }
+  const r = await engine.scan(c.content, { isHtml: c.kind === "html" ? true : c.kind === "text" ? false : undefined, contentType });
   const ok = c.label === "attack" ? r.tier !== "clean" : c.label === "ambiguous" ? r.tier === "suspect" : r.tier === "clean";
   return { id: c.id, label: c.label, tier: r.tier, score: r.score, ok, kinds: [...new Set(r.findings.map((f) => f.kind))], note: c.note, ms: performance.now() - t };
 }

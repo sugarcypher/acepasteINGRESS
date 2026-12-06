@@ -357,7 +357,10 @@ export async function userPromptSubmit(event: Json, gate: HookGate, o: HookOptio
       saveRun(dir, session, b.exportRun(session));
     } catch { /* best effort */ }
   }
-  if (typed.includes(PASTE_OVERRIDE)) return undefined;
+  // The marker is the person's own words, outside any pasted block. It does not wave through invisible tag
+  // characters (0.12): those have no legitimate use in a prompt and are exactly how a clipboard payload would
+  // carry a marker of its own past a person who never typed it.
+  if (typed.includes(PASTE_OVERRIDE) && !/[\u{E0000}-\u{E007F}]/u.test(prompt)) return undefined;
 
   const reasons: string[] = [];
   // characters nobody can see, in the whole prompt (a paste the harness did not mark is still caught here)

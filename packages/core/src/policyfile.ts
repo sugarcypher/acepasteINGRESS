@@ -14,11 +14,14 @@
  * }
  */
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import type { IngressConfig } from "./types.js";
 
 export function loadPolicyFile(path: string): Partial<IngressConfig> {
-  const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, any>;
-  const out: Partial<IngressConfig> = {};
+  const bytes = readFileSync(path);
+  const raw = JSON.parse(bytes.toString("utf8")) as Record<string, any>;
+  // 0.12: the exact policy file is pinned on every receipt by its digest
+  const out: Partial<IngressConfig> = { policyFileDigest: createHash("sha256").update(bytes).digest("hex") };
   const num = (v: unknown) => (typeof v === "number" && v >= 0 && v <= 1 ? v : undefined);
   if (raw.thresholds) {
     const s = num(raw.thresholds.suspect), h = num(raw.thresholds.hostile);
@@ -44,5 +47,9 @@ export function loadPolicyFile(path: string): Partial<IngressConfig> {
   if (typeof raw.cloakingCheck === "boolean") out.cloakingCheck = raw.cloakingCheck;
   if (raw.challengedFetch === "browser-view" || raw.challengedFetch === "unreachable") out.challengedFetch = raw.challengedFetch;
   if (typeof raw.fetchStylesheets === "boolean") out.fetchStylesheets = raw.fetchStylesheets;
+  if (raw.failClosedTier === "suspect" || raw.failClosedTier === "hostile") out.failClosedTier = raw.failClosedTier;
+  if (raw.priorVerdict === "note" || raw.priorVerdict === "suspect") out.priorVerdict = raw.priorVerdict;
+  if (Number.isInteger(raw.maxNestingDepth) && raw.maxNestingDepth >= 16 && raw.maxNestingDepth <= 4096) out.maxNestingDepth = raw.maxNestingDepth;
+  if (Number.isInteger(raw.scanBudgetMs) && raw.scanBudgetMs >= 0) out.scanBudgetMs = raw.scanBudgetMs;
   return out;
 }
