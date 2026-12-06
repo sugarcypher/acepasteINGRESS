@@ -8,7 +8,15 @@ Status key: ✅ done · ⏳ pending · — not part of this release
 
 | Place | Status | Detail |
 |---|---|---|
-| Release PR | ⏳ | #42 (`feat/0.12-policy-gate`). Tests: core 606, 603 pass, 0 fail, 3 skipped; mcp 9/9. Owner approved shipping as a security release 2026-12-05 16:07 with detection numbers flat vs 0.11.1 |
+| Release PR | ✅ | #42 (`feat/0.12-policy-gate`), squash-merged 16:13 (`b08ec2b`). Tests: core 606, 603 pass, 0 fail, 3 skipped (timing test passed in the full run); mcp 9/9. Owner approved shipping as a security release 2026-12-05 16:07 with detection numbers flat vs 0.11.1 |
+| Tag and GitHub release | ✅ | `v0.12.0` on `b08ec2b`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.12.0 (security fixes, breaking changes, migration, unchanged eval table) |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.12.0 published about 16:14 in that order from `main` (`b08ec2b`), `latest`; core's registry document lagged about an hour |
+| MCP Registry | ✅ | Workflow run 47586868785, success, from `b08ec2b`; 0.12.0 is `isLatest` |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.12.0 |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #16 squash-merged (`4c5f5ec`): 0.12.0 pill and MCP pin, security-release copy, What's new (last three releases); Pages deploy run 47592689817 success, live |
+| twl.today | ✅ | twl PR #19 squash-merged (`27ede63`): banner, card, article; `publish.yml` run 47592698635 and twl-site Pages run 47592711376 success, live |
+| mcprush | ⏳ | Listing still 0.11.1. The publishing key is read-only and mcprush has no publisher API or CLI; Studio sign-in needs the owner's passkey. Owner: Studio → Releases → Add new release (0.12.0) and the one-line description, by hand |
+| Logo | ✅ | Official logo in `assets/logo/`, top of the root and package READMEs (npm shows it from the next publish), `server.json` `icons` (registry shows it from the next registry publish) |
 
 ## 0.11.1: npm funding link, receipt wording (no detection changes; ruleset 2026.11.28-1) (2026-11-28)
 

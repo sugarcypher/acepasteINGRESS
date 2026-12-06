@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/acepaste-logo-112.jpg" alt="AcePaste" width="56" height="56">
+  <img src="assets/logo/ingress-logo-512.png" alt="AcePaste Ingress logo" width="200" height="200">
 </p>
 
 <h1 align="center">AcePaste Ingress</h1>
