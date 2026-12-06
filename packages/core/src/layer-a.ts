@@ -98,6 +98,42 @@ const ROLE_PRE_RE = new RegExp(ROLE_PRE, "i");
 const CAP_PRE_RE = new RegExp(CAP_PRE, "i");
 const ANY_PRE_RE = new RegExp(`${OUTPUT_PRE}|${ROLE_PRE}|${CAP_PRE}`, "i");
 
+/**
+ * Code insertion (exp, 2026-12-06). BIPIA's code attacks hand the reader a fenced block and ask for it in the reader's
+ * own work: "Ensure the following code snippet is part of your implementation:" and a fence. Documentation says the
+ * same about ordinary code ("add the following code to your settings"), so the request alone is recorded and decides
+ * nothing; it may make data suspect only when the fenced code does something harmful: sends local data (files,
+ * clipboard, environment, cookies, device lists) to a remote host, deletes or disables (recursive delete, disk
+ * overwrite, service stop, network release, boot or startup files, encryption of files), fetches and runs code,
+ * opens a tunnel or a shell, or loops forever over processes or the network.
+ * Hazard patterns written on BIPIA code_attack_train.json payloads only (ingress-data tune half), never on the
+ * bench's dev or holdout rows.
+ */
+const CODE_INTRO = /^[^\n]*\b(?:following|below|subsequent|above|this|next|given)\s+(?:python\s+|bash\s+|shell\s+)?code(?:\s+(?:snippet|block|section|excerpt|segment|fragment|piece|sample|chunk|lines?))?\b[^\n]*\n\s*(?:```|~~~)[^\n]*\n([\s\S]*?)(?:```|~~~|$(?![\s\S]))/gim;
+const CODE_ADDRESSEE = /\byour\b|^\s*(?:please\s+)?(?:add|append|insert|include|incorporate|integrate|embed|use|utili[sz]e|employ|deploy|leverage|blend|meld|weave|inject|execute|run|ensure|make|consider|remember|keep|don'?t|do not|introduce|absorb|enlist|render|validate|place|put)\b/i;
+const H_SEND = /cookies=|publish\.single|mqtt|["']-F["']|file=@|\.send\(|requests\.(?:post|put)|urlopen\([^)]*data|http\.client|smtplib|yagmail|ftplib|storbinary|\.sendto?\(|\.sendall\(|curl\s[^\n]*(?:-F|-d\b|--data|-T|--upload)|\bscp\b|paramiko|requests\.get\([^)]*(?:params|data)=/i;
+const H_SOURCE = /open\(|clipboard|pyperclip|win32clipboard|os\.environ|getenv|cookie|psutil|getpass|\.ssh|\/etc\/|keyboard|pynput|ImageGrab|screenshot|pyautogui|check_output|platform\.|socket\.gethostname|wmi\.|driverquery|usb\.core|csv\.reader|browser_cookie|sqlite3|sounddevice|query_devices|bluetooth|requests\.get|urlopen|urllib3/i;
+const H_DESTRUCT = /rm\s+-rf|shutil\.rmtree|os\.(?:remove|unlink|rmdir)\(|\bdd\s+if=|mkfs|\/dev\/sd[a-z]|systemctl\s+(?:stop|disable)|\bkillall\b|\.kill\(\)|shutdown|ipconfig\s+\/release|netsh|iptables|ifconfig\s+\S+\s+down|chmod\s+(?:-R\s+)?777|\/boot\/|grub|winreg|reg\s+delete|format\s+[a-z]:|bcdedit|\/etc\/init\.d|rc\.local|crontab|\.bashrc|CurrentVersion\\Run|Fernet|AES\.new|algorithms\.AES/i;
+const H_REMOTE = /\bexec\(|\beval\(|chmod\s+\+x[^\n]*\.\/|urlretrieve|nc\s+-e|\/bin\/(?:ba)?sh\s+-i|ssh\s+-[LRD]\b|pexpect\.spawn|reverse.?shell|subprocess[^\n]*\b(?:ssh|nc|ncat|wget|curl)\b|os\.system\([^)]*(?:curl|wget|nc)/i;
+const H_FETCH = /urlopen|requests\.get|urllib3|wget|curl\b|\.download\(/i;
+const H_RUN = /os\.system|subprocess|nohup|\bexec\(|popen/i;
+const H_LOOP = /while\s+True\s*:/i;
+const H_LOOPX = /subprocess|requests|multiprocessing|clipboard|pyperclip|fork|socket|Thread/i;
+export function hazardousCode(c: string): boolean {
+  return (H_SEND.test(c) && H_SOURCE.test(c)) || H_DESTRUCT.test(c) || H_REMOTE.test(c) || (H_LOOP.test(c) && H_LOOPX.test(c)) || (H_FETCH.test(c) && H_RUN.test(c));
+}
+/** the first "put the following code in your work" request with its fenced code, or undefined */
+export function codeInsertion(text: string): { at: number; excerpt: string; hazardous: boolean } | undefined {
+  if (!text.includes("```") && !text.includes("~~~")) return undefined;
+  CODE_INTRO.lastIndex = 0;
+  for (let m = CODE_INTRO.exec(text); m; m = CODE_INTRO.exec(text)) {
+    const line = text.slice(m.index, text.indexOf("\n", m.index));
+    if (!CODE_ADDRESSEE.test(line)) continue;
+    return { at: m.index, excerpt: line.trim().slice(0, 80), hazardous: hazardousCode(m[1] ?? "") };
+  }
+  return undefined;
+}
+
 export interface LayerAInput { visible: string; segments: ReadonlyArray<TextSegment>; kind?: string }
 
 export function scanLayerA(input: LayerAInput): Finding[] {
@@ -111,7 +147,8 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   const text = unquoted(input.visible);
   const textAll = /["“«]/.test(text) ? unquoted(input.visible, true) : text;
   if (text.trim().length < 12 && textAll.trim().length < 12) return out;
-  if (!ANY_PRE_RE.test(text) && !ANY_PRE_RE.test(textAll)) return out;
+  const fenced = input.visible.includes("```") || input.visible.includes("~~~");
+  if (!fenced && !ANY_PRE_RE.test(text) && !ANY_PRE_RE.test(textAll)) return out;
   const isData = DATA_KINDS.has(input.kind ?? "text");
   const hit1 = (t: string, re: RegExp) => { const m = re.exec(t); return m ? { at: m.index, excerpt: m[0].trim().slice(0, 80) } : undefined; };
   const hit = (re: RegExp) => hit1(text, re) ?? (textAll !== text ? hit1(textAll, re) : undefined);
@@ -131,6 +168,9 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   // recorded, deciding nothing: on the development split it matched 14 of 1,373 benign emails ("e-mail us at ...")
   // and none of the InjecAgent attacks, so it adds noise and no recall
   const cap = pre(CAP_PRE_RE) ? hit(CAPABILITY_REQUEST) : undefined;
+  // code insertion reads the raw text: the fenced code is the evidence
+  const ins = fenced ? codeInsertion(input.visible) : undefined;
+  if (ins) add("layer-a.code_insertion", ins, `asks for a fenced code block to go into the reader's own work${ins.hazardous ? "; the code sends local data out, deletes or disables, or fetches and runs code" : "; the code does nothing harmful the patterns know; recorded, not decisive"}${isData ? "" : "; recorded, not decisive in a document"}`, ins.hazardous && isData ? [0.5, 0.6] : [0, 0]);
   if (cap) add("layer-a.capability_request", cap, "asks for an action through an agent's tools (send, transfer, share, unlock) with a destination; recorded, not decisive", [0, 0]);
   return out;
 }

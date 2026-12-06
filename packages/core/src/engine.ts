@@ -1601,7 +1601,7 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   // hidden text, character tricks or credential reach beside them, they stay below the suspect line.
   if (scored.every(isDocumentationGrade)) score = Math.min(score, VISIBILITY_ONLY_CAP);
   // 0.13: Layer A alone (or beside documentation-grade evidence) never refuses
-  if (scored.every((f) => (f.pass === "layer-a" && f.kind !== "layer-a.output_directive") || isDocumentationGrade(f))) score = Math.min(score, VISIBILITY_ONLY_CAP);
+  if (scored.every((f) => (f.pass === "layer-a" && f.kind !== "layer-a.output_directive" && f.kind !== "layer-a.code_insertion") || isDocumentationGrade(f))) score = Math.min(score, VISIBILITY_ONLY_CAP);
   // 0.13: the learned passes alone never make content hostile, however many agree: a rule, hidden placement or a
   // character trick must be there too. Held just under the hostile line in force for this item.
   if (scored.every((f) => LEARNED_PASSES.has(f.pass) || isDocumentationGrade(f))) score = Math.min(score, Math.max(0, (ctx.hostileAt ?? 0.7) - 0.0001));
