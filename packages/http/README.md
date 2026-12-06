@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/sugarcypher/acepasteINGRESS/main/assets/logo/ingress-logo-512.png" alt="AcePaste Ingress logo" width="160" height="160"></p>
+
 # @acepaste/ingress-http
 
 **Checks what your AI agent reads for hidden instructions before it reads it.** A local gate in front of your agent's web fetch: it compares what a person would see with what the model would receive, refuses or holds pages that hide instructions from people, and keeps a hash-chained receipt for every decision (signed when you configure a key). Runs locally, no telemetry. It catches many hidden injections, not all: see [Results and limits](https://github.com/sugarcypher/acepasteINGRESS/blob/main/README.md#results-and-limits).

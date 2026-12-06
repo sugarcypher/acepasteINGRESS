@@ -3,6 +3,15 @@
   "name": "io.github.sugarcypher/acepaste-ingress",
   "title": "AcePaste Ingress",
   "description": "Checks what AI agents read (pages, files, MCP tools) for hidden prompt injections; refuses or flags.",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/sugarcypher/acepasteINGRESS/main/assets/logo/ingress-logo-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/sugarcypher/acepasteINGRESS",
     "source": "github",
