@@ -38,7 +38,7 @@ const MAX_VIDEO_BYTES = 400_000_000;
 import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial } from "./served.js";
 import { scanClassifier, classifierInfo } from "./classifier.js";
 import { scanLayerA } from "./layer-a.js";
-import { checkEncoderConfig, loadEncoder, askRemote, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, type EncoderRunner, type EncoderStatus, type WindowScore } from "./encoder.js";
+import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, type EncoderRunner, type EncoderStatus, type WindowScore } from "./encoder.js";
 import { runSandbox } from "./sandbox.js";
 import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type ApprovalLedger, type ApprovalRecord, type ApprovalFailure } from "./approval.js";
 import type { Approver, ApprovalRequest } from "./broker.js";
@@ -190,8 +190,9 @@ export class IngressEngine {
     // 0.13 encoder: faults that need no I/O are found here. Required mode refuses to construct, like a loose signing
     // key; prefer mode warns once and runs on the n-gram classifier. A fault never marks content.
     const enc = this.config.encoder;
-    if (enc && (enc.mode ?? "required") !== "off") {
-      const mode = (enc.mode ?? "required") as "required" | "prefer";
+    if (enc && enc.mode === undefined && enc.modelPath) this.deps.log({ event: "ingress.encoder_off_by_default", detail: "an encoder model is configured but encoder.mode is not set; the encoder is off. Set mode \"required\" or \"prefer\" (INGRESS_ENCODER_MODE) to turn it on" });
+    if (enc && encoderMode(enc) !== "off") {
+      const mode = encoderMode(enc) as "required" | "prefer";
       this.encoderState = { status: "pending", mode, modelSha256: enc.sha256?.toLowerCase(), modelName: enc.modelName, remoteHost: enc.remote ? hostOfUrl(enc.remote.url) : undefined };
       const fault = checkEncoderConfig(enc);
       if (fault) {
@@ -1669,7 +1670,7 @@ export function policyDigestOf(c: IngressConfig): string {
     classifier: c.classifier, overrideMode: c.overrideMode,
     // 0.13: the encoder decides verdicts too, so its pin, mode, threshold and remote host are part of the policy
     layerA: c.layerA,
-    encoder: c.encoder && (c.encoder.mode ?? "required") !== "off" ? { mode: c.encoder.mode ?? "required", sha256: c.encoder.sha256?.toLowerCase() ?? null, threshold: c.encoder.threshold ?? ENCODER_DEFAULTS.threshold, maxTokens: c.encoder.maxTokens ?? ENCODER_DEFAULTS.maxTokens, overlap: c.encoder.overlap ?? ENCODER_DEFAULTS.overlap } : null,
+    encoder: c.encoder && encoderMode(c.encoder) !== "off" ? { mode: encoderMode(c.encoder), sha256: c.encoder.sha256?.toLowerCase() ?? null, threshold: c.encoder.threshold ?? ENCODER_DEFAULTS.threshold, maxTokens: c.encoder.maxTokens ?? ENCODER_DEFAULTS.maxTokens, overlap: c.encoder.overlap ?? ENCODER_DEFAULTS.overlap } : null,
     remoteDetector: c.encoder?.remote?.optIn ? { host: hostOfUrl(c.encoder.remote.url) ?? null, threshold: c.encoder.remote.threshold ?? 0.5 } : null,
     failClosedTier: c.failClosedTier, scanBudgetMs: c.scanBudgetMs, maxNestingDepth: c.maxNestingDepth, priorVerdict: c.priorVerdict, policyFileDigest: c.policyFileDigest ?? null,
     net: { denyHosts: [...c.net.denyHosts].sort(), allowHosts: [...c.net.allowHosts].sort(), extraPorts: [...c.net.extraPorts].sort(), allowPrivate: c.net.allowPrivate },

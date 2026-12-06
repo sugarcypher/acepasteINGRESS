@@ -7,7 +7,7 @@
 
 import type { NetPolicy } from "./netpolicy.js";
 
-export const ENGINE_VERSION = "0.12.1";
+export const ENGINE_VERSION = "0.13.0";
 /** bump whenever a detector's behavior changes; receipts carry it so verdicts are reproducible */
 export const RULESET_VERSION = "2026.12.05-1";
 
@@ -411,7 +411,10 @@ export interface TaintReceipt {
   signature?: string;
 }
 
-/** 0.13: what a receipt says about detection (receipt version 3, an added field; older receipts verify unchanged) */
+/**
+ * 0.13: what a receipt says about detection. Receipt version stays "3": `version` names the receipt kind (3 verdict,
+ * 4 out-of-band release), and this is an added optional field covered by the digest. Older receipts verify unchanged.
+ */
 export interface DetectionRecord {
   /** the stages with a weighted finding: rules, layer-a, ngram, encoder */
   stages: Array<"rules" | "layer-a" | "ngram" | "encoder">;

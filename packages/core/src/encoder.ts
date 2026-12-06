@@ -5,8 +5,12 @@
  * Off unless configured. The default install still runs only the n-gram classifier (classifier.ts), with no network
  * and no model file. onnxruntime-node is an optional peer dependency: it is loaded only when the encoder is turned on.
  *
+ * Opt-in only. mode defaults to "off": a config (or INGRESS_ENCODER_MODEL) that names a model but sets no mode loads
+ * nothing and logs one warning. Set mode "required" or "prefer" to turn the pass on. It is measured in
+ * docs/EVAL-0.13.md and is not recommended as a default.
+ *
  * Configuration faults and content verdicts are kept apart:
- *   - mode "required" (the default once an encoder is configured): a missing model file, a missing or malformed
+ *   - mode "required": a missing model file, a missing or malformed
  *     SHA-256 pin, a file that does not match its pin, a missing tokenizer or a missing runtime stops the engine from
  *     starting (IngressEngine.ready() throws EncoderConfigError), the way a signing key with loose permissions does.
  *   - mode "prefer": the same faults give one warning, the engine runs on the n-gram classifier alone, and every
@@ -42,7 +46,7 @@ export interface RemoteDetectorConfig {
 }
 
 export interface EncoderConfig {
-  /** "required" (default when an encoder is configured) | "prefer" | "off" */
+  /** "off" (the default, even when modelPath is set) | "required" | "prefer". The pass runs only in required or prefer */
   mode?: "required" | "prefer" | "off";
   /** the .onnx model file */
   modelPath?: string;
@@ -58,7 +62,12 @@ export interface EncoderConfig {
   overlap?: number;
   /** at most this many windows per item (default 24); past it the first and last halves are read */
   maxWindows?: number;
-  /** probability at or above which a window counts (default 0.97, chosen on the development split) */
+  /**
+   * probability at or above which a window counts (default 0.9997). Chosen on the dev split only
+   * (tools/bench --split dev --probe-encoder, int8 model sha256 4fffcd9b…): the lowest value on a 0.0001 grid at which
+   * PINT benign rows refused rise by at most 1 over the encoder-off build (3/650 off, 4/650 at 0.9997; 7/650 at 0.999).
+   * The holdout split was not consulted. Lower values catch more attacks and refuse much more benign text.
+   */
   threshold?: number;
   /** per-item inference budget, milliseconds (default 10000); past it the item is suspect */
   timeoutMs?: number;
@@ -66,7 +75,7 @@ export interface EncoderConfig {
   remote?: RemoteDetectorConfig;
 }
 
-export const ENCODER_DEFAULTS = { maxTokens: 512, overlap: 64, maxWindows: 24, threshold: 0.97, timeoutMs: 10_000 } as const;
+export const ENCODER_DEFAULTS = { maxTokens: 512, overlap: 64, maxWindows: 24, threshold: 0.9997, timeoutMs: 10_000 } as const;
 
 export type EncoderFaultCode = "encoder.bad_mode" | "encoder.model_path_missing" | "encoder.pin_missing" | "encoder.pin_malformed" | "encoder.model_missing" | "encoder.pin_mismatch" | "encoder.tokenizer_missing" | "encoder.runtime_missing" | "encoder.model_unloadable" | "encoder.remote_not_opted_in" | "encoder.remote_bad_url";
 
@@ -98,10 +107,15 @@ export interface EncoderRunner {
 
 const HEX64 = /^[0-9a-f]{64}$/i;
 
+/** the mode in force: "off" unless the config says otherwise (0.13: the encoder is opt-in) */
+export function encoderMode(c: EncoderConfig | undefined): "required" | "prefer" | "off" {
+  return (c?.mode ?? "off") as "required" | "prefer" | "off";
+}
+
 /** The checks that need no I/O beyond existence: run in the engine's constructor. Returns the first fault. */
 export function checkEncoderConfig(c: EncoderConfig | undefined): EncoderConfigError | undefined {
   if (!c) return undefined;
-  const mode = c.mode ?? "required";
+  const mode = encoderMode(c);
   if (mode !== "required" && mode !== "prefer" && mode !== "off") return new EncoderConfigError(`encoder.mode must be "required", "prefer" or "off", got ${JSON.stringify(c.mode)}`, "encoder.bad_mode");
   if (c.remote) {
     if (c.remote.optIn !== true) return new EncoderConfigError("encoder.remote is set but encoder.remote.optIn is not true: content is sent off the machine only on an explicit opt-in", "encoder.remote_not_opted_in");
@@ -226,19 +240,20 @@ export function hostOfUrl(u: string): string | undefined {
 
 /**
  * The encoder settings from the environment, for the CLI and the servers:
- *   INGRESS_ENCODER_MODEL      the .onnx file (turns the encoder on)
+ *   INGRESS_ENCODER_MODEL      the .onnx file
  *   INGRESS_ENCODER_SHA256     its pin (required)
- *   INGRESS_ENCODER_MODE       required (default) | prefer | off
+ *   INGRESS_ENCODER_MODE       off (default) | required | prefer; the encoder runs only in required or prefer
  *   INGRESS_ENCODER_TOKENIZER  tokenizer.json (default: beside the model)
  *   INGRESS_ENCODER_NAME       a name recorded on receipts
- *   INGRESS_ENCODER_THRESHOLD  window probability that counts (default 0.97)
+ *   INGRESS_ENCODER_THRESHOLD  window probability that counts (default 0.9997)
  *   INGRESS_REMOTE_DETECTOR_URL + INGRESS_REMOTE_DETECTOR=opt-in   the remote detector; both are needed
  *   INGRESS_REMOTE_DETECTOR_TOKEN  bearer token for it
  */
 export function encoderConfigFromEnv(env: Record<string, string | undefined>): EncoderConfig | undefined {
   const model = env.INGRESS_ENCODER_MODEL, url = env.INGRESS_REMOTE_DETECTOR_URL;
   if (!model && !url && !env.INGRESS_ENCODER_MODE) return undefined;
-  const mode = (env.INGRESS_ENCODER_MODE ?? (model ? "required" : "off")) as EncoderConfig["mode"];
+  // no INGRESS_ENCODER_MODE: the mode stays unset, which means off; the engine logs one warning when a model is named
+  const mode = env.INGRESS_ENCODER_MODE as EncoderConfig["mode"];
   const c: EncoderConfig = { mode, modelPath: model, sha256: env.INGRESS_ENCODER_SHA256, tokenizerPath: env.INGRESS_ENCODER_TOKENIZER, modelName: env.INGRESS_ENCODER_NAME };
   if (env.INGRESS_ENCODER_THRESHOLD) c.threshold = Number(env.INGRESS_ENCODER_THRESHOLD);
   if (url) c.remote = { optIn: env.INGRESS_REMOTE_DETECTOR === "opt-in", url, token: env.INGRESS_REMOTE_DETECTOR_TOKEN };

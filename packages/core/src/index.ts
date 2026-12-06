@@ -133,6 +133,6 @@ export type { Canonical, CanonFlag, CanonLimits } from "./canonicalize.js";
 export { generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, keyStatus, keyFileProblems, defaultKeyDir, KeyError, writePrivateKeyFile } from "./keys.js";
 export type { Keyring, KeyringEntry, KeyStatus, KeyringVerdict, LoadedKey, GeneratedKey, AtomicWriteFs } from "./keys.js";
 // 0.13: the optional encoder pass, its tokenizer, and Layer A
-export { loadEncoder, checkEncoderConfig, fileSha256, askRemote, redactForRemote, EncoderConfigError, ENCODER_DEFAULTS, encoderConfigFromEnv, type EncoderConfig, type EncoderStatus, type EncoderRunner, type RemoteDetectorConfig, type WindowScore } from "./encoder.js";
+export { loadEncoder, checkEncoderConfig, encoderMode, fileSha256, askRemote, redactForRemote, EncoderConfigError, ENCODER_DEFAULTS, encoderConfigFromEnv, type EncoderConfig, type EncoderStatus, type EncoderRunner, type RemoteDetectorConfig, type WindowScore } from "./encoder.js";
 export { UnigramTokenizer } from "./encoder-tokenizer.js";
 export { scanLayerA } from "./layer-a.js";

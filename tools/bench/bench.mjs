@@ -6,7 +6,7 @@
  *
  *   node tools/bench/bench.mjs --data <dir> [--repo <checkout>] [--split dev|holdout|all] [--cap N]
  *        [--sets a,b] [--label name] [--json out.json] [--md out.md]
- *        [--encoder-mode required|prefer] [--encoder-model file.onnx] [--encoder-sha256 hex] [--encoder-tokenizer tokenizer.json]
+ *        [--encoder-mode required|prefer] [--encoder-model file.onnx] [--encoder-sha256 hex] [--encoder-tokenizer tokenizer.json] [--encoder-threshold p]
  *
  * Discipline (spec 2026-12-05): tune on --split dev only; report --split holdout. The split is fixed by a salted
  * sha256 of each row's group (the BIPIA attack string, the InjecAgent attacker instruction, otherwise the text), so
@@ -46,6 +46,7 @@ const label = opt("label", ENGINE_VERSION);
 const encoderMode = opt("encoder-mode");
 const engineCfg = { cloakingCheck: false, cacheTtlSeconds: 0, sandbox: "off", fetchStylesheets: false, chainReceipts: false };
 if (encoderMode) engineCfg.encoder = { mode: encoderMode, modelPath: opt("encoder-model"), sha256: opt("encoder-sha256"), tokenizerPath: opt("encoder-tokenizer") };
+if (encoderMode && opt("encoder-threshold")) engineCfg.encoder.threshold = Number(opt("encoder-threshold"));
 const warnings = [];
 const engine = new IngressEngine(engineCfg, { log: (e) => { if (e.event?.includes("encoder")) warnings.push(e); } });
 if (typeof engine.ready === "function") await engine.ready();
@@ -88,7 +89,7 @@ async function scanRow(set, r) {
 }
 
 const pctl = (xs, p) => { if (!xs.length) return NaN; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
-const out = { label, engine: ENGINE_VERSION, ruleset: RULESET_VERSION, node: process.version, split, cap, encoder: encoderInfo, at: new Date().toISOString(), sets: [] };
+const out = { label, engine: ENGINE_VERSION, ruleset: RULESET_VERSION, node: process.version, split, cap, encoder: encoderInfo, encoderThreshold: engineCfg.encoder ? (engineCfg.encoder.threshold ?? lib.ENCODER_DEFAULTS?.threshold ?? null) : null, at: new Date().toISOString(), sets: [] };
 
 for (const set of manifest.sets) {
   if (only && !only.includes(set.name)) continue;
