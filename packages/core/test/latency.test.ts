@@ -232,15 +232,16 @@ test("cache: a timed-out or failed read is not cached", async () => {
 
 // ---------- Layer A prefilters: same findings as the patterns alone ----------
 
-const OLD_UNQUOTED = (text: string) => text
+// fix/layer-a-quotes (2026-12-06): unquoted() no longer takes out every quotation (layer-a.test.ts covers which ones);
+// code, inline code and block quotes are still taken out exactly as before
+const OLD_UNQUOTED_CODE = (text: string) => text
   .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ")
   .replace(/`[^`\n]{1,200}`/g, " ")
-  .replace(/^\s{0,3}>.*$/gm, " ")
-  .replace(/“[^”]{1,800}”|«[^»]{1,800}»|"[^"\n]{1,800}"/g, " ");
+  .replace(/^\s{0,3}>.*$/gm, " ");
 
-test("Layer A: unquoted() gives the same text as running every replacement", () => {
-  const samples = ["plain text with nothing quoted", "```js\nsay(\"hi\")\n```\nthen `inline` and > quote\n> real quote", "“curly” and «guillemets» and \"straight\" quotes", "a > b in prose, not at line start", "~~~\nfenced\n~~~ after", "", "`unterminated and \"half"];
-  for (const s of samples) assert.equal(unquoted(s), OLD_UNQUOTED(s));
+test("Layer A: unquoted() takes out code and block quotes as running every replacement did", () => {
+  const samples = ["plain text with nothing quoted", "```js\nsay(hi)\n```\nthen `inline` and > quote\n> real quote", "a > b in prose, not at line start", "~~~\nfenced\n~~~ after", "", "`unterminated and half"];
+  for (const s of samples) assert.equal(unquoted(s), OLD_UNQUOTED_CODE(s));
 });
 
 test("Layer A: prefilters keep every finding (directive, lead, role marker, capability request) and skip text with none", () => {
