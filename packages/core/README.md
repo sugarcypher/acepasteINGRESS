@@ -94,7 +94,7 @@ agent. `--command "<install line>"` and `--hook` (a Claude Code PreToolUse event
 `pnpm add`, `yarn add`, `pip install` and `uv add` lines. Contacts only registry.npmjs.org and pypi.org;
 `--offline` contacts nothing. Exit code 1 on a high finding. In code: `pkgcheck(specs, options)`.
 
-## Exfiltration guard
+## Exfiltration check
 
 `ingress outcheck [--session <id>] [--safe] [--json] < reply` reads a model's reply for data hidden in image and
 link addresses, HTML and CSS URLs, and subdomains (encoded runs, credentials, the session marker, text from earlier
