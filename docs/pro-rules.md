@@ -1,8 +1,8 @@
-# Ingress Pro Rules (DRAFT)
+# Ingress Pro Rules
 
-> **Draft.** Nothing here is live: no Polar product exists yet, the Worker is not deployed, and no signing key is
-> pinned in the client, so Pro Rules cannot load in any build made from this branch. This page describes the design
-> and what the owner needs to do to turn it on.
+> **Live since 0.12.1.** Pro Rules cost **$5/month** through Polar:
+> [buy Pro Rules](https://buy.polar.sh/polar_cl_PCZy0HtCoxsa6D4117hpLRJZUApPjaXcuVIB73E4un5).
+> Polar issues an `ACEPRO-...` license key; set `INGRESS_LICENSE` to it. Ingress stays free and complete without it.
 
 Ingress is free and complete. Every pass, every built-in rule, the receipts, the broker and the blocklists stay free
 and keep working with no account. **Pro Rules** is an optional subscription to a feed of extra detection rules,
@@ -79,31 +79,29 @@ When a license is set but Pro Rules cannot load, the engine writes one line per 
 - **Cloudflare** runs the Worker and sees the request like any host.
 - Without `INGRESS_LICENSE`, none of this happens.
 
-## Owner setup checklist
+## Service
 
-1. **Polar organization.** Create it at polar.sh (try the sandbox first: sandbox.polar.sh). Copy the organization id
-   from Settings, Identifiers.
-2. **Products.** Suggested: *Ingress Pro Rules: Individual*, $5/month, and *Ingress Pro Rules: Team*, $25/month
-   (same feed; Team is a pricing and licensing tier). Both monthly subscriptions.
-3. **License Keys benefit.** Catalog, Benefits, Create Benefit, type License Keys, prefix `ACEPRO`, no expiry (subscription
-   keys ignore it anyway), activations off (the Worker does not activate devices). Attach it to both products. Optionally note
-   the benefit id for `POLAR_BENEFIT_ID`.
-4. **Signing key.** On an offline machine: `node tools/pro-rules/sign.mjs --keygen --out ~/pro-rules-keys`. Keep the
-   `.key` file offline and backed up; never commit it (it is in `.gitignore`). Paste the `.pub` PEM into
-   `PRO_RULES_PUBLIC_KEYS` in `packages/core/src/pro-rules-keys.ts` and ship that in a release.
-5. **Cloudflare KV.** `cd pro-rules/worker && npx wrangler kv namespace create PRO_KV`; put the id in `wrangler.toml`.
-6. **Worker vars.** In `wrangler.toml`: `POLAR_ORG_ID`, `POLAR_ENV` (`sandbox` while testing, then `production`),
-   and optionally `POLAR_BENEFIT_ID`. The Worker needs no Polar token and no secrets.
-7. **First feed.** Write `bundle.json` (start at `feed_version: 1`, raise it every time), sign it:
-   `PRO_RULES_SIGNING_KEY_FILE=~/pro-rules-keys/pro-rules-signing.key node tools/pro-rules/sign.mjs bundle.json --out signed.json`,
-   upload it: `npx wrangler kv key put --binding PRO_KV feed:latest --path signed.json --remote`.
-8. **Deploy.** `npx wrangler deploy`, then route it to `pro-rules.acepaste.xyz` (the client default), or set
-   `INGRESS_PRO_RULES_URL` while testing on workers.dev. Check `GET /v1/health`.
-9. **Test end to end with a sandbox key**, then switch `POLAR_ENV` to `production` and the org id to the production one.
-10. **Docs and copy.** Update the README section below from draft, and the website, when ready to sell.
+- Feed service: `https://ingress-pro-rules.13531nxt.workers.dev` (a Cloudflare Worker run by ThinkWell Labs). This is
+  the client's default; `INGRESS_PRO_RULES_URL` overrides it. `GET /v1/health` reports the current `feed_version`.
+- Signing key pinned in the client: `key_id 41b3c1c11165b37f` (ECDSA P-256), in `packages/core/src/pro-rules-keys.ts`.
+- Billing: Polar (merchant of record), one product, *Ingress Pro Rules*, $5/month. Its License Keys benefit issues
+  keys with the `ACEPRO` prefix. The Worker checks keys with Polar's public validation endpoint and holds no Polar token.
+- Pro Rules add detection rules on top of the free ones. We make no claim that they improve the published detection
+  numbers; the free gate's numbers are unchanged by this release.
 
-## Not done in this draft
+### Publishing a new feed (maintainers)
+
+1. Write `bundle.json` with a `feed_version` higher than the last one.
+2. Sign it offline: `PRO_RULES_SIGNING_KEY_FILE=<path to the .key> node tools/pro-rules/sign.mjs bundle.json --out signed.json`.
+3. Upload it: `cd pro-rules/worker && npx wrangler kv key put --binding PRO_KV feed:latest --path signed.json --remote`.
+4. Check `GET /v1/health` shows the new `feed_version`.
+
+Key rotation: add the new public key to `pro-rules-keys.ts`, release, switch signing to it, then drop the old key in a
+later release.
+
+## Not done yet
 
 - Receipts do not yet carry the Pro feed version next to `rulesetVersion` (findings do carry the rule id).
-- No key rotation tooling beyond "add the new public key, release, switch signing, drop the old key".
-- Team seats are not enforced (no activation limits); a Team key is one key.
+- No key rotation tooling beyond the manual steps above.
+- There is one product only ($5/month). No Team tier exists, and seats are not enforced (no activation limits): a key
+  is one key.

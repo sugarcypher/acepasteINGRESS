@@ -1,7 +1,7 @@
-# Ingress Pro Rules Worker (DRAFT)
+# Ingress Pro Rules Worker
 
-Serves the signed Pro Rules feed to holders of an active Polar license key. Not deployed. See
-[docs/pro-rules.md](../../docs/pro-rules.md) for the design, privacy notes and the owner setup checklist.
+Serves the signed Pro Rules feed to holders of an active Polar license key. Deployed at https://ingress-pro-rules.13531nxt.workers.dev. See
+[docs/pro-rules.md](../../docs/pro-rules.md) for the design, privacy notes and how to publish a feed.
 
 ```
 npm test                  # node --test, Polar/KV/rate limiter faked; no wrangler needed

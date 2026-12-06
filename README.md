@@ -46,7 +46,7 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.12.0, a security release (detection unchanged from 0.11.1; see [CHANGELOG.md](CHANGELOG.md) for breaking changes).
+Node.js 20 or newer. The current release is 0.12.1: the 0.12.0 security release plus the optional Pro Rules subscription (detection unchanged from 0.11.1; see [CHANGELOG.md](CHANGELOG.md) for breaking changes in 0.12.0).
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients):
 
@@ -55,7 +55,7 @@ Node.js 20 or newer. The current release is 0.12.0, a security release (detectio
   "mcpServers": {
     "acepaste-ingress": {
       "command": "npx",
-      "args": ["-y", "@acepaste/ingress-mcp@0.12.0"],
+      "args": ["-y", "@acepaste/ingress-mcp@0.12.1"],
       "env": {
         "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/absolute/path/ingress-private.pem",
         "INGRESS_SANDBOX": "off",
@@ -137,15 +137,15 @@ Each is a command in `npx @acepaste/ingress`. Full flags, checks and limits: [do
 
 Also: `show` (the side-by-side report above), a [Claude Code integration](integrations/claude-code/README.md) with six hooks, and [`tools/underlight`](tools/underlight/README.md), which inventories JavaScript that can execute on the machine.
 
-## Pro Rules (draft, not available yet)
+## Pro Rules (optional, $5/month)
 
-> **DRAFT.** This section describes a planned option; nothing can be bought yet and nothing changes for anyone today.
-
-Ingress stays free and complete. Pro Rules will be an optional subscription to a daily, signed feed of extra
-detection rules from ThinkWell Labs. Set `INGRESS_LICENSE` to your key and the gate fetches the feed on its existing
-background refresh, checks the signature, and adds the rules. Pro rules can only add detections or raise a verdict,
-never lower one or turn anything off. Without a key nothing is contacted and nothing changes. Billing is through
-Polar (merchant of record). Details, privacy and failure behaviour: [docs/pro-rules.md](docs/pro-rules.md).
+Ingress stays free and complete. Pro Rules is an optional subscription to a daily, signed feed of extra detection
+rules from ThinkWell Labs. [Buy Pro Rules through Polar](https://buy.polar.sh/polar_cl_PCZy0HtCoxsa6D4117hpLRJZUApPjaXcuVIB73E4un5)
+($5/month; Polar is the merchant of record), then set `INGRESS_LICENSE` to the `ACEPRO-...` key Polar gives you. The
+gate fetches the feed on its existing background refresh, checks the signature, and adds the rules
+(`ingress pro-rules status` shows whether they are loaded). Pro rules can only add detections or raise a verdict,
+never lower one or turn anything off. Without a key nothing is contacted and nothing changes. Details, privacy and
+failure behaviour: [docs/pro-rules.md](docs/pro-rules.md).
 
 ## Privacy
 
