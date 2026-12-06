@@ -46,7 +46,7 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.12.1: the 0.12.0 security release plus the optional Pro Rules subscription (detection unchanged from 0.11.1; see [CHANGELOG.md](CHANGELOG.md) for breaking changes in 0.12.0).
+Node.js 20 or newer. The current release is 0.13.0 (unreleased draft): a detection benchmark harness, Layer A addressing heuristics and an opt-in local encoder that is off by default (see [CHANGELOG.md](CHANGELOG.md) and [docs/EVAL-0.13.md](docs/EVAL-0.13.md); breaking changes in 0.12.0 still apply).
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients):
 
@@ -55,7 +55,7 @@ Node.js 20 or newer. The current release is 0.12.1: the 0.12.0 security release 
   "mcpServers": {
     "acepaste-ingress": {
       "command": "npx",
-      "args": ["-y", "@acepaste/ingress-mcp@0.12.1"],
+      "args": ["-y", "@acepaste/ingress-mcp@0.13.0"],
       "env": {
         "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/absolute/path/ingress-private.pem",
         "INGRESS_SANDBOX": "off",
