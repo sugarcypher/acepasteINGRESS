@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/sugarcypher/acepasteINGRESS/main/assets/logo/ingress-logo-512.png" alt="AcePaste Ingress logo" width="160" height="160"></p>
+<p align="center"><img src="https://acepaste.xyz/ingress/logo/ingress-logo-512.png" alt="AcePaste Ingress logo" width="160" height="160"></p>
 
 # @acepaste/ingress
 
