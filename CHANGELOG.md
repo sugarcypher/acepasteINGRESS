@@ -53,6 +53,12 @@ large latency on a shared machine, so it ships off.
   peer dependency. `tools/encoder/prepare-model.py` builds the model and prints the pin.
 - **Opt-in remote detector**: explicit opt-in only, asked only when the local stages left the item clean, secrets
   redacted first, the receipt records the host.
+- **Opt-in LLM judge for the remote detector** (branch `fix/llm-judge`, draft; [docs/LLM-JUDGE.md](docs/LLM-JUDGE.md)):
+  `encoder.remote.protocol: "chat"` with `model` sends items the local stages left clean to any OpenAI-compatible
+  chat endpoint, as nonce-delimited untrusted data with one question, and needs a strict `{"injection", "confidence"}`
+  answer (anything else fails closed to suspect). Off by default; content leaves the machine only with `optIn: true`.
+  Dev split only (2026-12-06, `qwen/qwen3.8-27b` on Groq, threshold 0.99): on rows Layer A passes it refused 104/177
+  attacks and 1/242 benign items; it caught 1/14 of the BIPIA off-task requests. Not measured on the holdout split.
 - **Spans**: receipts list the stretches that triggered Layer A and encoder findings (sha256 plus a short redacted
   excerpt) and which stages carried weight, with the encoder's model hash.
 - **PR #38 weak-spot fixes that still apply** (ruleset 2026.12.05-1): character (LRE/PDF around Latin names is not
