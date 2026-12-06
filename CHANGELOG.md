@@ -71,6 +71,13 @@ stays **2026.11.28-1**: no detector changed, and the engine's verdicts on every 
 - Tests: `override-hardening`, `gate-adversarial` (27-case adversarial corpus: nested encodings, homoglyphs,
   markdown/HTML/JSON smuggling, fake override phrasing, timeout and error injection; none may be allowed), `keys`.
 
+**Measured** (this machine, 2026-12-05, static passes; 0.11.1 built from `41a1fd9` for comparison): the engine's
+verdicts are identical to 0.11.1 on every local set: `npm run eval` 90/90 attacks (70 hostile), 48/48 benign, 3/3
+ambiguous; PINT-style pooled 6,644 inputs, attacks caught 46.7%, benign passed 99.6%; BIPIA + InjecAgent 30,012
+inputs, 4.2% / 100.0%; email holdout attacks 89.6%, benign 99.5%. The opt-in gate: `npm run eval` 90/90 (71
+hostile), 48/48; PINT-style the same except 4 of 35 GitHub READMEs flagged; BIPIA + InjecAgent identical. The sealed
+HIB held-out-v2 was not rerun.
+
 **Not done in 0.12.0:** moving signing into a separate helper process; releasing gate-only flags (meta-claims found
 by the gate on content the engine rated clean) by approval; a signed policy file format (the file's digest is pinned).
 
