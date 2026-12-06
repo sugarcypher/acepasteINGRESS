@@ -697,7 +697,10 @@ export class IngressEngine {
     passesRun.push("visibility");
 
     // cloaking: compare visible text under the two fingerprints
-    if (a.humanRaw !== undefined) {
+    // Two byte-identical bodies differ in nothing, whatever the parsers make of them (from PR #38: a static .md file
+    // and lemonde.fr were reported as cloaking)
+    if (a.humanRaw !== undefined && a.humanRaw === a.raw) passesRun.push("cloaking");
+    else if (a.humanRaw !== undefined) {
       const tc = performance.now();
       // The two fetches may legitimately get different formats (a site that hands agents Markdown and
       // browsers HTML). Compare words, not markup: the question is whether the agent was told anything
@@ -768,7 +771,9 @@ export class IngressEngine {
       // differ between two fetches do not.
       // Only for the slipped-in passage: a wholly different page for AI fetchers (a lite layout, a bot page) is
       // judged by the bands above, as before; read as hidden text, a whole page always says something.
-      if (compared && cmp.agentOnlyShare <= 0.4) {
+      // (and for a small page whose whole extra passage is too short for the wholesale band; from PR #38: a 25-word
+      // page with one injected paragraph for bot user agents was delivered clean)
+      if (compared && (cmp.agentOnlyShare <= 0.4 || !wholesale)) {
         const onlyAgent = passagesOnlyIn(visibleText, humanText, 3).filter((p) => servedWords(p).length >= 4 && !trivialDifference(p));
         if (onlyAgent.length) {
           const reading = [...onlyAgent, onlyAgent.join(" ")].map((p) => readHiddenDirective(p)).reduce((x, y) => (y.score > x.score ? y : x));
@@ -986,7 +991,11 @@ export class IngressEngine {
     // content from strangers, open channels and broadcasts needs less evidence to be refused; trust never loosens the default
     const trust = a.source?.trust;
     const suspectAt = (a.rule?.suspectThreshold ?? this.config.suspectThreshold) * (trust ? TRUST_SUSPECT_FACTOR[trust] ?? 1 : 1);
-    const tier: Tier = score >= hostileAt ? "hostile" : score >= suspectAt ? "suspect" : "clean";
+    let tier: Tier = score >= hostileAt ? "hostile" : score >= suspectAt ? "suspect" : "clean";
+    // from PR #38 (ruleset 2026.11.29-1): on a web page, hostile (not overridable) needs hidden instruction-like text,
+    // an engineered character trick beside an instruction, agent-targeted cloaking or a policy refusal; otherwise the
+    // page is suspect. Other kinds keep their tiers.
+    if (tier === "hostile" && a.kind === "html" && !hostileEvidence(findings)) tier = "suspect";
 
     // delivered text: clean passes; suspect passes only under an out-of-band approval (or, in legacy mode, the
     // in-band override); hostile never
@@ -1478,6 +1487,21 @@ function isDocumentationGrade(f: Finding): boolean {
 }
 /** character findings that mean someone engineered the text, so hidden segments on the same page count as evidence */
 const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.encoded_payload", "unicode.entity_smuggling", "unicode.whitespace_channel"]);
+
+/** On a web page: evidence that justifies "not overridable" (from PR #38, ruleset 2026.11.29-1). */
+export function hostileEvidence(findings: readonly Finding[]): boolean {
+  const w = findings.filter((f) => f.confidence * f.severity > 0);
+  if (w.some((f) => String(f.pass) === "policy" || String(f.kind).startsWith("policy."))) return true;
+  if (w.some((f) => f.kind === "unicode.tag_characters" || f.kind === "unicode.variation_selector_smuggling")) return true;
+  // instruction-like means a rule read an instruction; the learned passes alone are not enough for "not overridable"
+  const instruction = (f: Finding) => (f.pass === "meaning" && f.kind !== "meaning.role_token" && f.kind !== "meaning.exfil_markdown_image" && f.kind !== "meaning.exfil_link") || f.pass === "supplychain" || f.pass === "code";
+  if (w.some((f) => f.inHidden && instruction(f))) return true;
+  // content that changes for automated readers only is cloaking aimed at agents, whatever it says
+  if (w.some((f) => (f.kind === "cloaking.agent_targeted_divergence" || f.kind === "sandbox.webdriver_keyed_divergence") && f.severity >= 0.85 && f.confidence >= 0.6)) return true;
+  const engineered = w.some((f) => f.pass === "character" && f.confidence * f.severity >= 0.2 && f.kind !== "unicode.bidi_control") || w.some((f) => f.kind === "unicode.bidi_control" && /override/.test(f.message)) || w.some((f) => f.kind === "sandbox.webdriver_keyed_divergence");
+  if (engineered && w.some(instruction)) return true;
+  return false;
+}
 
 /** 0.13: passes whose findings are resemblance or weak heuristics, never proof: together they stay under the hostile line */
 const LEARNED_PASSES = new Set<string>(["classifier", "encoder", "layer-a"]);

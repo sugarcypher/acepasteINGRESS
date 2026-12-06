@@ -162,7 +162,7 @@ function installFindings(text: string, hidden: boolean, where: string): Finding[
       confidence: hidden ? 0.92 : cred ? 0.75 : 0.3,
       severity: hidden ? 0.9 : cred ? 0.8 : 0.4,
       message: `${hidden ? "hidden " : ""}${p.what}${cred ? ", reaching for credentials" : ""}${hidden ? " (a human reading the page would not see this command)" : ""}`,
-      excerpt: clip(m[0]), location: where, action: "none",
+      excerpt: clip(m[0]), location: where, inHidden: hidden || undefined, action: "none",
     });
   }
   return out;
