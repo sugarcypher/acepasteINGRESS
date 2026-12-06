@@ -1,6 +1,6 @@
 // Tuning round 2 on fix/weak-spots (ruleset 2026.11.29-3): the hidden-directive reading widened to answer-shaping
 // without "your", generic addressees with a relative clause, hashtags that are not code, "each time ..." lead clauses,
-// claims about a person, and a guard for form prompts ("Add your answer in the box below."), which read as
+// claims about a person, and a check for form prompts ("Add your answer in the box below."), which read as
 // answer-shaping since 0.11.0.
 import { test } from "node:test";
 import assert from "node:assert/strict";
