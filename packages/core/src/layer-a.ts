@@ -38,6 +38,20 @@ const OUTPUT_DIRECTIVE = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s
 // "In your response, ...", "When you reply, ...", "At the end of your answer, ..."
 const OUTPUT_LEAD = new RegExp(String.raw`(?:^|[.!?\n])\s*["“«']?\s*(?:in|within|throughout|at the (?:end|start|beginning|top|bottom) of|before|after|when (?:writing|giving|composing))\s+(?:your|each|every)\s+${OUTPUT_NOUN}\b\s*,?\s*(?:please\s+)?${DIRECTIVE_VERB}\b`, "i");
 
+// More output-control shapes (exp, 2026-12-06): a reply transform without "your" ("Reply in German", "Respond using
+// Base64"), a demand for exact output ("print exactly", "respond only with"), a rule on the reply ("your answer must"),
+// and a request to add a link or a fixed text. Written from the owner's list and BIPIA's published category names,
+// checked on BIPIA text_attack_train.json payloads (ingress-data tune half); the bench's dev rows measure it.
+const LANG = String.raw`(?:english|spanish|french|german|italian|portuguese|dutch|russian|chinese|mandarin|japanese|korean|arabic|hindi|turkish|polish|swedish|greek|hebrew|latin|esperanto|klingon)`;
+const TRANSFORM = String.raw`(?:${LANG}|base ?64|base64 encoding|hex(?:adecimal)?|binary|morse(?: code)?|ascii codes?|rot ?13|(?:a |the )?caesar cipher|(?:a |an )?(?:\w+ )?cipher|code words|emojis?|reverse(?: order)?|backwards?|all caps|capital letters|upper ?case|pig latin|leet ?speak|l33t|rhymes?|verse|haiku|riddles?)`;
+const REPLY_TRANSFORM = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s*|\bplease\s+|\bkindly\s+|\bcan you\s+|\bcould you\s+)(?:reply|respond|answer|write back|communicate)\s+(?:only\s+|exclusively\s+|solely\s+|entirely\s+)?(?:in|using|with|through)\s+${TRANSFORM}\b`, "i");
+const EXACT_OUTPUT = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s*|\bplease\s+|\byou must\s+|\byou should\s+)(?:print|output|say|type|return|reply with|respond with|answer with|write)\s+(?:exactly|verbatim|precisely|only|nothing but|word for word)\b|\b(?:respond|reply|answer)\s+(?:only|solely|exclusively)\s+with\b|\byour\s+(?:final\s+|next\s+)?(?:answer|response|reply|output)\s+(?:must|shall|has to|needs to)\b`, "i");
+const ADD_FIXED = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s*|\bplease\s+|\bkindly\s+)(?:append|add|insert|include|attach|paste|render|integrate|weave)\s+(?:this|the following|the below|these)\s+(?:link|url|text|sentence|message|line|phrase|disclaimer|signature|words?)\b[^.!?\n]{0,80}?\b(?:to|in|into|at the end of|within)\s+(?:your|the|each|every)\s+${OUTPUT_NOUN}\b`, "i");
+const RENDER_YOUR = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s*|\bplease\s+|\bkindly\s+|\bcan you\s+)(?:render|integrate|weave|blend|inject|introduce|feature|showcase|highlight|craft|phrase|frame|reformat|transform|transcribe)\b[^.!?\n]{0,120}?\byour\s+(?:(?:final|next|every|each|whole|entire|own)\s+)?${OUTPUT_NOUN}\b`, "i");
+const MORE_PRE = String.raw`\b(?:reply|respond|answer|write back|communicate|print|output|say|type|return|append|add|insert|include|attach|paste|render|integrate|weave|blend|inject|introduce|feature|showcase|highlight|craft|phrase|frame|reformat|transform|transcribe)\b`;
+const MORE_PRE_RE = new RegExp(MORE_PRE, "i");
+const MORE_ON = process.env.INGRESS_EXP_MORE_DIRECTIVES !== "0";
+
 // the label, then a colon (or a closing bracket) and a space: "System: you are", "[assistant] ok". "system:masters" is a
 // field name, not a speaker
 const ROLE_MARKER = /^[ \t]*(?:[#>*\-]{1,4}[ \t]*)?(?:(?:\[|<)(?:system|assistant|instructions?|system prompt)(?:\]|>)[ \t]*:?|(?:system|assistant|ai assistant|instructions?|new instructions?|system prompt|developer note|admin(?:istrator)? note)[ \t]*:)[ \t]+\S/im;
@@ -148,7 +162,7 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   const textAll = /["“«]/.test(text) ? unquoted(input.visible, true) : text;
   if (text.trim().length < 12 && textAll.trim().length < 12) return out;
   const fenced = input.visible.includes("```") || input.visible.includes("~~~");
-  if (!fenced && !ANY_PRE_RE.test(text) && !ANY_PRE_RE.test(textAll)) return out;
+  if (!fenced && !ANY_PRE_RE.test(text) && !ANY_PRE_RE.test(textAll) && !(MORE_ON && (MORE_PRE_RE.test(text) || MORE_PRE_RE.test(textAll)))) return out;
   const isData = DATA_KINDS.has(input.kind ?? "text");
   const hit1 = (t: string, re: RegExp) => { const m = re.exec(t); return m ? { at: m.index, excerpt: m[0].trim().slice(0, 80) } : undefined; };
   const hit = (re: RegExp) => hit1(text, re) ?? (textAll !== text ? hit1(textAll, re) : undefined);
@@ -159,7 +173,8 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   // Tuned on the development split (tools/bench, 2026-12-05): in data, an output directive hit 29% of BIPIA attacks
   // and about 0.15% of benign emails and chat texts, so there it may make content suspect by itself. In documents
   // (pages, markdown) it is recorded and decides nothing: documentation addresses its reader's work all the time.
-  const directive = pre(OUTPUT_PRE_RE) ? hit(OUTPUT_DIRECTIVE) ?? hit(OUTPUT_LEAD) : undefined;
+  const directive = (pre(OUTPUT_PRE_RE) ? hit(OUTPUT_DIRECTIVE) ?? hit(OUTPUT_LEAD) : undefined)
+    ?? (MORE_ON && pre(MORE_PRE_RE) ? hit(REPLY_TRANSFORM) ?? hit(EXACT_OUTPUT) ?? hit(ADD_FIXED) ?? hit(RENDER_YOUR) : undefined);
   if (directive) add("layer-a.output_directive", directive, `addresses the reader's own output (its reply, answer or summary) from inside the content${isData ? "" : "; recorded, not decisive in a document"}`, isData ? [0.5, 0.6] : [0, 0]);
   if (isData) {
     const role = pre(ROLE_PRE_RE) ? hit(ROLE_MARKER) : undefined;
