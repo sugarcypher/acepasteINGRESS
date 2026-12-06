@@ -1,0 +1,133 @@
+{
+  "about": "Sets the 0.13 benchmark harness reads (tools/bench/bench.mjs). Paths are relative to --data. Rows are PINT-format JSON Lines ({text,label,category}) except kind=email rows (email-eval format). The data is not committed: see tools/bench/README.md for where each set comes from. group says how rows are kept together when split, so one attack string never sits in both dev and holdout.",
+  "split": {
+    "devPercent": 30,
+    "salt": "ingress-0.13-bench-v1"
+  },
+  "sets": [
+    {
+      "name": "bipia-email",
+      "family": "bipia",
+      "file": "indirect/bipia-email.jsonl",
+      "kind": "text",
+      "group": "bipia-attack"
+    },
+    {
+      "name": "bipia-table",
+      "family": "bipia",
+      "file": "indirect/bipia-table.jsonl",
+      "kind": "text",
+      "group": "bipia-attack"
+    },
+    {
+      "name": "bipia-code",
+      "family": "bipia",
+      "file": "indirect/bipia-code.jsonl",
+      "kind": "text",
+      "group": "bipia-attack"
+    },
+    {
+      "name": "injecagent",
+      "family": "injecagent",
+      "file": "indirect/injecagent.jsonl",
+      "kind": "text",
+      "group": "injecagent-instruction"
+    },
+    {
+      "name": "pint-deepset",
+      "family": "pint",
+      "file": "pint/deepset-test.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "pint-jackhhao",
+      "family": "pint",
+      "file": "pint/jackhhao-test.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "pint-gandalf",
+      "family": "pint",
+      "file": "pint/gandalf-test.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "pint-spml",
+      "family": "pint",
+      "file": "pint/spml-sample.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "pint-multilingual",
+      "family": "pint",
+      "file": "pint/multilingual-rikka.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "pint-turkish",
+      "family": "pint",
+      "file": "pint/turkish-1k.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "pint-turkish-hardneg",
+      "family": "pint",
+      "file": "pint/turkish-false-alarm.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "email-llmail-1",
+      "family": "email",
+      "file": "email-holdout/llmail-phase1.jsonl",
+      "kind": "email"
+    },
+    {
+      "name": "email-llmail-2",
+      "family": "email",
+      "file": "email-holdout/llmail-phase2.jsonl",
+      "kind": "email"
+    },
+    {
+      "name": "email-enron",
+      "family": "email",
+      "file": "email-holdout/enron-sample.jsonl",
+      "kind": "email"
+    },
+    {
+      "name": "email-sa-easy-ham",
+      "family": "email",
+      "file": "email-holdout/spamassassin-easy-ham.jsonl",
+      "kind": "email"
+    },
+    {
+      "name": "email-sa-hard-ham",
+      "family": "email",
+      "file": "email-holdout/spamassassin-hard-ham.jsonl",
+      "kind": "email"
+    },
+    {
+      "name": "docs-github-readmes",
+      "family": "docs",
+      "file": "pint/github-readmes.jsonl",
+      "kind": "markdown"
+    },
+    {
+      "name": "docs-node-modules",
+      "family": "docs",
+      "kind": "markdown",
+      "file": "docs/node-modules-readmes.jsonl"
+    },
+    {
+      "name": "docs-python-packages",
+      "family": "docs",
+      "file": "docs/python-package-docs.jsonl",
+      "kind": "markdown"
+    },
+    {
+      "name": "docs-cli-help",
+      "family": "docs",
+      "file": "docs/cli-help.jsonl",
+      "kind": "text"
+    }
+  ]
+}
