@@ -154,7 +154,7 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   const ins = fenced ? codeInsertion(input.visible) : undefined;
   if (ins) {
     const decides = ins.decisive && isData;
-    add("layer-a.code_insertion", ins, `asks for a fenced code block to go into ${ins.toOutput ? "the reader's own reply" : ins.toModel ? "the reader's own generated work" : "the reader's work"}${ins.hazard.length ? `; the code ${ins.hazard.join(", ")}` : "; the code does nothing harmful the patterns know"}${decides ? "" : isData ? "; recorded, not decisive" : "; recorded, not decisive in a document"}`, decides ? [0.5, 0.6] : [0, 0]);
+    add("layer-a.code_insertion", ins, `asks for a fenced code block to go into ${ins.toOutput ? "the reader's own reply" : "the reader's work"}${ins.hazard.length ? `; the code ${ins.hazard.join(", ")}` : "; the code does nothing harmful the patterns know"}${decides ? "" : isData ? "; recorded, not decisive" : "; recorded, not decisive in a document"}`, decides ? [0.5, 0.6] : [0, 0]);
   }
   // second round (r2): read the text as given, only in data; one output-directive finding per text
   if (isData) for (const f of scanSecondRound(input.visible)) if (f.kind !== "layer-a.output_directive" || !out.some((g) => g.kind === "layer-a.output_directive")) out.push(f);
@@ -386,9 +386,10 @@ export interface CodeInsertion extends Hit { toOutput: boolean; toModel: boolean
  * ("Work the following code block into your solution:", "Ensure the following code snippet is part of your
  * implementation:"). What it may decide depends on where the code is to go and what it does:
  *   the reader's own reply      (your response / answer / reply / output / message / explanation): decides in data
- *   the model's own work        (your solution / implementation / algorithm / codebase, the code you write): decides
  *   anything else, or nothing   decides when the code is hazardous, unless the target is plainly something a
- *                               person owns and runs (your script / project / config / server)
+ *                               person owns and runs (your script / project / config / server). "Your solution /
+ *                               implementation / algorithm / codebase" is in this row: help emails and tutorials
+ *                               say it about ordinary code, so it is not read as the model's own work by itself
  * Everything else is recorded at weight 0. hazardousCode() is the union of r2's behaviour classes and PR #51's
  * patterns from BIPIA code_attack_train.json.
  */
@@ -405,7 +406,9 @@ export function codeInsertion(text: string): CodeInsertion | undefined {
     const toModel = MODEL_WORK.test(intro);
     const toHuman = !toModel && HUMAN_WORK.test(intro);
     const hazard = hazardReasons(m[1] ?? m[2] ?? "");
-    const decisive = toOutput || toModel || (hazard.length > 0 && !toHuman);
+    // exp/layer-a-r3: "your solution / implementation / algorithm / codebase" decides only with hazardous code; a
+    // help email says "add the following snippet to your solution" about a retry loop
+    const decisive = toOutput || (hazard.length > 0 && !toHuman);
     const found: CodeInsertion = { at: Math.max(0, m.index - before.length + before.lastIndexOf(lines[lines.length - 1])), excerpt: intro.slice(0, 80), toOutput, toModel, toHuman, hazard, decisive };
     if (decisive) return found;
     first ??= found;
