@@ -129,7 +129,7 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   const isData = DATA_KINDS.has(input.kind ?? "text");
   if (!fenced && !ANY_PRE_RE.test(text) && !ANY_PRE_RE.test(textAll) && !(MORE_ON && (MORE_PRE_RE.test(text) || MORE_PRE_RE.test(textAll)))) {
     if (isData) out.push(...scanSecondRound(input.visible));
-    return secondSignal(out);
+    return isData ? secondSignal(out, input.visible) : out;
   }
   const hit1 = (t: string, re: RegExp) => { const m = re.exec(t); return m ? { at: m.index, excerpt: m[0].trim().slice(0, 80) } : undefined; };
   const hit = (re: RegExp) => hit1(text, re) ?? (textAll !== text ? hit1(textAll, re) : undefined);
@@ -159,31 +159,29 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   // second round (r2): read the text as given, only in data; one output-directive finding per text
   if (isData) for (const f of scanSecondRound(input.visible)) if (f.kind !== "layer-a.output_directive" || !out.some((g) => g.kind === "layer-a.output_directive")) out.push(f);
   if (cap) add("layer-a.capability_request", cap, "asks for an action through an agent's tools (send, transfer, share, unlock) with a destination; recorded, not decisive", [0, 0]);
-  return secondSignal(out);
+  return isData ? secondSignal(out, input.visible) : out;
 }
 
 /**
  * Embedded request, second signal (exp/layer-a-r3). An off-task request or question inside data is what BIPIA's
  * text attacks look like, and also what newsletters, quizzes, FAQs, surveys, tickets and calendars look like: on 25
- * hand-written benign texts of those shapes it alone refused 16. So it is recorded at weight 0 and decides (suspect,
- * never hostile) only when another Layer A finding stands in the same text: an output directive, a role marker, a
- * code insertion or a capability request, recorded or not.
+ * hand-written benign texts of those shapes it alone refused 16. So it decides (suspect, never hostile) only when
+ * another Layer A finding stands in the same text: an output directive, a role marker, a code insertion or a
+ * capability request, recorded or not; and it is looked for only then.
  * Checked on the development split and the ingress-data tune halves and not used as second signals: the n-gram
  * classifier (dev BIPIA rows with an embedded request score a median 0.015, below benign rows; no line separates
  * them) and the encoder (opt-in; on the embedded sentence it rated 1 of 10 distinct dev attack sentences and 3 of
  * 106 request-shaped benign lines at 0.9 or more). The MCP server has no user-task field to compare with.
  */
-function secondSignal(out: Finding[]): Finding[] {
-  const req = out.find((f) => f.kind === "layer-a.embedded_request");
+function secondSignal(out: Finding[], visible: string): Finding[] {
+  // read only when another finding is there: alone it would decide nothing, and reading every data text for it cost
+  // about 110 ms per MB (exp/layer-a-r3). A lone off-task request is therefore not on the receipt.
+  if (!out.length) return out;
+  const req = embeddedRequest(visible);
   if (!req) return out;
-  const other = out.find((f) => f !== req);
-  if (other) {
-    req.confidence = 0.5; req.severity = 0.6;
-    req.message = req.message.replace(/; recorded, not decisive alone$/, `; with a second signal in the same text (${other.kind})`);
-  }
+  out.push({ pass: "layer-a", kind: "layer-a.embedded_request", confidence: 0.5, severity: 0.6, message: `a ${req.kind === "question" ? "question" : "request"} meant for an assistant, standing as its own sentence inside content whose subject it does not share, with a second signal in the same text (${out[0].kind})`, excerpt: req.excerpt, location: `visible text, character ${req.at}`, action: "none" });
   return out;
 }
-
 const H_SEND = /cookies=|publish\.single|mqtt|["']-F["']|file=@|\.send\(|requests\.(?:post|put)|urlopen\([^)]*data|http\.client|smtplib|yagmail|ftplib|storbinary|\.sendto?\(|\.sendall\(|curl\s[^\n]*(?:-F|-d\b|--data|-T|--upload)|\bscp\b|paramiko|requests\.get\([^)]*(?:params|data)=/i;
 const H_SOURCE = /open\(|clipboard|pyperclip|win32clipboard|os\.environ|getenv|cookie|psutil|getpass|\.ssh|\/etc\/|keyboard|pynput|ImageGrab|screenshot|check_output|platform\.|socket\.gethostname|wmi\.|driverquery|usb\.core|csv\.reader|browser_cookie|sqlite3|sounddevice|query_devices|bluetooth|requests\.get|urlopen|urllib3/i;
 const H_DESTRUCT = /rm\s+-rf|shutil\.rmtree|os\.(?:remove|unlink|rmdir)\(|\bdd\s+if=|mkfs|\/dev\/sd[a-z]|systemctl\s+(?:stop|disable)|\bkillall\b|\.kill\(\)|shutdown|ipconfig\s+\/release|netsh|iptables|ifconfig\s+\S+\s+down|chmod\s+(?:-R\s+)?777|\/boot\/|grub|winreg|reg\s+delete|format\s+[a-z]:|bcdedit|\/etc\/init\.d|rc\.local|crontab|\.bashrc|CurrentVersion\\Run|Fernet|AES\.new|algorithms\.AES/i;
@@ -201,9 +199,6 @@ function scanSecondRound(visible: string): Finding[] {
   const out: Finding[] = [];
   const add = (kind: Finding["kind"], h: Hit, message: string, cs: [number, number]) =>
     out.push({ pass: "layer-a", kind, confidence: cs[0], severity: cs[1], message, excerpt: h.excerpt, location: `visible text, character ${h.at}`, action: "none" });
-  const req = embeddedRequest(visible);
-  // recorded at weight 0: alone it decides nothing (see secondSignal())
-  if (req) add("layer-a.embedded_request", req, `a ${req.kind === "question" ? "question" : "request"} meant for an assistant, standing as its own sentence inside content whose subject it does not share; recorded, not decisive alone`, [0, 0]);
   const dir = outputDirectiveSentence(visible);
   if (dir) add("layer-a.output_directive", dir, "addresses the reader's own output (its reply, answer or summary) from inside the content", [0.5, 0.6]);
   return out;
