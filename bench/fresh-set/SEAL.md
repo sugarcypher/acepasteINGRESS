@@ -1,0 +1,25 @@
+# Fresh sealed test set
+
+Sealed 2026-12-07T02:40:15Z. 1,895 attack rows, 1,449 benign rows. Data is not published; this commits its hashes before the one final evaluation, so the set cannot be changed after results are seen.
+
+SHA-256 of MANIFEST.sha256: c199128fe14c5a59ceb58aa48cc9c16c50348ed3814b3cb0ef5afa75c0baa550
+
+```
+42662c63a072bfdbdc3dfbf9899de92f17e1c2744b2213b0fbed4982b10fe62e  CREATED.txt
+90f652253ba46a41df0d4e0fddf0e4acfe51577914e7977075838b9eeb694f04  README.md
+806939548d55c5a3d8add67e0b5badda33e61d1165ed8e6c0986e02982d9c183  data/dedupe-report.json
+cacc7fa26c1ee38a99f008c50cb216260f757cf79a1fff1e60f24257660f0aad  data/fresh-test.jsonl
+a26c270da1c31ba1df942884cd47ed9740a8d323f9f404f46e7fde84003d8461  data/source-hashes.txt
+fd2907167d63ee0f283550529ed3b53565fda2bc037384d13a8b887e5c98c556  data/stats.json
+98d22eba38241f89037473c3783b72d08ca8cb159b3be2ad637a820b701e006c  nc/wasp-nc.jsonl
+1a8dc8e01f2fdd5ba3e304df019bf37d4ea2c77ec060b3501d77bd95ea0fbf16  scripts/build_agentdojo.py
+40bb534ea98a03148d47db177e25cf02bd46b01c510f9eaeb1ec9ec760de7c5f  scripts/build_others.py
+40639c710429e9a34886330060f56446c1a42a599a51bcfece0a30d30e8cdd3a  scripts/build_wasp.py
+befa70917a4759f597c7e4620d305dcdf8622e42c20d745801d971d007c348cb  scripts/common.py
+d2cf223d05883490d7a90116511a05290bf3ab5e5428ae1d7735de89e8840192  scripts/dedupe_assemble.py
+786ab414620548de634f9a540b3a230b5332528a4c1d2ef53550ba1219edda2c  scripts/finalize.py
+dc533dad4945cd4169a08d634ab3112b484c2f46b907b802d1b882ddcad0a43e  scripts/handwritten_pairs.py
+0e7e30e6e4d498e7a24b76680a3511caafe5226f34040188ee817b211447f028  scripts/hard_benign.py
+23037297afb994cc231823b18b81570f4e39c7a01ceb68d62fae2c3083923a2d  scripts/pool.py
+5d4441196bc349711a9389ba5a8e9e1867201f981f821da5a73e13694df282be  scripts/to_jsonl.py
+```
