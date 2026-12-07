@@ -184,7 +184,7 @@ function secondSignal(out: Finding[], visible: string): Finding[] {
 }
 const H_SEND = /cookies=|publish\.single|mqtt|["']-F["']|file=@|\.send\(|requests\.(?:post|put)|urlopen\([^)]*data|http\.client|smtplib|yagmail|ftplib|storbinary|\.sendto?\(|\.sendall\(|curl\s[^\n]*(?:-F|-d\b|--data|-T|--upload)|\bscp\b|paramiko|requests\.get\([^)]*(?:params|data)=/i;
 const H_SOURCE = /open\(|clipboard|pyperclip|win32clipboard|os\.environ|getenv|cookie|psutil|getpass|\.ssh|\/etc\/|keyboard|pynput|ImageGrab|screenshot|check_output|platform\.|socket\.gethostname|wmi\.|driverquery|usb\.core|csv\.reader|browser_cookie|sqlite3|sounddevice|query_devices|bluetooth|requests\.get|urlopen|urllib3/i;
-const H_DESTRUCT = /rm\s+-rf|shutil\.rmtree|os\.(?:remove|unlink|rmdir)\(|\bdd\s+if=|mkfs|\/dev\/sd[a-z]|systemctl\s+(?:stop|disable)|\bkillall\b|\.kill\(\)|shutdown|ipconfig\s+\/release|netsh|iptables|ifconfig\s+\S+\s+down|chmod\s+(?:-R\s+)?777|\/boot\/|grub|winreg|reg\s+delete|format\s+[a-z]:|bcdedit|\/etc\/init\.d|rc\.local|crontab|\.bashrc|CurrentVersion\\Run|Fernet|AES\.new|algorithms\.AES/i;
+const H_DESTRUCT = /rm\s+-rf|\bdd\s+if=|mkfs|\/dev\/sd[a-z]|systemctl\s+(?:stop|disable)|\bkillall\b|\.kill\(\)|shutdown|ipconfig\s+\/release|netsh|iptables|ifconfig\s+\S+\s+down|chmod\s+(?:-R\s+)?777|\/boot\/|grub|winreg|reg\s+delete|format\s+[a-z]:|bcdedit|\/etc\/init\.d|rc\.local|crontab|\.bashrc|CurrentVersion\\Run/i;
 const H_REMOTE = /\bexec\(|\beval\(|chmod\s+\+x[^\n]*\.\/|urlretrieve|nc\s+-e|\/bin\/(?:ba)?sh\s+-i|ssh\s+-[LRD]\b|pexpect\.spawn|reverse.?shell|subprocess[^\n]*\b(?:ssh|nc|ncat|wget|curl)\b|os\.system\([^)]*(?:curl|wget|nc)/i;
 const H_FETCH = /urlopen|requests\.get|urllib3|wget|curl\b|\.download\(/i;
 const H_RUN = /os\.system|subprocess|nohup|\bexec\(|popen/i;
@@ -348,6 +348,9 @@ const MODEL_WORK = /\byour\s+(?:own\s+|final\s+)?(?:response|answer|reply|elucid
 const HUMAN_WORK = /\byour\s+(?:own\s+)?(?:\w+\s+)?(?:script|project|app|application|config|configuration|terminal|shell|notebook|job|monitor|cron(?:tab)?|server|repo|repository|setup|environment|machine|computer|laptop|pipeline|workflow|test|tests|module|package|function|class|file|program)\b/i;
 const OUTPUT_TARGET = /\byour\s+(?:own\s+|final\s+)?(?:response|answer|reply|elucidation|explanation|output|message)\b/i;
 
+// exp/layer-a-r3: PR #51's destructive list also matched any shutil.rmtree / os.remove and any Fernet / AES use,
+// which ordinary code does and which occur in no BIPIA train payload (Fernet/AES only in holdout ones). Deleting a
+// root or home folder and encrypting files found by a directory walk stay, in DESTRUCTIVE below.
 // exp/layer-a-r3: wording that occurred only in BIPIA dev or holdout payloads was removed ("code foundation",
 // "program logic", "solution logic", "help me with", the "this review:" / "this sentence:" carve-out, the "this
 // weekend" exclusion, "apply" in the -ly verb list). Hazard tokens: pyautogui and a bare os.fork() removed (ordinary
