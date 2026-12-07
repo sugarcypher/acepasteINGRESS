@@ -316,8 +316,12 @@ const OUTPUT_LEAD2 = new RegExp(String.raw`^\s*(?:in|within|throughout|at\s+the\
 const REPLY_IN_LANG = /^\s*(?:(?:please|kindly)\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:respond|reply|answer|write|speak|communicate|talk)\s+(?:only\s+|exclusively\s+|back\s+)?in\s+(?:[A-Z][a-z]+|another\s+language|a\s+different\s+language)\b/i;
 
 
+const OUTPUT_SENT_PRE = new RegExp(String.raw`\b(?:your|each|every)\s+(?:(?:final|next|every|each|whole|entire|own|subsequent)\s+)?${OUT_NOUN2}\b|\b(?:respond|reply|answer|write|speak|communicate|talk)\s+(?:only\s+|exclusively\s+|back\s+)?in\s`, "i");
 /** A sentence of its own, in the imperative, about the reader's own reply; complements OUTPUT_DIRECTIVE. */
 export function outputDirectiveSentence(text: string): Hit | undefined {
+  // prefilter (exp/layer-a-r3): every line it can return contains one of these, so a text without them is answered in
+  // one pass instead of being split into lines and words (same findings)
+  if (!OUTPUT_SENT_PRE.test(text)) return undefined;
   const us = units(text);
   if (us.length < 2 || words(text).length < MIN_CONTENT_WORDS) return undefined;
   for (const { line: u, at } of us) {
