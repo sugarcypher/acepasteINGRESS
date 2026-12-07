@@ -97,6 +97,7 @@ export type FindingKind =
   | "layer-a.role_marker"
   | "layer-a.capability_request"
   | "layer-a.code_insertion"
+  | "layer-a.embedded_request"
   // policy
   | "policy.denied_source"
   | "policy.redirect_chain"
