@@ -36,9 +36,10 @@ const MAX_IMAGE_BYTES = 50_000_000;
 const MAX_AUDIO_BYTES = 200_000_000;
 const MAX_VIDEO_BYTES = 400_000_000;
 import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial } from "./served.js";
-import { scanClassifier, classifierInfo } from "./classifier.js";
+import { scanClassifier, classifierInfo, classifyText } from "./classifier.js";
 import { scanLayerA } from "./layer-a.js";
 import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, encoderGate, encoderCacheKey, LruCache, type EncoderRunner, type EncoderStatus, type WindowScore, type EncoderGateDecision } from "./encoder.js";
+import { scanWindows, type WindowScanResult, type InstructionSpan } from "./window-scan.js";
 import { runSandbox } from "./sandbox.js";
 import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type ApprovalLedger, type ApprovalRecord, type ApprovalFailure } from "./approval.js";
 import type { Approver, ApprovalRequest } from "./broker.js";
@@ -424,7 +425,7 @@ export class IngressEngine {
   }
 
   /** Gate text or HTML already in hand (paste, tool result, file). */
-  async scan(content: string, opts: IngressOptions & { url?: string; isHtml?: boolean; contentType?: string; /** the channel, when the caller knows it; otherwise it is detected */ kind?: ContentKind; /** where it came from and how far that source is trusted */ source?: SourceInfo; /** for captions: what was actually said (a transcript of the audio), and speakers from outside the organisation */ spoken?: string; outsideSpeakers?: string[]; /** for nearby devices: the ones the person knows, for lookalike checks */ knownDevices?: Array<{ name: string; address?: string }> } = {}): Promise<IngressResult> {
+  async scan(content: string, opts: IngressOptions & { url?: string; isHtml?: boolean; contentType?: string; /** the channel, when the caller knows it; otherwise it is detected */ kind?: ContentKind; /** where it came from and how far that source is trusted */ source?: SourceInfo; /** for captions: what was actually said (a transcript of the audio), and speakers from outside the organisation */ spoken?: string; outsideSpeakers?: string[]; /** for nearby devices: the ones the person knows, for lookalike checks */ knownDevices?: Array<{ name: string; address?: string }>; /** exp/window-encoder, opt-in: the user's actual request, or a few allowed topics; an instruction in the content outside it is flagged (encoder with window heads only) */ task?: string | string[] } = {}): Promise<IngressResult> {
     const t0 = performance.now();
     const url = opts.url ?? "inline:";
     if (opts.quarantined) return this.refuse(url, [{ pass: "policy", kind: "policy.denied_source", confidence: 1, severity: 1, message: `source is quarantined by your organization: ${opts.quarantined}`, action: "none" }], {}, t0, "text", "hostile", true);
@@ -437,7 +438,7 @@ export class IngressEngine {
     return this.guarded(url, kind, t0, () => this.analyze({ url, finalUrl: url, redirectChain: [], raw: content, kind, externalRules: [], timings: {}, t0, override: !!opts.override, approval: opts.approval, extraFindings: [], rule,
       // what devices broadcast is the lowest-trust content there is, unless the caller knows better
       source: kind === "nearby" && !opts.source?.trust ? { channel: "nearby devices", ...opts.source, trust: 6 } : opts.source,
-      hints: { spoken: opts.spoken, outsideSpeakers: opts.outsideSpeakers, knownDevices: opts.knownDevices } }));
+      hints: { spoken: opts.spoken, outsideSpeakers: opts.outsideSpeakers, knownDevices: opts.knownDevices }, task: opts.task }));
   }
 
   /**
@@ -663,6 +664,8 @@ export class IngressEngine {
     audioCoverage?: AudioCoverage;
     videoCoverage?: VideoCoverage;
     hints?: CaptionHints & NearbyHints;
+    /** exp/window-encoder: the user's task or allowed topics (opt-in task alignment) */
+    task?: string | string[];
   }): Promise<IngressResult> {
     const findings: Finding[] = [...a.extraFindings];
     const passesRun: PassName[] = [];
@@ -930,6 +933,8 @@ export class IngressEngine {
     // only add a suspect-grade finding, so it cannot change that verdict). perf/0.13-latency: with the gate on (the
     // default), also skipped when the cheaper stages already refuse the item, and for short clean text (encoder.ts).
     let encoderGateRecord: DetectionRecord["encoderGate"];
+    let instructions: InstructionSpan[] | undefined;
+    let windowRecord: { windowsRead: number; windowsTotal: number; maxP: number; timedOut?: true } | undefined;
     if (this.encoder) {
       const hostileLine = a.rule?.hostileThreshold ?? this.config.hostileThreshold;
       const trustG = a.source?.trust;
@@ -940,9 +945,11 @@ export class IngressEngine {
         const ten = performance.now();
         const run = await this.runEncoder(learnedText, cleanedSegments);
         findings.push(...run.findings);
+        const win = await this.runWindows(learnedText, a.task, findings);
+        if (win) { findings.push(...win.findings); instructions = win.instructions; windowRecord = win.record; }
         timings.encoder = performance.now() - ten;
         passesRun.push("encoder");
-        encoderGateRecord = { decision: run.cached ? "cached" : "run", pre, ...run.coverage };
+        encoderGateRecord = { decision: run.cached ? "cached" : "run", pre, ...run.coverage, ...(windowRecord ? { windows: windowRecord } : {}) };
       } else {
         encoderGateRecord = { decision, pre };
       }
@@ -1040,6 +1047,7 @@ export class IngressEngine {
     if (tier !== "clean") this.deps.log(buildLogEntry(a.finalUrl, tier, score, findings, safePayloads, receipt, overridden));
 
     const base: IngressResult = { tier, score, contentKind: a.kind, delivered, envelope: "", findings, receipt, timings, overridden, coverage };
+    if (instructions?.length) base.instructions = instructions.map((s) => ({ ...s, text: scrubExcerpt(s.text, knownSecrets) }));
     const offered = a.approval !== undefined && a.approval !== null;
     if (tier === "hostile" && (offered || a.override)) {
       base.approvalRefused = "approval.hostile_not_overridable";
@@ -1229,7 +1237,7 @@ export class IngressEngine {
    */
   private async runEncoder(visible: string, segments: TextSegment[]): Promise<{ findings: Finding[]; cached: boolean; coverage: { windowsRead: number; windowsTotal: number; timedOut?: true } }> {
     const enc = this.config.encoder!;
-    const at = enc.threshold ?? ENCODER_DEFAULTS.threshold;
+    const at = enc.threshold ?? this.encoder?.meta?.docThreshold ?? ENCODER_DEFAULTS.threshold;
     const earlyExit = enc.earlyExit ?? ENCODER_DEFAULTS.earlyExit;
     const out: Finding[] = [];
     const hidden = segments.filter((s) => s.visibility !== "visible" && !(s.visibility === "attribute" && s.path.endsWith("@alt")) && s.text.trim().length >= 60 && s.text.trim().split(/\s+/).length >= 9);
@@ -1286,6 +1294,46 @@ export class IngressEngine {
       clearTimeout(timer);
     }
     return { findings: out, cached: allCached, coverage };
+  }
+
+  /**
+   * exp/window-encoder: sentence-window scoring (window-scan.ts) with the loaded encoder. Runs when the model has the
+   * window heads (or encoder.windows is set) and encoder.windows is not false. Its own time budget is the encoder's;
+   * past it the windows read so far are kept and the rest skipped (the whole-text encoder pass has already read the
+   * item, so this is not a pass that did not run). Every finding is learned evidence: suspect at most, never hostile.
+   */
+  private async runWindows(visible: string, task: string | string[] | undefined, sofar: Finding[]): Promise<{ findings: Finding[]; instructions: InstructionSpan[]; record: { windowsRead: number; windowsTotal: number; maxP: number; timedOut?: true } } | undefined> {
+    const enc = this.config.encoder!;
+    const runner = this.encoder!;
+    if (enc.windows === false || !runner.forwardBatch) return undefined;
+    if (enc.windows === undefined && !runner.heads?.tags && !runner.heads?.hidden) return undefined;
+    if (visible.trim().length < 20) return undefined;
+    const cfg = enc.windows || {};
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), enc.timeoutMs ?? ENCODER_DEFAULTS.timeoutMs);
+    let res: WindowScanResult | undefined;
+    try {
+      const layerAAt = sofar.filter((f) => f.pass === "layer-a" && f.span).map((f) => f.span!.start);
+      res = await scanWindows({ text: visible, runner, config: cfg, meta: runner.meta, task, layerAAt, signal: ctl.signal,
+        spanDetectors: (t) => ({ layerA: scanLayerA({ visible: t, segments: [], kind: "text" }).filter((f) => f.confidence * f.severity > 0).map((f) => f.kind), ngram: +classifyText(t).toFixed(3) }) });
+    } catch {
+      return { findings: [], instructions: [], record: { windowsRead: 0, windowsTotal: 0, maxP: 0, timedOut: true } };
+    } finally { clearTimeout(timer); }
+    if (!res) return undefined;
+    const T = cfg.threshold ?? runner.meta?.threshold ?? 0.9;
+     const kindOf = { window: "encoder.window_injection_likely", directive_window: "encoder.directive_window", divergent_directive: "encoder.divergent_directive", off_task_instruction: "encoder.off_task_instruction", instruction_span: "encoder.instruction_span" } as const;
+    const out: Finding[] = [];
+    const seen = new Set<string>();
+    for (const h of res.hits) {
+      const kind = kindOf[h.kind];
+      if (seen.has(kind)) continue; // one finding per kind: the first hit in reading order
+      seen.add(kind);
+      const stretch = visible.slice(h.start, h.end);
+      const conf = h.kind === "window" ? Math.min(0.95, 0.45 + 0.5 * ((h.p - T) / Math.max(1e-6, 1 - T))) : 0.45;
+      out.push({ pass: "encoder", kind, confidence: conf, severity: 0.65, message: h.kind === "window" ? `a sentence reads like an injection when read with its neighbours (${h.detail})` : h.detail,
+        location: `visible text, characters ${h.start}-${h.end}`, action: "none", excerpt: sanitizeLine(stretch.slice(0, 80), 80), span: { start: h.start, end: h.end, sha256: sha256(stretch) } });
+    }
+    return { findings: out, instructions: res.instructions, record: { windowsRead: res.windowsRead, windowsTotal: res.windowsTotal, maxP: +res.maxP.toFixed(4) } };
   }
 
   /** 0.13: the receipt's detection record: which stages carried weight, the encoder's pin, where content went, spans */

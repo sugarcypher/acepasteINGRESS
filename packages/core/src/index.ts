@@ -136,3 +136,8 @@ export type { Keyring, KeyringEntry, KeyStatus, KeyringVerdict, LoadedKey, Gener
 export { loadEncoder, checkEncoderConfig, encoderMode, fileSha256, askRemote, redactForRemote, EncoderConfigError, ENCODER_DEFAULTS, ENCODER_GATE_DEFAULTS, encoderGate, encoderCacheKey, planWindows, windows as encoderWindows, LruCache, encoderConfigFromEnv, type EncoderConfig, type EncoderGateConfig, type EncoderGateDecision, type ScoreOptions, type EncoderStatus, type EncoderRunner, type RemoteDetectorConfig, type WindowScore } from "./encoder.js";
 export { UnigramTokenizer } from "./encoder-tokenizer.js";
 export { scanLayerA } from "./layer-a.js";
+// exp/window-encoder: sentence-window scoring, the command extractor and the output canary
+export { scanWindows, pickCentres, divergence as windowDivergence, WINDOW_DEFAULTS, type WindowConfig, type WindowMeta, type InstructionSpan, type WindowScanResult, type WindowHit, type SentenceFeature } from "./window-scan.js";
+export { extractCommands, splitSentences, flaggedCommand, type Command, type Sentence } from "./commands.js";
+export { makeCanary, withCanary, checkCanary, type Canary, type CanaryCheck } from "./canary.js";
+export type { WindowForward } from "./encoder.js";
