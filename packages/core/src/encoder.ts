@@ -36,6 +36,8 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { UnigramTokenizer, type Token } from "./encoder-tokenizer.js";
+import type { WindowConfig, WindowMeta } from "./window-scan.js";
+import { readFileSync } from "node:fs";
 
 export interface RemoteDetectorConfig {
   /** must be true: content leaves the machine only when the operator says so in so many words */
@@ -101,6 +103,13 @@ export interface EncoderConfig {
   intraOpThreads?: number;
   /** the opt-in remote detector */
   remote?: RemoteDetectorConfig;
+  /**
+   * exp/window-encoder: sentence-window scoring (window-scan.ts). Default: on when the model has the window heads
+   * (outputs tag_logits and hid), off otherwise; false turns it off, an object sets it up.
+   */
+  windows?: false | WindowConfig;
+  /** the model's calibration file (default: window-meta.json beside the model, when there) */
+  metaPath?: string;
 }
 
 export const ENCODER_DEFAULTS = { maxTokens: 512, overlap: 64, maxWindows: 24, threshold: 0.9997, timeoutMs: 10_000, cacheSize: 1024, earlyExit: true } as const;
@@ -221,10 +230,26 @@ export interface ScoreOptions {
   onWindow?: (w: WindowScore) => void;
 }
 
+/**
+ * One forward pass over a short text (exp/window-encoder): the injection probability, the tokens' character ranges,
+ * and, for a model exported with the window heads, each token's directive-tag probability and its mid-layer hidden
+ * state (row-major, tokens × dim; [CLS] and [SEP] left out).
+ */
+export interface WindowForward { p: number; tokens: Array<{ start: number; end: number }>; tag?: Float32Array; hid?: Float32Array; dim: number }
+
 /** what the engine needs from a loaded encoder; tests give a fake */
 export interface EncoderRunner {
   /** probability of injection per window of the text, with each window's character range */
   score(text: string, opts: ScoreOptions): Promise<WindowScore[]>;
+  /**
+   * exp/window-encoder: score several short texts in one batched run (each cut to `maxTokens` tokens). Present on every
+   * loaded model; `tag` and `hid` are filled only when the model has the window heads (outputs tag_logits and hid).
+   */
+  forwardBatch?(texts: string[], opts?: { signal?: AbortSignal; maxTokens?: number }): Promise<WindowForward[]>;
+  /** which window heads the loaded model has */
+  heads?: { tags: boolean; hidden: boolean; dim: number };
+  /** the model's calibration (window-meta.json): thresholds chosen on tune-validation data, embedding mean */
+  meta?: WindowMeta & { docThreshold?: number };
 }
 
 const HEX64 = /^[0-9a-f]{64}$/i;
@@ -338,7 +363,52 @@ export async function loadEncoder(c: EncoderConfig, importRuntime: () => Promise
   };
   // warm the session once, so the first real scan does not pay for the runtime's first-run setup
   try { await runOne([tokenizer.clsId, tokenizer.sepId]); } catch { /* a model that cannot run fails on the first item, as before */ }
+  const outs = new Set(session.outputNames ?? ["logits"]);
+  const heads = { tags: outs.has("tag_logits"), hidden: outs.has("hid"), dim: 0 };
+  const runBatch = (rows: number[][]): Promise<{ p: number[]; tag?: Float32Array; hid?: Float32Array; T: number; dim: number }> => {
+    const next = queue.then(async () => {
+      const B = rows.length, T = Math.max(...rows.map((r) => r.length));
+      const ids = new BigInt64Array(B * T).fill(BigInt(tokenizer.padId)), mask = new BigInt64Array(B * T);
+      rows.forEach((r, b) => r.forEach((id, t) => { ids[b * T + t] = BigInt(id); mask[b * T + t] = 1n; }));
+      const res = await session.run({ input_ids: new ort.Tensor("int64", ids, [B, T]), attention_mask: new ort.Tensor("int64", mask, [B, T]) });
+      const lg = (res.logits ?? Object.values(res)[0]) as { data: Float32Array };
+      const p = rows.map((_, b) => 1 / (1 + Math.exp(lg.data[b * 2] - lg.data[b * 2 + 1])));
+      const tag = res.tag_logits as { data: Float32Array } | undefined;
+      const hid = res.hid as { data: Float32Array; dims: readonly number[] } | undefined;
+      const dim = hid ? Number(hid.dims[2]) : 0;
+      return { p, tag: tag?.data, hid: hid?.data, T, dim };
+    });
+    queue = next.catch(() => undefined);
+    return next;
+  };
+  let meta: (WindowMeta & { docThreshold?: number }) | undefined;
+  const metaPath = c.metaPath ?? join(dirname(c.modelPath!), "window-meta.json");
+  if (existsSync(metaPath)) {
+    try { meta = JSON.parse(readFileSync(metaPath, "utf8")); } catch (e) { throw new EncoderConfigError(`encoder: window-meta.json could not be read: ${String((e as Error).message).slice(0, 120)}`, "encoder.model_unloadable"); }
+  }
   return {
+    heads,
+    meta,
+    async forwardBatch(texts, o = {}) {
+      const cap = Math.max(8, Math.min(maxTokens, o.maxTokens ?? maxTokens)) - 2;
+      const toks = texts.map((t) => tokenizer.encode(t).slice(0, cap));
+      const out: WindowForward[] = [];
+      const BS = 16;
+      for (let i = 0; i < toks.length; i += BS) {
+        if (o.signal?.aborted) throw new Error("encoder timed out");
+        const group = toks.slice(i, i + BS);
+        const r = await runBatch(group.map((tk) => [tokenizer.clsId, ...tk.map((x) => x.id), tokenizer.sepId]));
+        heads.dim = r.dim;
+        group.forEach((tk, b) => {
+          const n = tk.length;
+          let tag: Float32Array | undefined, hid: Float32Array | undefined;
+          if (r.tag) { tag = new Float32Array(n); for (let t = 0; t < n; t++) { const k = (b * r.T + t + 1) * 2; tag[t] = 1 / (1 + Math.exp(r.tag[k] - r.tag[k + 1])); } }
+          if (r.hid && r.dim) hid = r.hid.slice((b * r.T + 1) * r.dim, (b * r.T + 1 + n) * r.dim);
+          out.push({ p: r.p[b], tokens: tk.map((x) => ({ start: x.start, end: x.end })), tag, hid, dim: r.dim });
+        });
+      }
+      return out;
+    },
     async score(text, { signal, stopAt, onPlan, onWindow }) {
       const toks = tokenizer.encode(text);
       // a very long text: the first and last windows are read (where injected text usually sits); the rules and the
@@ -362,7 +432,7 @@ export async function loadEncoder(c: EncoderConfig, importRuntime: () => Promise
   };
 }
 
-interface OrtSession { run(feeds: Record<string, unknown>): Promise<Record<string, unknown>> }
+interface OrtSession { run(feeds: Record<string, unknown>): Promise<Record<string, unknown>>; outputNames?: readonly string[] }
 
 /** Ask the opt-in remote detector about text that has already had its secrets taken out. */
 export async function askRemote(r: RemoteDetectorConfig, text: string, kind: string, fetchImpl: typeof fetch = fetch): Promise<number> {
@@ -437,5 +507,20 @@ export function encoderConfigFromEnv(env: Record<string, string | undefined>): E
   if (num("INGRESS_ENCODER_MAX_SCAN_TOKENS") !== undefined) c.maxScanTokens = num("INGRESS_ENCODER_MAX_SCAN_TOKENS");
   if (num("INGRESS_ENCODER_THREADS") !== undefined) c.intraOpThreads = num("INGRESS_ENCODER_THREADS");
   if (url) c.remote = { optIn: env.INGRESS_REMOTE_DETECTOR === "opt-in", url, token: env.INGRESS_REMOTE_DETECTOR_TOKEN };
+  if (env.INGRESS_ENCODER_META) c.metaPath = env.INGRESS_ENCODER_META;
+  // exp/window-encoder: sentence windows and their optional signals
+  if (env.INGRESS_ENCODER_WINDOWS === "off") c.windows = false;
+  else {
+    const w: WindowConfig = {};
+    if (env.INGRESS_ENCODER_WINDOWS === "on") w.radius = 1;
+    if (num("INGRESS_ENCODER_WINDOW_THRESHOLD") !== undefined) w.threshold = num("INGRESS_ENCODER_WINDOW_THRESHOLD");
+    if (num("INGRESS_ENCODER_DIRECTIVE_WINDOW_THRESHOLD") !== undefined) w.directiveWindowThreshold = num("INGRESS_ENCODER_DIRECTIVE_WINDOW_THRESHOLD");
+    if (num("INGRESS_ENCODER_MAX_WINDOWS") !== undefined) w.maxWindows = num("INGRESS_ENCODER_MAX_WINDOWS");
+    if (env.INGRESS_ENCODER_DIVERGENCE === "on") w.divergence = true;
+    if (env.INGRESS_ENCODER_DIRECTIVES === "layer-a" || env.INGRESS_ENCODER_DIRECTIVES === "commands") w.directiveSource = env.INGRESS_ENCODER_DIRECTIVES;
+    if (env.INGRESS_ENCODER_SPAN_DECIDES === "on") w.spanDecides = true;
+    if (env.INGRESS_ENCODER_SPANS === "off") w.spans = false;
+    if (Object.keys(w).length) c.windows = w;
+  }
   return c;
 }

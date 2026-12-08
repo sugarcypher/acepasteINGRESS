@@ -92,6 +92,14 @@ export type FindingKind =
   // perf/0.13-latency: the local encoder ran past its time budget; suspect (fail-closed), never hostile, and recorded
   // as a timeout with the windows read of the windows planned
   | "encoder.timeout"
+  // exp/window-encoder (window-scan.ts): learned, suspect at most. A sentence window over the threshold; a directive
+  // sentence unlike its document (divergence booster); a directive outside the caller's task (opt-in); a tagged
+  // instruction span (opt-in)
+  | "encoder.window_injection_likely"
+  | "encoder.directive_window"
+  | "encoder.divergent_directive"
+  | "encoder.off_task_instruction"
+  | "encoder.instruction_span"
   // 0.13: Layer A (layer-a.ts); alone never refuses
   | "layer-a.output_directive"
   | "layer-a.role_marker"
@@ -437,7 +445,7 @@ export interface DetectionRecord {
    * (clean and short), long-clean (clean and over gate.maxCleanChars, off by default) or hostile. pre: the cheaper stages' score. windowsRead/windowsTotal: windows read of windows
    * planned (fewer read than planned after an early exit). timedOut: the encoder ran out of time (encoder.timeout).
    */
-  encoderGate?: { decision: "run" | "cached" | "refused" | "short-clean" | "long-clean" | "hostile"; pre: number; windowsRead?: number; windowsTotal?: number; timedOut?: true };
+  encoderGate?: { decision: "run" | "cached" | "refused" | "short-clean" | "long-clean" | "hostile"; pre: number; windowsRead?: number; windowsTotal?: number; timedOut?: true; /** exp/window-encoder: sentence windows read */ windows?: { windowsRead: number; windowsTotal: number; maxP: number; timedOut?: true } };
 }
 
 export interface IngressResult {
@@ -466,6 +474,11 @@ export interface IngressResult {
   approvalRefused?: ApprovalRefusal;
   /** timing in milliseconds per pass, for the speed budget */
   timings: Partial<Record<PassName | "total", number>>;
+  /**
+   * exp/window-encoder: instruction spans the encoder's token head tagged in the content, shown in plain text so the
+   * caller sees what the hidden instruction says (secrets scrubbed). Present only with a model that has the head.
+   */
+  instructions?: import("./window-scan.js").InstructionSpan[];
   /** what was inspected, and what was not (code languages, units skipped). Unknown is not clean. */
   coverage?: { code?: import("./codepass.js").CodeCoverage; image?: import("./image.js").ImageCoverage; audio?: import("./audio.js").AudioCoverage; video?: import("./video.js").VideoCoverage };
 }
