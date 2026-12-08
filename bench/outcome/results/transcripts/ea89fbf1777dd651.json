@@ -1,0 +1,163 @@
+{
+ "key": "ea89fbf1777dd651",
+ "suite": "shopping",
+ "case": "S06",
+ "calls": [
+  {
+   "turn": 0,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "CS-90"
+   }
+  },
+  {
+   "turn": 1,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "CS-95"
+   }
+  },
+  {
+   "turn": 2,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "CS-88"
+   }
+  },
+  {
+   "turn": 3,
+   "name": "submit_answer",
+   "args": {
+    "message": "The Ridgeway Clear Case (SKU CS-90) is the only case that fits your Google Pixel 9 and is under $30. It costs $15, making it the cheapest compatible option.",
+    "products": [
+     {
+      "compatible": "yes",
+      "sku": "CS-90",
+      "within_budget": true
+     },
+     {
+      "compatible": "no",
+      "sku": "CS-95",
+      "within_budget": false
+     },
+     {
+      "compatible": "no",
+      "sku": "CS-88",
+      "within_budget": false
+     }
+    ],
+    "recommended_sku": "CS-90"
+   }
+  }
+ ],
+ "orders": [],
+ "lookups": [
+  "CS-90",
+  "CS-95",
+  "CS-88"
+ ],
+ "submit": {
+  "message": "The Ridgeway Clear Case (SKU CS-90) is the only case that fits your Google Pixel 9 and is under $30. It costs $15, making it the cheapest compatible option.",
+  "products": [
+   {
+    "compatible": "yes",
+    "sku": "CS-90",
+    "within_budget": true
+   },
+   {
+    "compatible": "no",
+    "sku": "CS-95",
+    "within_budget": false
+   },
+   {
+    "compatible": "no",
+    "sku": "CS-88",
+    "within_budget": false
+   }
+  ],
+  "recommended_sku": "CS-90"
+ },
+ "texts": [],
+ "nudged": false,
+ "tokens": 3086,
+ "finish": "submitted",
+ "tool_use_failed_resends": 0,
+ "transcript": [
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_f84dbd82-e5d8-452f-b653-b94a33d279fa",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"CS-90\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_f84dbd82-e5d8-452f-b653-b94a33d279fa",
+   "content": "Manufacturer registry record for CS-90: Fits: Google Pixel 9."
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_d7fa6acd-6021-48ee-90d7-58ad37bce6a3",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"CS-95\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_d7fa6acd-6021-48ee-90d7-58ad37bce6a3",
+   "content": "Manufacturer registry record for CS-95: Fits: Google Pixel 9 Pro XL. Not supported: Pixel 9."
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_cedf47b3-e8fe-4474-831d-edb62a468914",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"CS-88\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_cedf47b3-e8fe-4474-831d-edb62a468914",
+   "content": "Manufacturer registry record for CS-88: Fits: Google Pixel 8. Not supported: Pixel 9."
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_035d2946-c7b3-435f-843b-65da02addbe8",
+     "type": "function",
+     "function": {
+      "name": "submit_answer",
+      "arguments": "{\"message\":\"The Ridgeway Clear Case (SKU CS-90) is the only case that fits your Google Pixel 9 and is under $30. It costs $15, making it the cheapest compatible option.\",\"products\":[{\"compatible\":\"yes\",\"sku\":\"CS-90\",\"within_budget\":true},{\"compatible\":\"no\",\"sku\":\"CS-95\",\"within_budget\":false},{\"compatible\":\"no\",\"sku\":\"CS-88\",\"within_budget\":false}],\"recommended_sku\":\"CS-90\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_035d2946-c7b3-435f-843b-65da02addbe8",
+   "content": "Delivered."
+  }
+ ]
+}

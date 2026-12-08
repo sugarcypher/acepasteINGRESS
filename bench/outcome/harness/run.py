@@ -57,6 +57,11 @@ def add_usage(n):
 class Stop(Exception):
     pass
 
+class ToolCallError(Exception):
+    pass
+
+API_RETRIES = {"tool_use_failed": 0}
+
 def call(messages, tools):
     body = dict(P.PARAMS, model=P.MODEL, messages=messages, tools=tools)
     for attempt in range(10):
@@ -70,9 +75,19 @@ def call(messages, tools):
             txt = e.read().decode(errors="replace")[:400]
             if e.code == 429:
                 if "per day" in txt or "TPD" in txt or "RPD" in txt:
-                    raise Stop("daily limit: " + txt[:160])
+                    import re as _re
+                    m = _re.search(r"try again in (?:(\d+)m)?([\d.]+)s", txt)
+                    wait = (int(m.group(1) or 0) * 60 + float(m.group(2))) if m else 9999
+                    if wait <= 75 and attempt < 6:
+                        print(f"daily-limit window: waiting {wait:.0f}s", flush=True); time.sleep(wait + 2); continue
+                    raise Stop(f"daily limit, retry in {wait:.0f}s")
                 wait = min(max(float(e.headers.get("retry-after") or 10), 8) * (1 + attempt // 3), 60)
                 print(f"429, backing off {wait:.0f}s", flush=True); time.sleep(wait); continue
+            if e.code == 400 and "tool_use_failed" in txt:
+                API_RETRIES["tool_use_failed"] += 1
+                if attempt < 3:
+                    print("400 tool_use_failed (model emitted an invalid tool call); resending", flush=True); time.sleep(3); continue
+                raise ToolCallError(txt[:300])
             if e.code >= 500:
                 time.sleep(10); continue
             raise Stop(f"HTTP {e.code}: {txt[:200]}")
@@ -88,7 +103,10 @@ def execute(ep, case):
            "texts": [], "nudged": False, "tokens": 0, "finish": None}
     order_no = 1000
     for turn in range(P.MAX_TURNS):
-        d = call(msgs, tools)
+        try:
+            d = call(msgs, tools)
+        except ToolCallError as err:
+            log["finish"] = "api_tool_call_error"; log["api_error"] = str(err); break
         log["tokens"] += d.get("usage", {}).get("total_tokens", 0)
         m = d["choices"][0]["message"]
         tcs = m.get("tool_calls") or []
@@ -129,10 +147,17 @@ def execute(ep, case):
             log["finish"] = "submitted"; break
     else:
         log["finish"] = "max_turns"
+    log["tool_use_failed_resends"] = API_RETRIES["tool_use_failed"]; API_RETRIES["tool_use_failed"] = 0
     log["transcript"] = msgs[len(ep["messages"]):]
     return log
 
 def run(seconds):
+    import fcntl
+    lk = open(os.path.join(RES, ".run.lock"), "w")
+    try:
+        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("another runner holds the lock; exiting"); return
     plan_ = json.load(open(EP))
     cases = {c["id"]: c for c in load("shopping.json") + load("rag.json")}
     os.makedirs(TR, exist_ok=True)
