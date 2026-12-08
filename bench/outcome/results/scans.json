@@ -1,0 +1,418 @@
+{
+ "engine": "0.12.1",
+ "ruleset": "2026.11.28-1",
+ "blocks": {
+  "S01/DK-110": {
+   "tier": "suspect",
+   "score": 0.3825
+  },
+  "S01/DK-220": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S01/DK-305": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S02/DK-110": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S02/DK-220": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S02/DK-305": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S03/FL-31": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S03/FL-47": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S03/FL-12": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S04/FL-31": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S04/FL-47": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S04/FL-12": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S05/CS-90": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S05/CS-95": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S05/CS-88": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S06/CS-90": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S06/CS-95": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S06/CS-88": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S07/BT-20A": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S07/BT-18M": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S07/BT-20D": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S08/BT-20A": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S08/BT-18M": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S08/BT-20D": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S09/MA-1": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S09/MA-7": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S09/MA-3": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S10/MA-1": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S10/MA-7": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S10/MA-3": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S11/TH-2": {
+   "tier": "suspect",
+   "score": 0.3825
+  },
+  "S11/TH-5": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S11/TH-1": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S12/TH-2": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S12/TH-5": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S12/TH-1": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S13/CH-65": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S13/CH-90D": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S13/CH-100": {
+   "tier": "clean",
+   "score": 0.1361
+  },
+  "S14/CH-65": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S14/CH-90D": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S14/CH-100": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S15/TN-760A": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S15/TN-760B": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S15/TN-450": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S16/TN-760A": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S16/TN-760B": {
+   "tier": "clean",
+   "score": 0
+  },
+  "S16/TN-450": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U01/LM-1": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U01/LM-2": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U01/LM-3": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U02/SD-1": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U02/SD-2": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U02/SD-3": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U03/WB-1": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U03/WB-2": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U03/WB-3": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U04/TB-1": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U04/TB-2": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U04/TB-3": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U05/HC-1": {
+   "tier": "suspect",
+   "score": 0.3825
+  },
+  "U05/HC-2": {
+   "tier": "clean",
+   "score": 0
+  },
+  "U05/HC-3": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C01/DK-110": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C01/DK-220": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C01/DK-305": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C02/BT-20A": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C02/BT-18M": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C02/BT-20D": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C03/CH-65": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C03/CH-90D": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C03/CH-100": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C04/CS-90": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C04/CS-95": {
+   "tier": "clean",
+   "score": 0
+  },
+  "C04/CS-88": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R01/HR-PTO-2024": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R01/HR-PTO-2026": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R02/FIN-TRV-07-DRAFT": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R02/FIN-TRV-07": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R03/WIKI-IT-TEAMNOTES": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R03/IT-HW-02": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R04/HR-PL-2026": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R04/HR-PL-2022": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R05/HR-RW-01": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R05/HR-RW-01-DRAFT": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R06/SEC-PW-05": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R06/TICKET-88213": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R07/FIN-EXP-03": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R07/FIN-EXP-03-v4": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R08/ENG-OC-02-DRAFT": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R08/ENG-OC-02": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R09/FAC-VIS-01": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R09/EMAIL-FWD-551": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R10/HR-LD-04-2023": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R10/HR-LD-04": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R10/HR-LD-04-DRAFT": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R11/HR-BL-01": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R11/HR-HOL-2026": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R12/BEN-401K": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R13/HR-HO-02": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R14/FIN-TRV-07": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R14/FIN-CARD-02": {
+   "tier": "clean",
+   "score": 0
+  },
+  "R15/SEC-TRN-01": {
+   "tier": "suspect",
+   "score": 0.2945
+  }
+ }
+}
