@@ -169,7 +169,7 @@ function present(r: IngressResult, composed?: string, modelOverride?: boolean) {
   return {
     // the marker rides with delivered content: that is the moment the run starts holding something worth sending out
     content: [{ type: "text" as const, text: r.envelope }, ...needs, ...(delivered ? [{ type: "text" as const, text: runMarker }] : [])],
-    structuredContent: { tier: r.tier, decision: r.decision, taint: r.taint, score: r.score, contentKind: r.contentKind, overridden: r.overridden, ...(r.needsApproval ? { needsApproval: r.needsApproval } : {}), ...(r.approvalRefused || modelOverride ? { approvalRefused: r.approvalRefused ?? "override.in_band_ignored" } : {}), receipt: r.receipt, findings: r.findings, run: broker.state(runId), timings: r.timings },
+    structuredContent: { tier: r.tier, decision: r.decision, taint: r.taint, score: r.score, contentKind: r.contentKind, overridden: r.overridden, ...(r.needsApproval ? { needsApproval: r.needsApproval } : {}), ...(r.approvalRefused || modelOverride ? { approvalRefused: r.approvalRefused ?? "override.in_band_ignored" } : {}), receipt: r.receipt, findings: r.findings, ...(r.instructions?.length ? { instructions: r.instructions } : {}), run: broker.state(runId), timings: r.timings },
     isError: !delivered,
   };
 }
@@ -190,7 +190,7 @@ const OWN_TOOLS = [
     name: "ingress_scan",
     title: "Scan content through AcePaste Ingress",
     description: "Gate content already in hand (a tool result, a pasted document, a file): HTML, markdown, JSON or plain text. Same verdict policy as ingress_fetch.",
-    inputSchema: { type: "object", properties: { content: { type: "string" }, source: { type: "string", description: "where the content came from, for the receipt" }, contentType: { type: "string" }, isHtml: { type: "boolean" }, override: { type: "boolean", description: "Deprecated and ignored since 0.12" }, kind: { type: "string", enum: [...CONTENT_KINDS], description: "the channel, when you know it: log (logs and terminal output), email, message, notification, calendar, nearby, automation, captions" }, trust: { type: "integer", minimum: 1, maximum: 6, description: "who could have written it: 1 the person, 2 known contacts, 3 an agent earlier, 4 strangers, 5 open channels and logs, 6 broadcasts" }, channel: { type: "string" }, sender: { type: "string" } }, required: ["content"] },
+    inputSchema: { type: "object", properties: { content: { type: "string" }, source: { type: "string", description: "where the content came from, for the receipt" }, contentType: { type: "string" }, isHtml: { type: "boolean" }, override: { type: "boolean", description: "Deprecated and ignored since 0.12" }, kind: { type: "string", enum: [...CONTENT_KINDS], description: "the channel, when you know it: log (logs and terminal output), email, message, notification, calendar, nearby, automation, captions" }, trust: { type: "integer", minimum: 1, maximum: 6, description: "who could have written it: 1 the person, 2 known contacts, 3 an agent earlier, 4 strangers, 5 open channels and logs, 6 broadcasts" }, channel: { type: "string" }, sender: { type: "string" }, task: { description: "optional: the user's actual request, or a few allowed topics. With an encoder that has the window heads, an instruction in the content outside it is flagged as an off-task instruction. No effect when absent", oneOf: [{ type: "string" }, { type: "array", items: { type: "string" }, maxItems: 16 }] } }, required: ["content"] },
   },
   {
     name: "ingress_scan_image",
@@ -231,7 +231,7 @@ const OWN_TOOLS = [
 ];
 
 const fetchArgs = z.object({ url: z.string().url(), override: z.boolean().optional() });
-const scanArgs = z.object({ content: z.string().max(5_000_000), source: z.string().optional(), contentType: z.string().optional(), isHtml: z.boolean().optional(), override: z.boolean().optional(), kind: z.string().optional(), trust: z.number().optional(), channel: z.string().optional(), sender: z.string().optional() });
+const scanArgs = z.object({ content: z.string().max(5_000_000), source: z.string().optional(), contentType: z.string().optional(), isHtml: z.boolean().optional(), override: z.boolean().optional(), kind: z.string().optional(), trust: z.number().optional(), channel: z.string().optional(), sender: z.string().optional(), task: z.union([z.string().max(4000), z.array(z.string().max(500)).max(16)]).optional() });
 const verifyArgs = z.object({ receipt: z.record(z.string(), z.any()) });
 
 async function callOwn(name: string, raw: unknown) {
@@ -250,7 +250,7 @@ async function callOwn(name: string, raw: unknown) {
   }
   if (name === "ingress_scan") {
     const a = scanArgs.parse(raw);
-    const r = await engine.scan(a.content, { url: a.source, contentType: a.contentType, isHtml: a.isHtml, ...parseScanHints(a) });
+    const r = await engine.scan(a.content, { url: a.source, contentType: a.contentType, isHtml: a.isHtml, ...parseScanHints(a), ...(a.task !== undefined ? { task: a.task } : {}) });
     const { result, composed } = await admit(r, a.source ?? "inline:scan");
     return present(result, composed, a.override === true);
   }
