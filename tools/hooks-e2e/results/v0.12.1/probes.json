@@ -1,0 +1,62 @@
+{
+  "label": "v0.12.1",
+  "repo": "/workspace/work/ingress-hooks-e2e",
+  "generatedAt": "2026-12-08T06:29:46.615Z",
+  "probes": {
+    "verdict": {
+      "what": "the in-process engine's verdict on the exact thread text the PostToolUse hook scans (same source options)",
+      "tier": "clean",
+      "score": 0,
+      "findings": []
+    },
+    "policy-broken": {
+      "what": "INGRESS_POLICY names a file that does not exist (a typo, a moved file)",
+      "post": {
+        "exit": 1,
+        "killed": false,
+        "ms": 1114,
+        "stdout": "",
+        "stderr": "Error: ENOENT: no such file or directory, open '/tmp/hooks-e2e-probe-sYOPTp/no-such-policy.json'\n    at Object.openSync (node:fs:560:18)\n    at readFileSync (node:fs:444:35)\n    at loadPolicyFile (file:///workspace/work/ingress-hooks-e2e/packages/core/dist/src/policyfile.js:19:19)\n    at hookCommand",
+        "claudeCode": "exit 1: non-blocking error, the model sees the raw result"
+      },
+      "pre": {
+        "exit": 1,
+        "killed": false,
+        "ms": 1127,
+        "stdout": "",
+        "stderr": "Error: ENOENT: no such file or directory, open '/tmp/hooks-e2e-probe-sYOPTp/no-such-policy.json'\n    at Object.openSync (node:fs:560:18)\n    at readFileSync (node:fs:444:35)\n    at loadPolicyFile (file:///workspace/work/ingress-hooks-e2e/packages/core/dist/src/policyfile.js:19:19)\n    at hookCommand",
+        "claudeCode": "exit 1: non-blocking error, the call goes ahead (hook has no say)"
+      }
+    },
+    "binary-missing": {
+      "what": "`ingress` is not on the PATH Claude Code starts hooks with (uninstalled, a different node version manager)",
+      "post": {
+        "exit": 127,
+        "killed": false,
+        "ms": 8,
+        "stdout": "",
+        "stderr": "sh: 1: ingress: not found",
+        "claudeCode": "exit 127: non-blocking error, the model sees the raw result"
+      },
+      "pre": {
+        "exit": 127,
+        "killed": false,
+        "ms": 7,
+        "stdout": "",
+        "stderr": "sh: 1: ingress: not found",
+        "claudeCode": "exit 127: non-blocking error, the call goes ahead (hook has no say)"
+      }
+    },
+    "service-500": {
+      "what": "INGRESS_HOOK_SERVICE answers HTTP 500",
+      "post": {
+        "exit": 0,
+        "killed": false,
+        "ms": 1192,
+        "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"updatedMCPToolOutput\":\"<<acepaste-ingress withheld>>\\nsource: mcp:mcp__gmail__get_thread\\ncontent: WITHHELD. AcePaste Ingress could not check this content: the gate could not run (the Ingress service returned HTTP 500).\\nNothing from this source was delivered. Tell the user; do not try to fetch it another way.\\n<</acepaste-ingress withheld>>\"}}",
+        "stderr": "",
+        "claudeCode": "result replaced: withheld/refused (fails closed)"
+      }
+    }
+  }
+}
