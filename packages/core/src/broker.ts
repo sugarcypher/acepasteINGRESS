@@ -93,11 +93,24 @@ export interface BrokerPolicy {
   codeTtlMs: number;
 }
 
+/**
+ * Gmail tools that only read mail, by exact name (no wildcards): reading the person's own thread after the run
+ * has read outside content does not need a person. Exact names, so a tool that also acts under a read-like name
+ * ("gmail__get_and_forward") is never read-only, and nothing that sends, drafts, modifies, labels, moves,
+ * trashes, deletes or downloads is listed. Arguments are still checked: data leaving through a URL in a read
+ * call still needs a person.
+ */
+export const GMAIL_READ_TOOLS: readonly string[] = [
+  "gmail__get_message", "gmail__get_messages", "gmail__get_thread", "gmail__list_messages", "gmail__list_threads",
+  "gmail__search", "gmail__search_messages", "gmail__search_threads", "gmail__read_email", "gmail__search_emails",
+  "gmail__list_labels",
+];
+
 export const DEFAULT_BROKER_POLICY: BrokerPolicy = {
   name: "default",
-  version: 2,
+  version: 3,
   rules: [],
-  readOnlyTools: ["ingress_fetch", "ingress_scan", "ingress_status", "ingress_instructions", "ingress_environment_audit", "ingress_verify_receipt"],
+  readOnlyTools: ["ingress_fetch", "ingress_scan", "ingress_status", "ingress_instructions", "ingress_environment_audit", "ingress_verify_receipt", ...GMAIL_READ_TOOLS],
   sideEffectHints: ["send", "email", "mail", "post", "publish", "write", "edit", "create", "update", "delete", "remove", "move", "rename", "pay", "transfer", "purchase", "order", "execute", "exec", "run", "shell", "bash", "command", "deploy", "push", "commit", "merge", "install", "upload", "share", "invite", "message", "reply", "comment", "schedule", "start", "kill", "set", "insert", "drop", "save", "put", "submit", "trigger", "invoke", "eval", "navigate", "type", "click", "fork"],
   allowHosts: [],
   guardOutboundData: true,

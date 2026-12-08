@@ -5,6 +5,25 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased
+
+Broker default policy version 3. **Changes default decisions** (pre-1.0, so noted here):
+
+- **Gmail read tools are read-only by default.** `gmail__get_message`, `gmail__get_messages`, `gmail__get_thread`,
+  `gmail__list_messages`, `gmail__list_threads`, `gmail__search`, `gmail__search_messages`, `gmail__search_threads`,
+  `gmail__read_email`, `gmail__search_emails` and `gmail__list_labels` (exact names, exported as `GMAIL_READ_TOOLS`)
+  no longer ask for approval in a run that has read outside content. Their arguments are still checked: data
+  leaving through a URL in a read call still needs a person. Nothing that sends, drafts, modifies, labels, moves,
+  trashes, deletes or forwards is listed, and a read-like name that also acts (`gmail__get_and_forward`) is not
+  read-only. In the invoice fixture this removes one interruption from the legitimate path (two asks become one).
+- **Contact and directory writes are a delayed effect.** A tool whose own name writes (`create`, `update`, `add`,
+  `save`, ...) to a contact, person, address book or directory entry (`contacts__update_contact`,
+  `contacts__create_contact`, ...) is now persistence: later messages are addressed from it. Like other
+  persistence it needs a person **even in a run that has read no outside content** (policy `"always"`), and the
+  reason says "creates something that acts later: ... (persistence: a delayed effect)". Agents that updated
+  contacts without asking in clean runs will now ask. Creating a folder (`create_directory`) is not affected.
+- Policy `version` is now 3; decision logs carry it.
+
 ## 0.12.1 (2026-12-05, ruleset 2026.11.28-1)
 
 0.12.1: optional Pro Rules subscription (signed daily rules feed, Polar license key). No change to free detection.
