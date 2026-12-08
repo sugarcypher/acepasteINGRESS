@@ -38,6 +38,9 @@
  *                                   gate PDF, Office, image and text files before an agent reads them (hidden text, metadata, scripts)
  * ingress corpusscan <dir> [--quarantine <dir> [--copy]] [--clean-out <dir>]
  *                                   gate a folder (a RAG knowledge base) file by file; set hostile files aside, never delete
+ * ingress selftest [--json] [--network] [--claude-settings f] [--mcp-config f] [--mcp-server path]
+ *                                   run harmless fixtures through the integrations installed here; each check is verified,
+ *                                   failed, not configured or not tested. Exit 1 when any check failed (see docs/selftest.md)
  */
 import { readFileSync } from "node:fs";
 import { apiscan, formatApiscan, parseApiscanArgs, APISCAN_NOTICE } from "./apiscan.js";
@@ -48,6 +51,7 @@ import { outcheck, formatOutcheck } from "./exfil.js";
 import { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parseInstallCommands, pkgcheckHookReply } from "./pkgcheck.js";
 import { filescan, corpusscan, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE } from "./filescan.js";
 import { IngressEngine } from "./engine.js";
+import { runSelftest, formatSelftest, parseSelftestArgs, SELFTEST_USAGE } from "./selftest.js";
 import { FileVerdictMemory } from "./verdict-memory.js";
 import { generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, KeyError, defaultKeyDir } from "./keys.js";
 import { signApproval, generateApprovalKeys, overrideModeFromEnv, approvalKeysFromEnv, parseApproval } from "./approval.js";
@@ -103,6 +107,7 @@ async function main() {
   if (args[0] === "filescan") return filescanCommand(args.slice(1));
   if (args[0] === "corpusscan") return corpusscanCommand(args.slice(1));
   if (args[0] === "hook") return hookCommand(args[1], await chunksIn());
+  if (args[0] === "selftest") return selftestCommand(args.slice(1));
   if (args[0] === "tools") return toolsCommand(args.slice(1));
   if (args[0] === "blocklist") return blocklistCommand(args.slice(1));
   if (args[0] === "pro-rules") return proRulesCommand(args.slice(1));
@@ -440,6 +445,16 @@ async function runCommand(a: string[]) {
  *   (http://127.0.0.1:8787), whose key is read from INGRESS_HOOK_KEY_FILE (default ~/.acepaste-ingress/local-api-key);
  *   then the service's receipts and audit trail record what the hooks gated.
  */
+/** ingress selftest: what works in this installation, and what is not covered (see selftest.ts) */
+async function selftestCommand(a: string[]) {
+  const p = parseSelftestArgs(a);
+  if (p.help) { console.log(SELFTEST_USAGE); return; }
+  if (p.error) { console.error(`${p.error}\n${SELFTEST_USAGE}`); process.exit(2); }
+  const r = await runSelftest({ network: p.network, claudeSettings: p.claudeSettings.length ? p.claudeSettings : undefined, mcpConfigs: p.mcpConfigs.length ? p.mcpConfigs : undefined, mcpServer: p.mcpServer, home: p.home, cwd: p.cwd });
+  console.log(p.json ? JSON.stringify(r, null, 2) : formatSelftest(r, { verbose: p.verbose }));
+  process.exitCode = r.exitCode;
+}
+
 async function hookCommand(event: string | undefined, stdin: string) {
   let input: Record<string, unknown>;
   try { input = JSON.parse(stdin || "{}") as Record<string, unknown>; } catch { console.error("ingress hook: the event on stdin is not JSON"); process.exit(1); }

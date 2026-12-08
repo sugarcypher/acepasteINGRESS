@@ -134,6 +134,7 @@ Each is a command in `npx @acepaste/ingress`. Full flags, checks and limits: [do
 | `pkgcheck` | Looks up npm and PyPI packages before install and flags made-up names, look-alikes and risky install scripts. |
 | `filescan` | Looks for text a person can't see in PDF, Word, Excel and PowerPoint files and in image metadata. |
 | `corpusscan` | Checks a whole document folder, such as a RAG knowledge base, and moves suspect files aside without deleting anything. |
+| `selftest` | Runs harmless fixtures through the integrations installed on your machine (hooks, MCP server, library) and reports each check as verified, failed, not configured or not tested ([docs/selftest.md](docs/selftest.md)). |
 
 Also: `show` (the side-by-side report above), a [Claude Code integration](integrations/claude-code/README.md) with six hooks, and [`tools/underlight`](tools/underlight/README.md), which inventories JavaScript that can execute on the machine.
 

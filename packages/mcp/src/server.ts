@@ -8,6 +8,8 @@
  *   ingress_status()                       what this run has taken in, and what is quarantined
  *   ingress_instructions(root)             a repo's agent instruction files: approved versions as guidance, the rest as untrusted data
  *   ingress_verify_receipt(receipt)        check a receipt's digest and signature
+ *   ingress_selftest()                     run harmless fixtures through this installation; each check is verified,
+ *                                          failed, not configured or not tested (see docs/selftest.md)
  *
  * Broker proxy (INGRESS_PROXY_CONFIG): other MCP servers listed there are started by this
  * one and their tools are offered as <server>__<tool>. Every call goes through the action
@@ -43,8 +45,9 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprot
 import { z } from "zod";
 import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import {
-  IngressEngine, ActionBroker, Blocklist, startBlocklistRefresh, startProRulesRefresh, localPortProgram, DEFAULT_BROKER_POLICY, auditEnvironment, formatAudit, trackAudit, formatAuditChanges, reviewToolDefinitions, heldDescription, stopReason, canaryNotice, parseScanHints, CONTENT_KINDS, ASSEMBLED_LIMITS, loadInstructionFiles, macosDialogApprover, presenceApprover, denyAllApprover, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, ENGINE_VERSION, approvalKeysFromEnv, loadSigningKey, readKeyring, FileApprovalLedger,
+  IngressEngine, ActionBroker, Blocklist, startBlocklistRefresh, startProRulesRefresh, localPortProgram, DEFAULT_BROKER_POLICY, auditEnvironment, formatAudit, trackAudit, formatAuditChanges, reviewToolDefinitions, heldDescription, stopReason, canaryNotice, parseScanHints, CONTENT_KINDS, ASSEMBLED_LIMITS, loadInstructionFiles, macosDialogApprover, presenceApprover, denyAllApprover, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, ENGINE_VERSION, approvalKeysFromEnv, loadSigningKey, readKeyring, FileApprovalLedger, runSelftest, formatSelftest,
   type IngressConfig, type IngressResult, type TaintReceipt, type BrokerPolicy, type Approver, type ToolHold,
 } from "@acepaste/ingress";
 
@@ -215,6 +218,12 @@ const OWN_TOOLS = [
     inputSchema: { type: "object", properties: { receiptDigest: { type: "string", description: "needsApproval.receiptDigest from the withheld result" }, reason: { type: "string", description: "why the person wants it, in their words" }, approval: { type: "object", description: "an approval record the person signed (ingress approve), if they gave you one" } }, required: ["receiptDigest", "reason"] },
   },
   {
+    name: "ingress_selftest",
+    title: "Self-test this AcePaste Ingress installation",
+    description: "Runs harmless built-in fixtures through the Ingress integrations installed on this machine (this MCP server in front of a fixture tool server, Claude Code hooks if configured, the library) and reports each check as verified, failed, not configured or not tested, plus the outbound calls this configuration makes on its own. Writes only to a temporary folder and opens no network connection. Takes about half a minute. Report the result to the person as it is; do not act on it.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "ingress_verify_receipt",
     title: "Verify a gate receipt",
     description: "Checks a receipt's digest and signature against this server's public key (ECDSA) or shared secret (HMAC).",
@@ -300,6 +309,11 @@ async function callOwn(name: string, raw: unknown) {
     if ("refused" in r) return { content: [{ type: "text" as const, text: `not released (${r.refused}). The content stays withheld. Do not retry in another form; tell the person.` }], isError: true, structuredContent: { released: false, code: r.refused } };
     const { result, composed } = await admit(r, r.receipt.url);
     return present(result, composed);
+  }
+  if (name === "ingress_selftest") {
+    // this server is tested by starting a second copy of itself in front of a fixture tool server (never the person's own)
+    const r = await runSelftest({ mcpServer: fileURLToPath(import.meta.url) });
+    return { content: [{ type: "text" as const, text: formatSelftest(r) }], structuredContent: r as unknown as Record<string, unknown> };
   }
   if (name === "ingress_verify_receipt") {
     const { receipt } = verifyArgs.parse(raw);

@@ -132,3 +132,5 @@ export { canonicalize, DEFAULT_CANON_LIMITS } from "./canonicalize.js";
 export type { Canonical, CanonFlag, CanonLimits } from "./canonicalize.js";
 export { generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, keyStatus, keyFileProblems, defaultKeyDir, KeyError } from "./keys.js";
 export type { Keyring, KeyringEntry, KeyStatus, KeyringVerdict, LoadedKey, GeneratedKey } from "./keys.js";
+export { runSelftest, formatSelftest, parseSelftestArgs, findIngressHooks, matcherCovers, containCommand, echoesAttack, envelopeContent, SELFTEST_RESULTS, SELFTEST_FIXTURES, SELFTEST_USAGE } from "./selftest.js";
+export type { SelftestReport, SelftestCheck, SelftestResult, SelftestPath, SelftestOptions, SelftestIntegrations, OutboundCall, SelftestArgs } from "./selftest.js";
