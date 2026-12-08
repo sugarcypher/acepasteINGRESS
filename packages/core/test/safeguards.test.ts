@@ -148,3 +148,23 @@ test("stop switch: a person stops everything, read-only tools included, until th
   engageStop("", dir);
   assert.match(stopReason(dir)!, /stopped by a person/);
 });
+
+test("persistence: contact and directory writes are a delayed effect; reading contacts and making folders are not", async () => {
+  for (const t of ["contacts__update_contact", "contacts__create_contact", "people__update_contact", "google__people_create_contact", "crm__update_person", "mac__add_to_address_book", "ldap__modify_directory_entry", "contacts__save_vcard"]) {
+    assert.deepEqual(kinds(t, { email: "billing@vendor-b.example" }), ["contact-record"], t);
+  }
+  for (const t of ["contacts__list_contacts", "contacts__get_contact", "contacts__search_contacts", "people__get_person", "fs__create_directory", "filesystem__create_directory", "fs__make_directory"]) {
+    assert.deepEqual(kinds(t, { path: "/tmp/x" }), [], t);
+  }
+  // persistence needs a person in a clean run too, and the reason names the delayed effect
+  const c = new ActionBroker().classify({ runId: "clean", tool: "contacts__create_contact", args: { name: "A", email: "a@b.example" } });
+  assert.equal(c.decision, "require_approval");
+  assert.match(c.reasons.join(" "), /creates something that acts later: .*persistence: a delayed effect/);
+  // in a tainted run the delayed-effect reason sits beside the general one
+  const t = new ActionBroker();
+  t.ingest("r", { ref: "https://x.example/" });
+  const v = t.classify({ runId: "r", tool: "contacts__update_contact", args: { contactId: "1", email: "a@b.example" } });
+  assert.equal(v.decision, "require_approval");
+  assert.ok(v.reasons.some((r) => /in a run that has taken in outside content/.test(r)));
+  assert.ok(v.reasons.some((r) => /saved contact or directory entry/.test(r)));
+});

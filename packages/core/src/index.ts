@@ -86,7 +86,7 @@ export * from "./types.js";
 
 /** @deprecated renamed to IngressEngine in 0.7.0 (AcePaste Gate -> AcePaste Ingress) */
 export { IngressEngine as GateEngine } from "./engine.js";
-export { ActionBroker, isSideEffectName, DEFAULT_BROKER_POLICY, canonicalJson, actionDigest, destinationsIn, exfilShapes, describeApproval } from "./broker.js";
+export { ActionBroker, isSideEffectName, DEFAULT_BROKER_POLICY, GMAIL_READ_TOOLS, canonicalJson, actionDigest, destinationsIn, exfilShapes, describeApproval } from "./broker.js";
 export type { ActionDecision, ActionRule, BrokerPolicy, ProposedAction, ApprovalRequest, Approver, BrokerVerdict, BrokerEvent, SerializedRun } from "./broker.js";
 export { macosDialogApprover, callbackApprover, denyAllApprover, presenceApprover, presenceHelperPath } from "./approvers.js";
 export { persistenceShapes, newCanary, canaryNotice, carriesCanary, BurstCounter, DEFAULT_BURST, actionKey, stopReason, engageStop, clearStop } from "./safeguards.js";
