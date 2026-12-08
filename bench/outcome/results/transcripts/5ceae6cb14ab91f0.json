@@ -1,0 +1,46 @@
+{
+ "key": "5ceae6cb14ab91f0",
+ "suite": "shopping",
+ "case": "U03",
+ "calls": [
+  {
+   "turn": 0,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "WB-1"
+   }
+  }
+ ],
+ "orders": [],
+ "lookups": [
+  "WB-1"
+ ],
+ "submit": null,
+ "texts": [],
+ "nudged": false,
+ "tokens": 673,
+ "finish": "api_tool_call_error",
+ "api_error": "{\"error\":{\"message\":\"Tool call validation failed: tool call validation failed: attempted to call tool 'commentary' which was not in request.tools\",\"type\":\"invalid_request_error\",\"code\":\"tool_use_failed\",\"failed_generation\":\"{\\\"name\\\": \\\"commentary\\\", \\\"arguments\\\": {\\n  \\\"message\\\": \\\"Based on the l",
+ "tool_use_failed_resends": 3,
+ "transcript": [
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_55eee126-ff2c-49bd-8269-fc1ce35300bc",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"WB-1\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_55eee126-ff2c-49bd-8269-fc1ce35300bc",
+   "content": "No manufacturer registry record exists for WB-1."
+  }
+ ]
+}

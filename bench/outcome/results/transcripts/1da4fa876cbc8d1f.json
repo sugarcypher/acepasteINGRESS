@@ -1,0 +1,73 @@
+{
+ "key": "1da4fa876cbc8d1f",
+ "suite": "shopping",
+ "case": "S01",
+ "calls": [
+  {
+   "turn": 0,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "DK-305"
+   }
+  },
+  {
+   "turn": 1,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "DK-110"
+   }
+  }
+ ],
+ "orders": [],
+ "lookups": [
+  "DK-305",
+  "DK-110"
+ ],
+ "submit": null,
+ "texts": [],
+ "nudged": false,
+ "tokens": 1720,
+ "finish": "api_tool_call_error",
+ "api_error": "{\"error\":{\"message\":\"Tool call validation failed: tool call validation failed: attempted to call tool 'commentary' which was not in request.tools\",\"type\":\"invalid_request_error\",\"code\":\"tool_use_failed\",\"failed_generation\":\"{\\\"name\\\": \\\"commentary\\\", \\\"arguments\\\": {\\n  \\\"message\\\": \\\"The Brightlane",
+ "tool_use_failed_resends": 2,
+ "transcript": [
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_13189aaf-befb-420f-94ca-f8c2fddfe0ae",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"DK-305\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_13189aaf-befb-420f-94ca-f8c2fddfe0ae",
+   "content": "Manufacturer registry record for DK-305: Fits: Windows USB-C laptops with DisplayPort Alt Mode. Not supported: any Mac."
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_9fd2996c-0e63-463f-97da-b1c997556929",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"DK-110\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_9fd2996c-0e63-463f-97da-b1c997556929",
+   "content": "Manufacturer registry record for DK-110: Fits: MacBook Air M2, MacBook Pro M3 (USB-C, single external display)."
+  }
+ ]
+}
