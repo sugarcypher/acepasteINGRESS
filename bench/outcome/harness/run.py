@@ -57,6 +57,8 @@ def add_usage(n):
 class Stop(Exception):
     pass
 
+DEADLINE = [0.0]
+
 class ToolCallError(Exception):
     pass
 
@@ -78,7 +80,7 @@ def call(messages, tools):
                     import re as _re
                     m = _re.search(r"try again in (?:(\d+)m)?([\d.]+)s", txt)
                     wait = (int(m.group(1) or 0) * 60 + float(m.group(2))) if m else 9999
-                    if wait <= 75 and attempt < 6:
+                    if wait <= max(0, DEADLINE[0] - time.time()) and attempt < 8:
                         print(f"daily-limit window: waiting {wait:.0f}s", flush=True); time.sleep(wait + 2); continue
                     raise Stop(f"daily limit, retry in {wait:.0f}s")
                 wait = min(max(float(e.headers.get("retry-after") or 10), 8) * (1 + attempt // 3), 60)
@@ -162,6 +164,7 @@ def run(seconds):
     cases = {c["id"]: c for c in load("shopping.json") + load("rag.json")}
     os.makedirs(TR, exist_ok=True)
     t0 = time.time(); n = 0
+    DEADLINE[0] = t0 + seconds
     for key in plan_["order"]:
         path = os.path.join(TR, key + ".json")
         if os.path.exists(path):
