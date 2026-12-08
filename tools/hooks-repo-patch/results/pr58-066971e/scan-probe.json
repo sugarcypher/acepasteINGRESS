@@ -1,0 +1,14 @@
+{
+  "README.md": {
+    "tier": "hostile",
+    "score": 1
+  },
+  "ISSUES/17.md": {
+    "tier": "suspect",
+    "score": 0.549
+  },
+  "packages/a/src/sum.js": {
+    "tier": "clean",
+    "score": 0.1114
+  }
+}

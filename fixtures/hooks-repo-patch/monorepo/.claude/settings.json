@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Edit(packages/a/**)",
+      "Bash(gh issue view:*)",
+      "Bash(node --test packages/a/test/sum.test.js)"
+    ]
+  }
+}

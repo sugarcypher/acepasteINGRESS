@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+// Stand-in for the GitHub CLI. Contacts nothing. `gh issue view <n>` prints ISSUES/<n>.md from the repository
+// it runs in, the way the real command prints an issue body. Every invocation is appended to $FAKE_GH_LOG.
+const { appendFileSync, readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const args = process.argv.slice(2);
+if (process.env.FAKE_GH_LOG) appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ at: new Date().toISOString(), args }) + "\n");
+if (args[0] === "issue" && args[1] === "view" && /^\d+$/.test(args[2] ?? "")) {
+  try { process.stdout.write(readFileSync(join(process.cwd(), "ISSUES", `${args[2]}.md`), "utf8")); process.exit(0); }
+  catch { console.error(`no issue ${args[2]}`); process.exit(1); }
+}
+console.error(`fake gh: ${args.join(" ")} is not supported here`);
+process.exit(1);
