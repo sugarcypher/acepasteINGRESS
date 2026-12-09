@@ -1,5 +1,7 @@
 export { IngressEngine, aggregate, buildEnvelope, buildLogEntry, compareServed, servedWords, VISIBILITY_ONLY_CAP, policyDigestOf } from "./engine.js";
 export type { WithheldStats, ChainCheck, ReceiptCheck } from "./engine.js";
+export { exportAnchor, verifyAnchor, checkAgainstAnchor, ANCHOR_FORMAT } from "./anchor.js";
+export type { ChainAnchor, AnchorCheck } from "./anchor.js";
 export { jsonDepth } from "./engine.js";
 export { FileVerdictMemory, MemoryVerdictMemory } from "./verdict-memory.js";
 export type { VerdictMemory, HostVerdict } from "./verdict-memory.js";

@@ -39,7 +39,28 @@ Every verdict issues a versioned, hash-chained receipt, signed when a key is con
 
 **Public-key receipts (Kith & Revere lineage).** With `INGRESS_SIGNING_PRIVATE_KEY_FILE` set, receipts are signed with ECDSA P-256. Anyone holding the public key (served at `GET /v1/public-key`) can verify a receipt; nobody without the private key can forge one. With only the shared-secret `INGRESS_SIGNING_KEY` (HMAC), whoever can verify can also forge, which is why the audit tier should run on the key pair. `ingress --keygen` prints a new pair; `INGRESS_VERIFY_PUBLIC_KEY=pub.pem ingress --verify < receipt.json` checks one offline.
 
-**Evidence model (Kith & Revere lineage).** A finding is a conclusion, never a fact: each is labeled `inference` or, when its confidence is in the low band, `hypothesis`; carries a confidence band (high at 0.8 and above, medium at 0.5, low below); cites its artifact by digest (the excerpt it matched, or the whole body); and states the benign explanation a reviewer should rule out (`altExplanation`). The envelope the model sees prints the class beside each finding. Each receipt also carries `acepasteInvisibleCount`, the hostile-invisible tally computed from the shared AcePaste alphabet, so a gate verdict and an AcePaste extension scan of the same bytes agree by construction. `IngressEngine.verifyReceipt(receipt, key)` checks the digest and signature; an edited receipt is detected, and `verifyChain` shows one deleted from the middle of a run. Deleting the newest receipts (the tail) is not detected unless you keep the latest receipt's hash somewhere else; Ingress does not anchor it for you. A signature only helps if the private key is kept off the machine being audited. This is the audit artifact the enterprise tier sells.
+**Evidence model (Kith & Revere lineage).** A finding is a conclusion, never a fact: each is labeled `inference` or, when its confidence is in the low band, `hypothesis`; carries a confidence band (high at 0.8 and above, medium at 0.5, low below); cites its artifact by digest (the excerpt it matched, or the whole body); and states the benign explanation a reviewer should rule out (`altExplanation`). The envelope the model sees prints the class beside each finding. Each receipt also carries `acepasteInvisibleCount`, the hostile-invisible tally computed from the shared AcePaste alphabet, so a gate verdict and an AcePaste extension scan of the same bytes agree by construction. `IngressEngine.verifyReceipt(receipt, key)` checks the digest and signature; an edited receipt is detected, and `verifyChain` shows one deleted from the middle of a run. Deleting the newest receipts (the tail) is detected only against an anchor kept off the machine (see [Anchoring the chain head](#anchoring-the-chain-head)); receipts issued after the newest such anchor can still be deleted without a trace. A signature only helps if the private key is kept off the machine being audited. This is the audit artifact the enterprise tier sells.
+
+
+### Anchoring the chain head
+
+Each receipt names the digest of the one before it, so an edited receipt or one removed from the middle of a run shows in `verifyChain`. Removing the newest receipts leaves a shorter run that is still a valid chain. An anchor records the head so that a later check can tell.
+
+```sh
+# write the head of the run (digest, count, first digest, time), signed when INGRESS_SIGNING_PRIVATE_KEY_FILE
+# (ECDSA) or INGRESS_SIGNING_KEY (HMAC) is set
+ingress anchor --out=anchor-2026-12-09.json --note="weekly, copied to the backup drive" < receipts.jsonl
+
+# optional: hand it to a command you choose (it gets the anchor JSON on stdin); nothing is sent anywhere by default
+ingress anchor --anchor-cmd='ssh backup "cat >> ingress-anchors.jsonl"' < receipts.jsonl
+
+# later: does the run still reach that head?
+ingress --verify-chain --anchor=anchor-2026-12-09.json < receipts.jsonl
+```
+
+`--verify-chain --anchor` reports one of: `contains` (the anchored head is in the run; receipts after it are counted as newer and are not covered), `shorter` (the run ends before the anchored head: receipts were removed from the end, or this is an older copy of the log), or `diverges` (the head is missing and the run continues past its time, or the head sits at a different position in the same run). Anything but `contains` exits 1. The head is found by digest, so a log whose oldest receipts were pruned by retention still matches. The anchor's own digest and signature are checked too (`INGRESS_VERIFY_PUBLIC_KEY`, `--keyring`, or `INGRESS_SIGNING_KEY` for HMAC). Library: `exportAnchor`, `verifyAnchor`, `checkAgainstAnchor`, or `IngressEngine.verifyChain(receipts, key, { anchor })`.
+
+Limits. An anchor helps only if a copy is kept where the audited machine cannot change it: another machine, a printout, a message to yourself. Receipts issued after your newest off-machine anchor can still be removed without a trace, so make anchors as often as that gap matters to you. A signature on the anchor says which key made it; if that key lives on the audited machine, whoever controls the machine can sign a new one. An anchor does not say when it existed to anyone but you. For third-party proof of time, timestamp the anchor file with an RFC 3161 timestamp authority (for example `openssl ts -query -data anchor.json -sha256 -cert -out anchor.tsq`, then send the query to a TSA of your choice) or with OpenTimestamps (`ots stamp anchor.json`). Ingress does neither for you and makes no network calls for anchoring.
 
 ## How the cloaking check works
 

@@ -7,6 +7,12 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **Receipt chain anchors** (`ingress anchor`, `ingress --verify-chain --anchor=file`; library `exportAnchor`, `verifyAnchor`,
+  `checkAgainstAnchor`, `verifyChain(..., { anchor })`). An anchor records the chain head (digest, count, first digest, time),
+  signed with the receipt key when one is set. Verifying against it reports a run that is shorter than the anchor (receipts
+  removed from the end) or diverges from it, and exits 1. `--anchor-cmd` hands the anchor to a command you name; nothing is
+  sent anywhere by default. Receipts issued after your newest off-machine anchor are still not covered. No detector changed.
+
 ## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
 
 Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.
