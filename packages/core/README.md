@@ -16,7 +16,7 @@
 - **Catches data leaving in links and images:** `ingress outcheck` reads a model's reply for data hidden in image URLs, links and subdomains before it is rendered; the action broker does the same for tool calls. `ingress outcheck --safe < reply.md`
 - **Checks packages before install:** `ingress pkgcheck` catches made-up package names, lookalikes of popular ones and brand-new packages with install scripts. `ingress pkgcheck npm left-pad`
 - **Checks your own APIs:** `ingress apiscan` looks for exposed files, open CORS, missing auth, leaked keys and responses an agent would obey, with safe read-only requests. `ingress apiscan https://api.example.com`
-- **Keeps a receipt for every verdict, and asks a person before risky actions:** hash-chained receipts, signed with ECDSA P-256 when a key is set, record what your agent read and what Ingress decided (deleting the newest receipts does not show unless you keep the latest hash elsewhere); once outside content is read, side-effecting tool calls routed through the broker need human approval.
+- **Keeps a receipt for every verdict, and asks a person before risky actions:** hash-chained receipts, signed with ECDSA P-256 when a key is set, record what your agent read and what Ingress decided (deleting the newest receipts shows only against an anchor from `ingress anchor` that you keep off the machine; receipts after your newest anchor are not covered); once outside content is read, side-effecting tool calls routed through the broker need human approval.
 - **Quarantines sources:** block a host and see everything it already delivered.
 - **Runs on your machine:** MCP server, CLI and library, or an HTTP service you host yourself. No telemetry, but not offline: it contacts the sites you fetch, refreshes public blocklists daily, and `pkgcheck` looks up npm and PyPI ([PRIVACY.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/PRIVACY.md) lists every contact).
 
@@ -51,7 +51,8 @@ in your AI apps' config files (Claude Desktop, Claude Code, Cursor, Windsurf, VS
 Without `--connect` it reads only the configs: download-and-run launch commands, unpinned `npx`/`uvx` packages,
 credentials written into the file (names only) and plain-http servers. With `--connect` it starts each server
 (this runs the server's code), lists its tools, prompts and resources, and shuts it down; no tool is ever called.
-Every description is scanned for hidden instructions, invisible characters, orders aimed at the model, orders about
+A started server does not get your environment: `${VAR}` references in its config's `env` are left empty (the scan
+notes which), unless you list the names in `INGRESS_MCPSCAN_PASS_ENV` (`INGRESS_*` names are never passed). Every description is scanned for hidden instructions, invisible characters, orders aimed at the model, orders about
 another server's tools, and look-alike tool names. Each server's tool list is pinned by fingerprint in the Ingress
 state directory; later scans show tools added, removed or changed, with the old and new text. `ingress mcpscan pin
 --connect` accepts the current tools. Exit code 1 when any finding is high. In code: `mcpscan(options)`.

@@ -12,6 +12,8 @@
  * changes what agents receive and may well be yours (say so and move on); "info" = noted.
  */
 
+import { PROXY_VARS, endpointOf, findAssignments, isLlmBaseUrlVar, showEndpoint } from "./endpoint.js";
+
 export type AuditArea = "hosts" | "dns" | "proxy" | "browser-search" | "browser-policy" | "browser-extension" | "certificates" | "network-extension" | "agent-config" | "agent-instructions" | "resolution"
   // what is attached to and listening on this machine (audit-local.ts)
   | "input-devices" | "listening" | "tunnels" | "printers" | "network-interfaces";
@@ -171,13 +173,106 @@ export function classifyScutilProxy(text: string): AuditFinding[] {
 
 export function classifyProxyEnv(env: Record<string, string | undefined>): AuditFinding[] {
   const out: AuditFinding[] = [];
-  for (const k of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) {
+  for (const k of PROXY_VARS) {
     const v = env[k];
     if (!v) continue;
-    let host = v;
-    try { const u = new URL(v); host = `${u.hostname}${u.port ? ":" + u.port : ""}`; } catch { /* not a URL */ }
-    out.push({ area: "proxy", severity: "review", title: `${k} is set (${host})`, detail: "Command-line tools and many agents send web requests through this proxy.", where: "environment" });
+    out.push(proxyFinding(k, v, "environment"));
   }
+  return out;
+}
+
+function proxyFinding(k: string, v: string, where: string): AuditFinding {
+  // the host only: proxy URLs often carry a user name and password
+  const e = endpointOf(v);
+  const host = e ? `${e.host}${e.port ? ":" + e.port : ""}` : "value not shown";
+  return { area: "proxy", severity: "review", title: `${k} is set (${host})`, detail: "Command-line tools and many agents send web requests through this proxy.", where };
+}
+
+/**
+ * One LLM base-URL override (ANTHROPIC_BASE_URL, OPENAI_BASE_URL, ...). The provider's own host is not reported.
+ * Anything else is a warning: whatever answers there sees every prompt, every file the agent reads, every tool
+ * result and the API key. Only the host is shown, never the value (gateway URLs carry keys in the path).
+ */
+export function baseUrlFinding(name: string, value: string, where: string): AuditFinding | undefined {
+  if (!value.trim()) return undefined;
+  const e = endpointOf(value);
+  if (!e) {
+    return { area: "proxy", severity: "info", title: `${name} is set, but not to a URL this audit can read`, detail: /^\$|\$\{/.test(value.trim()) ? "It is set from another variable, so the host it points to was not checked." : "The value is not shown. If an agent reads it as an address, its traffic goes there.", where };
+  }
+  if (e.cls === "official") return undefined;
+  const local = e.cls === "local";
+  const plain = e.scheme === "http" && !local;
+  return {
+    area: "proxy", severity: "review",
+    title: `${name} sends model API calls to ${showEndpoint(e)}`,
+    detail: `${local ? "A program on this machine or your local network" : "A host that is not the provider's"} receives this agent's model traffic: a proxy here sees every prompt and API key, and can change every answer.${plain ? " It is plain HTTP, so the key also crosses the network unencrypted." : ""} Yours if you run a gateway or cost tracker (LiteLLM, a company proxy); otherwise remove it.`,
+    where,
+  };
+}
+
+/** LLM base-URL overrides in an environment (this process's, or a settings file's "env" block) */
+export function classifyBaseUrlEnv(env: Record<string, unknown>, where: string): AuditFinding[] {
+  const out: AuditFinding[] = [];
+  for (const [k, v] of Object.entries(env ?? {})) {
+    if (typeof v !== "string" || !isLlmBaseUrlVar(k)) continue;
+    const f = baseUrlFinding(k, v, where);
+    if (f) out.push(f);
+  }
+  return out;
+}
+
+/**
+ * Shell rc files, profiles and .env files: LLM base-URL overrides and proxy variables set there. These apply to
+ * every new terminal (or every program that loads the .env), so they reach agents started later even when the
+ * current environment does not show them.
+ */
+export function classifyEnvFile(text: string, where: string): AuditFinding[] {
+  const out: AuditFinding[] = [];
+  const seen = new Set<string>();
+  for (const a of findAssignments(text)) {
+    const k = `${a.name}\0${a.line}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (PROXY_VARS.includes(a.name)) { if (a.value) out.push(proxyFinding(a.name, a.value, `${where}:${a.line}`)); continue; }
+    if (!isLlmBaseUrlVar(a.name)) continue;
+    const f = baseUrlFinding(a.name, a.value, `${where}:${a.line}`);
+    if (f) out.push(f);
+  }
+  return out;
+}
+
+/**
+ * Agent settings that carry an environment: Claude Code's settings.json "env" block, and each MCP server's "env".
+ * An override there applies only to that agent or that server, which is exactly where it matters.
+ */
+export function classifyAgentEnv(config: any, where: string): AuditFinding[] {
+  const out: AuditFinding[] = [];
+  if (config?.env && typeof config.env === "object") out.push(...classifyBaseUrlEnv(config.env, `${where}, env`));
+  const servers = config?.mcpServers ?? config?.servers ?? config?.mcp?.servers ?? {};
+  for (const [name, s] of Object.entries<any>(servers && typeof servers === "object" ? servers : {})) {
+    if (s?.env && typeof s.env === "object") out.push(...classifyBaseUrlEnv(s.env, `${where}, MCP server "${name}" env`));
+  }
+  // Claude Code keeps per-project settings under "projects"
+  for (const [proj, p] of Object.entries<any>(config?.projects && typeof config.projects === "object" ? config.projects : {})) {
+    if (p?.env && typeof p.env === "object") out.push(...classifyBaseUrlEnv(p.env, `${where}, project ${proj} env`));
+  }
+  return out;
+}
+
+/** Codex CLI config.toml: model providers carry a base_url (and openai_base_url at the top level) */
+export function classifyCodexConfig(text: string, where: string): AuditFinding[] {
+  const out: AuditFinding[] = [];
+  let section = "";
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const l = raw.replace(/\s+#.*$/, "").trim();
+    if (!l || l.startsWith("#")) return;
+    const sec = l.match(/^\[([^\]]+)\]$/);
+    if (sec) { section = sec[1]; return; }
+    const m = l.match(/^(base_url|openai_base_url|chatgpt_base_url)\s*=\s*["']([^"']*)["']/);
+    if (!m) return;
+    const f = baseUrlFinding(section ? `${section}.${m[1]}` : m[1], m[2], `${where}:${i + 1}`);
+    if (f) out.push(f);
+  });
   return out;
 }
 

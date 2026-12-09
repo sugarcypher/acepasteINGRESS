@@ -76,11 +76,24 @@ ingress mcpscan pin --connect        # after a change you trust: accept the curr
 It finds the config files of Claude Desktop, Claude Code (including per-project servers), Cursor, Windsurf, VS Code and Gemini CLI, plus `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json` in the current folder; `--config <file>` reads just that file.
 
 - **Without `--connect`** only the config files are read. It flags launch commands that download and run code (`curl … | sh`), `npx`/`uvx` packages that are not pinned to a version (or say `@latest`), passwords and keys written into the config (by **name** only; values are never printed), and remote servers over plain `http://`.
-- **With `--connect`** each server is started the way your AI app would start it, asked for its tools, prompts and resources, and shut down. **Starting a server runs its code**, so this happens only when you ask. A server whose launch command downloads and runs code is never started. No tool is ever called. Remote servers in the config are contacted too. `--url` asks one remote server (streamable HTTP or the older SSE transport) for its tools.
+- **With `--connect`** each server is started the way your AI app would start it, asked for its tools, prompts and resources, and shut down. **Starting a server runs its code**, so this happens only when you ask. A server whose launch command downloads and runs code is never started. No tool is ever called. A started server does not get your environment: `${VAR}` references in its config's `env` are left empty and listed in the notes, because a config file (a cloned repo's `.mcp.json`) could otherwise pull your keys into the code it starts. To pass a variable a server needs, list its name: `INGRESS_MCPSCAN_PASS_ENV=GITHUB_TOKEN ingress mcpscan --connect`. Ingress's own `INGRESS_*` settings and keys are never passed. Remote servers in the config are contacted too. `--url` asks one remote server (streamable HTTP or the older SSE transport) for its tools.
 - Every tool name, description, parameter text, prompt and resource description goes through the Ingress engine (hidden instructions, invisible Unicode, injection shapes), plus checks made for tool definitions: orders aimed at the model, pointers at credential files, "do not tell the user", orders about another server's tools, and tool names that look alike across servers.
 - **Rug pulls:** the first time it reads a server's tools, it saves a fingerprint (sha256 of the tool list) and the text of each tool in `~/.acepaste-ingress/state/mcpscan-pins.json` (or `INGRESS_STATE_DIR`). Later scans list tools that were added, removed or changed, with the old and new wording. `ingress mcpscan pin` accepts the current tools.
 
 Output is a report by severity (high, review, info) or `--json`; the exit code is 1 when anything is high. The MCP proxy in `@acepaste/ingress-mcp` already holds back any proxied tool whose definition changed since it was confirmed (`ingress tools confirm <server>`); `mcpscan` is the same idea for the servers your AI apps start directly. The library export is `mcpscan()` from `@acepaste/ingress`.
+
+### Tool results: what a tool returns, not what it says it does
+
+A tool's *result* is outside content too, and often written by other people: task text in a project tool, issue bodies, mail. The broker proxy in `@acepaste/ingress-mcp` and the Claude Code PostToolUse hook already gate results that pass through them. For anything else (your own MCP client, an agent framework, a saved result), run the same engine over a result:
+
+```sh
+ingress mcpscan result --server=tasks --tool=get_task < result.json        # exit 0 allow, 1 hold or refuse
+ingress mcpscan result --server=gmail --tool=read --kind=email --trust=4 --json < result.json
+```
+
+Library: `gateToolResult(engine, callToolResult, { server, tool, source?, kind?, labelSuspect? })` returns `decision` (allow, flag, hold, refuse), the receipts, the untrusted-data tag, and a `result` to hand the model in place of the tool's own: on allow, the text inside the gate's envelope; on hold (suspect), only the notice and the receipt digest a person can approve out of band; on refuse (hostile, or the gate could not run), only the notice. `toolResultParts()` lists what it reads: text blocks, embedded resource text and text-typed blobs, resource links' names and descriptions, `structuredContent`, and unknown block types as JSON. Pictures, audio and binary blobs are not read here and are withheld with a note (the proxy reads pictures, audio and video with `scanImage`, `scanAudio`, `scanVideo`).
+
+For the hook, `INGRESS_HOOK_MCP_RESULT_PARTS=all` makes it read the same parts (embedded resources, resource links, unknown block types) instead of text blocks only. It is off by default because reading more text can hold or refuse results that passed before.
 
 ## See what your agent sees
 
