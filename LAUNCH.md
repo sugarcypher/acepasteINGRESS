@@ -7,7 +7,13 @@ not there. Verify the links and the install line before posting.
 
 Facts to keep straight in every draft:
 
-- The free tool is complete and runs locally. Without a license key it contacts no Pro service.
+- The free tool is complete and runs on your machine, with no telemetry. It is not offline: it contacts the sites you
+  fetch, refreshes public blocklists daily, and `pkgcheck` looks up npm and PyPI (PRIVACY.md lists every contact).
+  Without a license key it contacts no Pro service.
+- Lead with 63.8% of truly hidden attacks caught; about one hidden injection in three still gets through. Both test
+  sets have the same author; real pages will probably raise more false alarms than 0 of 1,002.
+- The two fetches catch cloaking by user agent only, not by IP, TLS fingerprint, timing or JavaScript.
+- It only covers calls routed through it; an agent with a raw fetch or a shell can go around it.
 - Pro Rules is optional: a signed feed of extra detection rules, checked daily by the client. New feed versions are
   published by hand. Feed version 1 is a small, example-grade starting set, not reviewed outside ThinkWell Labs. No
   claim that Pro Rules improve the measured numbers.
@@ -31,11 +37,11 @@ I spent five years as the target of an intrusion and taught myself forensics to 
 
 Prompt injection lives in that gap. Plenty of good tools look for it (I list the ones I know in the README). What I wanted was something that sits in front of an agent's fetch and refuses by default: anything a model would receive that a person looking at the same source would not see is suspect, and suspect content doesn't reach the model unless a person says so.
 
-So it checks the places the model is blind to: invisible and smuggled Unicode, text hidden by CSS or coloured to match its background, off-screen text, attributes, comments, SVG, and pages that serve agents something different from what people see (it fetches twice and compares). It hands the model the clean text inside a provenance envelope with a signed receipt of what it stripped and why. Version 0.12.1 runs as an MCP server, a CLI, a library, or an HTTP service you host yourself.
+So it checks the places the model is blind to: invisible and smuggled Unicode, text hidden by CSS or coloured to match its background, off-screen text, attributes, comments, SVG, and pages that serve agents different content by user agent (it fetches twice and compares; cloaking by IP address, TLS fingerprint, timing or JavaScript can beat that). It hands the model the clean text inside a provenance envelope with a signed receipt of what it stripped and why. Version 0.12.1 runs as an MCP server, a CLI, a library, or an HTTP service you host yourself.
 
-The numbers, with their caveats. On a sealed set of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), it caught 60.1% of attacks and 63.8% of the truly hidden ones, with 0 false alarms on 1,002 benign items. I wrote that benchmark too, so read it as my best estimate, not an independent result. It misses most plainly visible injections (0.02% on BIPIA), and its keyword and structural detectors can be evaded by paraphrase. Use it alongside model-side defenses and least-privilege tools.
+The numbers, with their caveats. On a sealed set of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), it caught 63.8% of the truly hidden ones (60.1% of all attacks), with 0 false alarms on 1,002 benign items. So about one hidden injection in three still gets through. I wrote the attacks and the benign items too, so they likely lean toward techniques I already knew; real pages (messy CSS, off-screen accessibility text) will probably raise more false alarms (0.10.0 had 4.8%). It misses text that scripts add after the page loads, which matters on the modern web. There is no model in the scan: that keeps it deterministic and private, but it doesn't judge meaning, so plainly visible injections mostly pass (0.02% on BIPIA), and its keyword and structural detectors can be evaded by paraphrase. It only covers calls routed through it: if your agent also has a raw fetch or a shell, it can go around it. Receipts are hash-chained, but deleting the newest ones doesn't show unless you keep the latest hash somewhere else. Use it alongside model-side defenses and least-privilege tools.
 
-The tool is free, source-available (FSL; each version becomes Apache 2.0 after two years) and runs locally. There is also an optional $5/month Pro Rules feed: extra detection rules, signed and checked daily. It's new and small, I don't claim it raises the numbers above, and without a key nothing is contacted.
+The tool is free, source-available (FSL; each version becomes Apache 2.0 after two years) and runs on your machine with no telemetry (it does contact the sites you fetch; PRIVACY.md lists every contact). There is also an optional $5/month Pro Rules feed: extra detection rules, signed and checked daily. It's new and small, I don't claim it raises the numbers above, and without a key nothing is contacted.
 
 Page: <https://acepaste.xyz/ingress/>
 Repo: <https://github.com/sugarcypher/acepasteINGRESS>
@@ -53,10 +59,10 @@ Prompt injection often isn't in the text you can see. It's in the gap between wh
 The rule: anything the model would receive that a person looking at the same source would not see is suspect, and suspect content waits for a person.
 
 **3/**
-It looks for invisible Unicode, CSS-hidden and off-screen text, attribute, comment and SVG carriers, and pages that show agents something different from what people see. The model gets clean text in a provenance envelope with a signed receipt.
+It looks for invisible Unicode, CSS-hidden and off-screen text, attribute, comment and SVG carriers, and pages that serve agents different content by user agent. The model gets clean text in a provenance envelope with a signed receipt.
 
 **4/**
-Numbers, with caveats: on a sealed held-out set (same author as the tool) it caught 60.1% of 1,002 attacks, 63.8% of the truly hidden ones, with 0 false alarms on 1,002 benign items. It misses most visible injections, and paraphrase can get past its keyword checks.
+Numbers, with caveats: on a sealed held-out set (same author as the tool) it caught 63.8% of the truly hidden attacks (60.1% of 1,002), with 0 false alarms on 1,002 benign items. About one hidden injection in three still gets through, real pages will probably raise more false alarms, it misses most visible and script-injected text, and paraphrase can get past its keyword checks.
 
 **5/**
 Free and local, as an MCP server, CLI or library. Optional Pro Rules ($5/mo): a signed feed of extra rules, checked daily. Small and new; no claim it raises those numbers. Without a key, nothing is contacted.

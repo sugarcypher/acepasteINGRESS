@@ -1,7 +1,7 @@
 # Privacy: who Ingress talks to
 
 Ingress has no telemetry or analytics, and it never phones home. Scanning is deterministic and runs on your
-machine. No model and no outside scanning service is involved. In library, CLI and MCP mode, what it reads
+machine. No model and no outside scanning service is involved (the trade-off: it does not judge meaning, so plainly visible injections mostly pass). In library, CLI and MCP mode, what it reads
 stays on your machine. Its state lives in `~/.acepaste-ingress` with owner-only file permissions.
 
 It does still make some network connections. Every one is listed below. Nothing else is contacted.
