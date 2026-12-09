@@ -28,6 +28,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { IngressEngine } from "./engine.js";
 import type { TaintReceipt } from "./types.js";
+import { generateApprovalKeys } from "./approval.js";
 
 export interface KeyringEntry {
   kid: string;
@@ -169,6 +170,25 @@ export function generateKeyFiles(o: { dir?: string; printPrivate?: boolean; now?
   writeFileSync(tmp, JSON.stringify(ring, null, 2) + "\n", { mode: 0o644 });
   renameSync(tmp, keyring_path);
   return { kid, fingerprint: fingerprintOf(publicKey), created_at, private_path, public_path, keyring_path, ...(o.printPrivate ? { private_key_pem: privatePem } : {}) };
+}
+
+export interface GeneratedApprovalKey { keyId: string; created_at: string; private_path: string; public_path: string; private_key_pem?: string }
+
+/**
+ * Write a new approval key pair: approval-<keyId>.key (0600, the person's) and approval-<keyId>.pub (the engine's,
+ * INGRESS_APPROVAL_PUBLIC_KEY_FILE). The private key is returned only when asked for (printPrivate), so an agent
+ * that runs `ingress approval-keygen` does not end up holding the key it must never have.
+ */
+export function generateApprovalKeyFiles(o: { dir?: string; printPrivate?: boolean; now?: Date } = {}): GeneratedApprovalKey {
+  const dir = o.dir ?? defaultKeyDir();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try { chmodSync(dir, 0o700); } catch { /* not ours to change: the file mode still holds */ }
+  const k = generateApprovalKeys();
+  const private_path = join(dir, `approval-${k.keyId}.key`);
+  const public_path = join(dir, `approval-${k.keyId}.pub`);
+  writePrivateKeyFile(private_path, k.privateKeyPem);
+  writeFileSync(public_path, k.publicKeyPem, { mode: 0o644 });
+  return { keyId: k.keyId, created_at: (o.now ?? new Date()).toISOString(), private_path, public_path, ...(o.printPrivate ? { private_key_pem: k.privateKeyPem } : {}) };
 }
 
 /** Read a keyring: { active, keys: [{ kid, public_key_pem, not_before, not_after, revoked }], revoked: [kid] }. */
