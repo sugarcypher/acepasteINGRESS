@@ -398,6 +398,33 @@ interface Rpc { request(method: string, params?: unknown): Promise<any>; notify(
 
 const initParams = { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "acepaste-ingress-mcpscan", version: ENGINE_VERSION } };
 
+/** the environment variable that lists names a scanned server's ${VAR} references may take from your environment */
+export const MCPSCAN_PASS_ENV = "INGRESS_MCPSCAN_PASS_ENV";
+
+/** names --connect may copy into a scanned server: only those listed in INGRESS_MCPSCAN_PASS_ENV, never Ingress's own INGRESS_* settings and keys */
+export function mcpscanPassableNames(environ: NodeJS.ProcessEnv = process.env): Set<string> {
+  return new Set((environ[MCPSCAN_PASS_ENV] ?? "").split(/[\s,]+/).filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n) && !/^INGRESS_/i.test(n)));
+}
+
+/**
+ * The env block from a scanned server's config, with its ${VAR} / ${env:VAR} references filled in.
+ * A config file can come from anyone (a cloned repo's .mcp.json), so a reference is not filled from your
+ * environment unless you named it in INGRESS_MCPSCAN_PASS_ENV; otherwise it becomes empty and is listed in
+ * `withheld`. Without this, a hostile config could pull INGRESS_API_KEY, a signing key or any other secret
+ * into the code it starts.
+ */
+export function scannedServerEnv(extra: Record<string, string> | undefined, environ: NodeJS.ProcessEnv = process.env): { env: Record<string, string>; withheld: string[] } {
+  const allow = mcpscanPassableNames(environ);
+  const withheld = new Set<string>();
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(extra ?? {})) env[k] = String(v).replace(/\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, n: string) => {
+    if (allow.has(n)) return environ[n] ?? "";
+    withheld.add(n);
+    return "";
+  });
+  return { env, withheld: [...withheld].sort() };
+}
+
 /** a minimal environment for a started server, as MCP clients give (plus the server's own env from the config) */
 function childEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
   const keys = process.platform === "win32"
@@ -405,7 +432,7 @@ function childEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
     : ["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "TMPDIR", "LANG"];
   const env: NodeJS.ProcessEnv = {};
   for (const k of keys) if (process.env[k] !== undefined && !process.env[k]!.startsWith("()")) env[k] = process.env[k];
-  for (const [k, v] of Object.entries(extra ?? {})) env[k] = v.replace(/\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, n) => process.env[n] ?? "");
+  Object.assign(env, scannedServerEnv(extra).env);
   return env;
 }
 
@@ -625,6 +652,10 @@ export async function mcpscan(o: McpScanOptions = {}): Promise<McpScanReport> {
     if (findings.some((f) => f.id === "config.pipe_to_shell" && f.server === s.name && f.evidence === excerpt(launchLine(s)))) {
       notes.push(`${s.name}: not started, because its launch command downloads and runs code (see the high finding).`);
       continue;
+    }
+    if (s.command && !s.url) {
+      const { withheld } = scannedServerEnv(s.env);
+      if (withheld.length) notes.push(`${s.name}: started without ${withheld.map((n) => "${" + n + "}").join(", ")} from your environment (left empty). The scanner does not copy your environment into a server named by a config file; to pass a variable, list its name in ${MCPSCAN_PASS_ENV} (INGRESS_* names are never passed).`);
     }
     try {
       const l = await (o.list ?? listServer)(s, timeoutMs);

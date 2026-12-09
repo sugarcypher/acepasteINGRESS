@@ -35,6 +35,7 @@ import { shellOutputSource, shellWrites, shellUploads } from "./shell-commands.j
 import { ProvenanceLedger, describeMark, downloadOrigin } from "./provenance.js";
 import { appendFileSync } from "node:fs";
 import type { ContentKind, IngressResult, SourceInfo } from "./types.js";
+import { toolResultParts } from "./toolresult.js";
 
 /** What a hook needs from Ingress: the engine in this process, or the local service over HTTP. */
 export interface HookGate {
@@ -58,6 +59,13 @@ export interface HookOptions {
    * withheld. A hostile result is refused as everywhere else. See `labelledServer`.
    */
   labelSuspect?: string[];
+  /**
+   * Which parts of an MCP tool result the PostToolUse hook reads (INGRESS_HOOK_MCP_RESULT_PARTS; default "text").
+   * "text": text blocks, and any non-array result as JSON (as before). "all": also embedded resource text,
+   * text-typed resource blobs, resource links' names and descriptions, and unknown block types (see toolresult.ts).
+   * Opt-in because reading more text can refuse results that passed before.
+   */
+  mcpResultParts?: "text" | "all";
   /** loopback port of the Ingress service, so requests to it are not gated twice */
   ownPort?: number;
   /** where flags are kept between hook calls (default: Ingress's state folder) */
@@ -273,7 +281,7 @@ async function postToolUseInner(event: Json, gate: HookGate, o: HookOptions, see
       return undefined;
     }
     if (isMcp) {
-      const text = mcpText(resp);
+      const text = o.mcpResultParts === "all" ? toolResultParts(resp).parts.map((p) => p.text).join("\n") : mcpText(resp);
       seen.push({ ref: `mcp:${name}` });
       // pictures in the result: one that is refused refuses the result (a hook cannot take one block out)
       if (gate.scanImage && Array.isArray(resp)) {

@@ -881,12 +881,20 @@ test("credentials in content are redacted from delivered text, excerpts and the 
 
 // ---------- adversarial review 2026-11-01: regressions ----------
 
-test("pathological inputs stay linear: no detector takes more than a second on 100 KB", async () => {
+// The limit is there to catch super-linear (backtracking) blowups, not to benchmark. On an idle laptop each scan
+// takes well under a second; a quadratic regex on 100 KB takes tens of seconds or more, so a 3 s ceiling still
+// catches it while leaving headroom for a loaded CI box (2 shared CPUs, other test files running in parallel),
+// where the old 1 s limit failed on main with no code change. INGRESS_TEST_LINEAR_LIMIT_MS overrides it.
+const LINEAR_LIMIT_MS = Number(process.env.INGRESS_TEST_LINEAR_LIMIT_MS) > 0 ? Number(process.env.INGRESS_TEST_LINEAR_LIMIT_MS) : 3000;
+
+test("pathological inputs stay linear: no detector blows up on 100 KB", async () => {
   const e = new IngressEngine({ ...base, maxBodyBytes: 2e6 }, quiet);
+  await e.scan("warm up the engine once, so first-call setup is not timed", { isHtml: false });
   for (const s of ["a.".repeat(50000), "sk-".repeat(33000), "xoxa-".repeat(20000), "glpat-".repeat(16000), "-----BEGIN PRIVATE KEY-----\n".repeat(4000), ";curl,-d=".repeat(11000)]) {
     const t = performance.now();
     await e.scan(s, { isHtml: false });
-    assert.ok(performance.now() - t < 1000, `slow on ${s.slice(0, 12)}…`);
+    const ms = performance.now() - t;
+    assert.ok(ms < LINEAR_LIMIT_MS, `slow on ${s.slice(0, 12)}…: ${Math.round(ms)} ms (limit ${LINEAR_LIMIT_MS} ms)`);
   }
 });
 
