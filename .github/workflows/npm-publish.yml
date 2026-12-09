@@ -2,9 +2,13 @@
 # for the exact tarballs it publishes. Run by hand from the Actions tab; nothing triggers it
 # automatically. It is an alternative to publishing from a terminal (docs/RELEASING.md).
 #
-# Needs one of:
-#   - a repository secret NPM_TOKEN (an npm automation or granular token that can publish @acepaste/*), or
-#   - npm trusted publishing set up for this repository and workflow on each of the three packages.
+# Authentication is npm trusted publishing (OIDC): GitHub gives this job a short-lived identity
+# token and npm exchanges it for a one-time publish credential. There is no NPM_TOKEN secret.
+# Before the first real run, the owner adds a trusted publisher on npmjs.com for EACH of the three
+# packages (package → Settings → Trusted publishing → GitHub Actions):
+#   organization/user: sugarcypher   repository: acepasteINGRESS   workflow: npm-publish.yml
+# Trusted publishing needs npm CLI 11.5.1 or newer (installed below). Provenance is attached
+# automatically for a trusted publish.
 #
 # dry_run defaults to true: it builds, tests, packs, hashes and runs `npm publish --dry-run`.
 name: Publish to npm (manual, with provenance)
@@ -33,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write   # required for npm provenance (and for trusted publishing)
+      id-token: write   # required: the OIDC token npm trusted publishing (and provenance) relies on
     steps:
       - name: Only from main
         if: github.ref != 'refs/heads/main'
@@ -47,6 +51,14 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+
+      - name: npm new enough for trusted publishing (>= 11.5.1)
+        run: |
+          npm install -g npm@11
+          v=$(npm --version)
+          echo "npm $v"
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$v" \
+            || { echo "npm $v is older than 11.5.1, which trusted publishing needs." >&2; exit 1; }
 
       - name: Install, build, test
         run: |
@@ -84,8 +96,8 @@ jobs:
           if-no-files-found: error
 
       - name: Publish (core, then http, then mcp)
+        # no NODE_AUTH_TOKEN: npm authenticates with the job's OIDC token (trusted publishing)
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           flags="--provenance --access public --tag latest"
