@@ -59,6 +59,8 @@ export type { ShortcutSummary, ShortcutAction } from "./shortcuts.js";
 export { ProvenanceLedger, describeMark, downloadOrigin } from "./provenance.js";
 export type { ProvenanceMark } from "./provenance.js";
 export type { ShellGateOptions } from "./shell-commands.js";
+export { toolResultParts, gateToolResult } from "./toolresult.js";
+export type { ToolResultGate, McpToolResultLike, ToolResultPart, ToolResultVerdict, ToolResultDecision, GateToolResultOptions } from "./toolresult.js";
 export { postToolUse, preToolUse, preToolUseAnswered, localPortProgram, userPromptSubmit, preCompact, postCompact, sessionStart, remoteGate, withheld, PASTE_OVERRIDE, parseLabelSuspect, labelledServer, LABEL_SUSPECT_ENV, LABEL_SUSPECT_MARK } from "./agent-hooks.js";
 export type { HookGate, HookOptions, EgressHookOptions } from "./agent-hooks.js";
 export { oneTimeCodes, carriesCode, credentialsLeaving, hostsMentioned, Blocklist, BLOCKLIST_FEEDS, peripheralEgress, loopbackPorts, isForwarder, HomeCalls } from "./egress.js";

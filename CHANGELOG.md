@@ -7,6 +7,12 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **MCP tool results** (`ingress mcpscan result`, library `gateToolResult` and `toolResultParts`). Runs the existing engine over
+  what an MCP tool returned (text, embedded resources, text blobs, resource links, structuredContent, unknown block types),
+  with the same allow / hold (suspect, needs out-of-band approval) / refuse (hostile) treatment and receipts as fetched pages.
+  Media parts are withheld with a note. Fails closed. The PostToolUse hook can read the same parts with
+  `INGRESS_HOOK_MCP_RESULT_PARTS=all` (opt-in; default unchanged). The proxy is unchanged. No detector changed.
+
 ## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
 
 Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.
