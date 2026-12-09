@@ -844,7 +844,7 @@ function reposcanUsage() {
   return `usage: ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif <file>|-] [--max-files N]
   Scans a working tree (default .) for what a coding agent reads and a reviewer cannot see:
   invisible or bidirectional Unicode (Trojan Source), instructions hidden in markdown,
-  agent instruction files (AGENTS.md, CLAUDE.md, .cursorrules, ...) that tell the agent to run
+  agent instruction files (AGENTS.md, CLAUDE.md, .cursorrules, SKILL.md, llms.txt, ...) that tell the agent to run
   network commands, read secrets, turn off safety or skip review, install scripts that download
   and run code, and risky MCP server configs. Local only: no network connections.
   --diff <ref>    only files changed since a git ref (a PR's base sha, origin/main, HEAD)

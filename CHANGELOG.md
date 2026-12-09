@@ -7,6 +7,11 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **`ingress reposcan` reads agent skills and llms.txt.** `SKILL.md` (anywhere) and `llms.txt` (also
+  `.well-known/llms.txt`) get the same checks as `AGENTS.md`: the instruction-file rules, hidden markdown, and the
+  engine's verdict on the whole file. `llms.txt` is read as markdown, and its link-list entries are left out of the
+  rules (they name pages). A skill's other markdown and `llms-full.txt` are read like `docs/`: every hidden part goes
+  through the engine.
 - **`ingress audit` reports LLM API base-URL overrides.** `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `OPENAI_API_BASE`,
   `GOOGLE_GEMINI_BASE_URL` and similar, read from the environment, shell profiles and `.env` files in your home folder,
   `/etc/environment` and `/etc/profile.d`, Claude Code's settings `env` block, MCP server `env` blocks and Codex model
