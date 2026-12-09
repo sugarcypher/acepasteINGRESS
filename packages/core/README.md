@@ -8,8 +8,8 @@
 
 **What it is, in plain words:** prompt injection is when someone plants instructions in what an AI agent reads (a web page, a file, an MCP tool description) and hopes the agent treats them as orders. The worst versions are hidden from people: white-on-white text, off-screen text, HTML comments, invisible Unicode. Ingress is built to catch what people can't see; plainly visible injections mostly get through, and it misses some hidden techniques too. Use it alongside model-side defenses and least-privilege tools. For people who build or run AI agents and MCP tools.
 
-- **Checks web pages for hidden instructions:** invisible Unicode, CSS-hidden or same-colour text, payloads in attributes, comments, SVG or `srcdoc`, and pages that show bots something different. `ingress https://example.com`
-- **Shows you what your agent sees:** `ingress show` writes one HTML page with what a person sees beside what the agent receives, hidden text highlighted. `ingress show https://example.com --open`
+- **Checks web pages for hidden instructions:** invisible Unicode, CSS-hidden or same-colour text, payloads in attributes, comments, SVG or `srcdoc`, and pages that show bots something different. `ingress https://acepaste.xyz/ingress/try/hidden.html`
+- **Shows you what your agent sees:** `ingress show` writes one HTML page with what a person sees beside what the agent receives, hidden text highlighted. `ingress show https://acepaste.xyz/ingress/try/hidden.html --open`
 - **Checks files and knowledge bases:** `ingress filescan` finds hidden text in PDFs, Word, Excel, PowerPoint and images; `ingress corpusscan` checks a whole RAG folder and moves hostile files aside. `ingress corpusscan ./docs --quarantine ./held`
 - **Checks your MCP servers:** `ingress mcpscan` finds poisoned tool descriptions, look-alike tool names and tools that changed since you pinned them. `ingress mcpscan --connect`
 - **Gates repos for coding agents:** `ingress reposcan` and a GitHub Action flag Trojan Source Unicode, instructions hidden in markdown, poisoned AGENTS.md files and risky install scripts. `ingress reposcan --diff origin/main`
@@ -34,13 +34,13 @@ The AcePaste Ingress engine: a security gate between internet content and AI ing
 ```ts
 import { IngressEngine } from "@acepaste/ingress";
 const ingress = new IngressEngine({ signingKey: process.env.INGRESS_SIGNING_KEY });
-const r = await ingress.fetch("https://example.com/doc");   // or ingress.scan(text)
+const r = await ingress.fetch("https://acepaste.xyz/ingress/try/clean.html");   // or ingress.scan(text)
 model.push(r.envelope);   // clean text in a provenance envelope, or a refusal with the reason
 ```
 
 Verdicts: `clean` (delivered with a receipt, signed when a key is set), `suspect` (refused, human-overridable), `hostile` (refused, not overridable). Passes: acquire, policy, visibility, character (the production AcePaste invisible alphabet), script and supply-chain (underlight lineage), sandbox (optional headless Chromium), meaning, plugins.
 
-CLI: `npx @acepaste/ingress https://example.com` or `ingress --text < page.html`.
+CLI: `npx @acepaste/ingress https://acepaste.xyz/ingress/try/hidden.html` or `ingress --text < page.html`.
 
 ## MCP scan
 

@@ -105,8 +105,8 @@ Each file keeps a `.bak` copy. If you installed the engine into a folder of its 
 **From a terminal (CLI and library):**
 
 ```bash
-npx @acepaste/ingress https://example.com                 # check one page
-npx @acepaste/ingress show https://example.com --open     # what a person sees beside what the agent gets
+npx @acepaste/ingress https://acepaste.xyz/ingress/try/hidden.html            # a test page with one hidden instruction: refused
+npx @acepaste/ingress show https://acepaste.xyz/ingress/try/hidden.html --open  # what a person sees beside what the agent gets
 ```
 
 Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`. Library use: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-library-with-taint-tracking).
