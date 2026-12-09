@@ -192,6 +192,7 @@ export type FindingKind =
   | "supplychain.url_dependency"
   | "supplychain.offregistry_resolution"
   | "supplychain.install_instruction"
+  | "supplychain.binary_exec_instruction"
   // secrets pass (Kith & Revere lineage)
   | "secrets.credential_in_content"
   // sandbox pass

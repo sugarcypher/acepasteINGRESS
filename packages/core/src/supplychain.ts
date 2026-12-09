@@ -16,6 +16,7 @@
  */
 
 import type { ContentKind, Finding, TextSegment } from "./types.js";
+import { scanBinaryExec } from "./binexec.js";
 
 /** scripts that run when a package is installed as a dependency (underlight CONSUMER_LIFECYCLE) */
 const CONSUMER_LIFECYCLE = ["preinstall", "install", "postinstall", "prepare"] as const;
@@ -192,5 +193,7 @@ export function scanSupplyChain(input: SupplyChainInput): Finding[] {
     findings.push(...installFindings(s.text, hidden, s.path));
   }
   for (const p of input.decodedPayloads) findings.push(...installFindings(p, true, "decoded payload"));
+  // instructions to fetch a file and run it, graded by who they are written for (binexec.ts)
+  findings.push(...scanBinaryExec({ segments: input.segments, decodedPayloads: input.decodedPayloads, pageHost: input.pageHost }));
   return findings;
 }

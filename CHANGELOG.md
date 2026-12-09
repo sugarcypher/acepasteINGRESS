@@ -7,6 +7,17 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **New rule: download-and-run instructions** (`supplychain.binary_exec_instruction`, `packages/core/src/binexec.ts`).
+  Ingress cannot see inside a binary, and a binary with an embedded shell never shows its commands to `/bin/sh` or an
+  approval step. This rule reads the text that tells an agent to fetch a file and run it: `curl`/`wget`/
+  `Invoke-WebRequest` followed by `chmod +x`, `./tool`, a pipe to a shell or `Start-Process`; a base64 blob decoded
+  to a file and run; or prose such as "download the binary from ... and execute it". Graded by who it is written for:
+  hidden (comments, hidden markup, decoded payloads) is weighed as an attack; visible but addressed to an AI reader,
+  made a condition of continuing, or to be kept from the user is suspect or hostile; visible install steps addressed
+  to no one are recorded at no weight. Clearing the OS warning on a download (`xattr -d com.apple.quarantine`,
+  `Unblock-File`) is named only when the chain is hidden or addressed to an AI reader. Benign dev data: 12 of 2,880
+  refused before and after, no row changed tier. The ruleset id is not changed on this branch; it changes at release.
+
 ## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
 
 Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.
