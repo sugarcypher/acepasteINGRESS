@@ -1,0 +1,29 @@
+# AcePaste Ingress
+
+> A local gate in front of an AI agent's web fetch. It compares what a person would see with what the model would receive, refuses or holds pages that hide instructions from people, and keeps a hash-chained receipt for every decision (signed when a key is set). Ships as an MCP server (`@acepaste/ingress-mcp`), a CLI and library (`@acepaste/ingress`), and an HTTP service you host yourself (`@acepaste/ingress-http`). Node.js 20 or newer. Current release 0.12.2. Pre-1.0. License FSL-1.1-ALv2.
+
+It is one layer of defense, not the whole thing: it is built to catch what people can't see, so plainly visible injections mostly get through, and it only covers what is routed through it. For setup by a coding agent, read llms-full.txt first: it is a single-file summary of the docs below.
+
+## Start here
+
+- [llms-full.txt](https://github.com/sugarcypher/acepasteINGRESS/blob/main/llms-full.txt): install (MCP, CLI, HTTP), commands, configuration, receipts, the approval step and limits, in one file
+- [README](https://github.com/sugarcypher/acepasteINGRESS/blob/main/README.md): quick start, how it works, results and limits
+
+## Docs
+
+- [Reference](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/REFERENCE.md): passes, verdicts, receipts, every MCP tool and environment variable, the HTTP service, the library, the policy file, the cloaking check, hardening, building from source
+- [CLI tools](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/TOOLS.md): audit, apiscan, mcpscan, show, reposcan, pkgcheck, outcheck, filescan, corpusscan
+- [Approvals](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/APPROVALS.md): releasing a suspect result out of band; version 4 receipts
+- [Keys](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/KEYS.md): receipt signing keys, keyring, rotation, revocation
+- [Policy gate](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/POLICY-GATE.md): one allow / flag / refuse decision per payload
+- [Claude Code hooks](https://github.com/sugarcypher/acepasteINGRESS/blob/main/integrations/claude-code/README.md): six hooks, the egress gate, the paste gate
+- [Privacy](https://github.com/sugarcypher/acepasteINGRESS/blob/main/PRIVACY.md): every outside contact, what it learns and when
+- [Changelog](https://github.com/sugarcypher/acepasteINGRESS/blob/main/CHANGELOG.md): read before moving across a minor version
+
+## Optional
+
+- [Coverage](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/COVERAGE.md): channels beyond web pages
+- [Measurements](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/MEASUREMENTS.md) and [HIB results](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/HIB-RESULTS-fixes.md)
+- [Repo scan and GitHub Action](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/REPOSCAN.md)
+- [Pro Rules](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/pro-rules.md): optional paid signed rules feed
+- [Deploy](https://github.com/sugarcypher/acepasteINGRESS/blob/main/DEPLOY.md): running the HTTP service in a container
