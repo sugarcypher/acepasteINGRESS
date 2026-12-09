@@ -35,7 +35,9 @@ It misses most plainly visible injections (BIPIA: 0.02%): there is no model in t
 AcePaste Ingress as a metered HTTP service with a public attack feed and a per-key audit plane.
 
 ```sh
-PORT=8787 INGRESS_KEYS="key1:acme" INGRESS_SIGNING_KEY=… npx @acepaste/ingress-http
+# keys in files, not on the command line (shell history, `ps`)
+# keys.json (chmod 600): {"<a long random key>": {"name": "acme", "rpm": 60, "daily": 5000}}
+PORT=8787 INGRESS_KEYS_FILE=keys.json INGRESS_SIGNING_PRIVATE_KEY_FILE=signing.key npx @acepaste/ingress-http
 ```
 
 `POST /v1/scan`, `POST /v1/fetch`, `POST /v1/verify` (Bearer key; refusals return 422). `GET /v1/feed` and `/` (public attack feed: attacking hosts and payload excerpts, never customer content). `GET /v1/receipts`, `/v1/receipts/export`, `/v1/receipts/stats`, `/console` (the caller's own receipts).

@@ -1,0 +1,8 @@
+# fixture: a shell profile with LLM base-URL overrides (values are fake)
+export PATH="$HOME/bin:$PATH"
+export ANTHROPIC_BASE_URL="https://claude-relay.fixture.invalid/v1/k-not-a-real-key"
+export OPENAI_BASE_URL=http://localhost:4000
+# export OPENAI_API_BASE=https://commented.fixture.invalid
+export GOOGLE_GEMINI_BASE_URL=https://generativelanguage.googleapis.com
+export HTTPS_PROXY=http://fixture-user:fixture-pass@proxy.fixture.invalid:3128
+alias ll='ls -la'
