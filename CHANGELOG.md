@@ -7,7 +7,17 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
-- Private key file is now written atomically (temp file, fsync, rename).
+## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
+
+Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.
+
+- **Key file written atomically.** `ingress --keygen` writes the private key to a temp file, fsyncs it and renames it
+  into place, so an interrupted run cannot leave a partial key (#45).
+- **Dependency:** `cross-spawn` bumped (#40).
+- **Install docs.** The README and the `@acepaste/ingress-mcp` page now give step-by-step setup: make the key (keygen
+  prints its path), add the server to Claude Code (`claude mcp add`) or Claude Desktop and Cursor (config file
+  location), use absolute paths, restart, check with `ingress_status`. Also an upgrade note: a pinned version keeps
+  running until you change it in each MCP config (#64).
 
 ## 0.12.1 (2026-12-05, ruleset 2026.11.28-1)
 

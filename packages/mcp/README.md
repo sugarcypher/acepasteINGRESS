@@ -32,20 +32,53 @@ On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held
 
 AcePaste Ingress as a Model Context Protocol server. Put it in front of an agent's web access: pages it rates hostile are refused and never reach the model; every verdict leaves a hash-chained receipt, signed when a key is set.
 
-```json
-{
-  "mcpServers": {
-    "acepaste-ingress": {
-      "command": "npx",
-      "args": ["-y", "@acepaste/ingress-mcp"],
-      "env": { "INGRESS_SANDBOX": "off" }
-    }
-  }
-}
-```
+Install in three steps:
+
+1. Make a signing key, once. It prints the full path of the private key; copy it.
+
+   ```bash
+   npx -y -p @acepaste/ingress@0.12.2 ingress --keygen
+   # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
+   ```
+
+   The key is created readable by you only. Since 0.12.0 the server refuses to start with a key other users can read (`chmod 600` fixes it). Without a key, receipts are hash-chained but not signed (leave `INGRESS_SIGNING_PRIVATE_KEY_FILE` out).
+
+2. Add the server to your client, using that key path. Paths must be absolute: `/Users/you/...`, not `~/...`.
+
+   **Claude Code:**
+
+   ```bash
+   claude mcp add acepaste-ingress --scope user \
+     -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
+     -e INGRESS_SANDBOX=off \
+     -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
+     -- npx -y @acepaste/ingress-mcp@0.12.2
+   ```
+
+   **Claude Desktop, Cursor and others:** add this to the MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has `mcpServers`, add the entry inside it.
+
+   ```json
+   {
+     "mcpServers": {
+       "acepaste-ingress": {
+         "command": "npx",
+         "args": ["-y", "@acepaste/ingress-mcp@0.12.2"],
+         "env": {
+           "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
+           "INGRESS_SANDBOX": "off",
+           "INGRESS_LOG": "/Users/you/.acepaste-ingress/acepaste-ingress.jsonl"
+         }
+       }
+     }
+   }
+   ```
+
+3. Quit and reopen the client. In Claude Code, `claude mcp list` should show `acepaste-ingress` connected. Then ask the agent to run `ingress_status`.
+
+**Upgrading:** a pinned version keeps running that version, even with `npx -y`. Change the version in each MCP config and restart the client. Coming from 0.11 or earlier, read the [CHANGELOG](https://github.com/sugarcypher/acepasteINGRESS/blob/main/CHANGELOG.md) first.
 
 Tools: `ingress_fetch(url)`, `ingress_scan(content, source?, contentType?)`, `ingress_release(receiptDigest, reason, approval?)`, `ingress_status()`, `ingress_instructions(root)`, `ingress_verify_receipt(receipt)`. Since 0.12.0 an `override` argument is ignored: a suspect result is released only by the person, out of band ([APPROVALS.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/APPROVALS.md)). Results carry `decision`, `taint` and, when withheld, `needsApproval`.
 
-Environment: `INGRESS_SIGNING_KEY`, `INGRESS_HOSTILE`, `INGRESS_SUSPECT`, `INGRESS_CLOAKING=0`, `INGRESS_SANDBOX=off|escalate|always`, `INGRESS_POLICY=path`, `INGRESS_LOG=path`.
+Environment: `INGRESS_SIGNING_PRIVATE_KEY_FILE`, `INGRESS_SIGNING_KEY` (HMAC fallback), `INGRESS_HOSTILE`, `INGRESS_SUSPECT`, `INGRESS_CLOAKING=0`, `INGRESS_SANDBOX=off|escalate|always`, `INGRESS_POLICY=path`, `INGRESS_LOG=path`.
 
 Full documentation: https://github.com/sugarcypher/acepasteINGRESS
