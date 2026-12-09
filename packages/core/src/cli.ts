@@ -15,7 +15,11 @@
  * ingress --policy=file.json
  * ingress --verify < receipt.json   verify a receipt's digest and signature (INGRESS_VERIFY_PUBLIC_KEY=file.pem for ECDSA, INGRESS_SIGNING_KEY for HMAC);
  *                                   a JSON array (or JSON lines) is verified as a chain, including each v4 release against the suspect receipt it overrides
- * ingress --verify-chain [--json] < receipts.jsonl   walk previous->digest links; report the first break, unsigned receipts, key ids, ruleset and policy versions
+ * ingress --verify-chain [--json] [--anchor=anchor.json] < receipts.jsonl   walk previous->digest links; report the first break, unsigned receipts, key ids, ruleset and policy versions;
+ *                                   with --anchor, also whether the run still reaches a chain head kept elsewhere (shorter or diverged = exit 1)
+ * ingress anchor [--out=file] [--note=words] [--anchor-cmd="command"] < receipts.jsonl
+ *                                   write the chain head (digest, count, time; signed when a key is set) so it can be kept off this machine.
+ *                                   --anchor-cmd hands the anchor JSON to a command you name on its stdin; nothing is sent anywhere by default
  * ingress --keygen [--key-dir=DIR] [--print-private] [--json]
  *                                   write a new ECDSA P-256 signing key: signing-<kid>.key (0600) and .pub in ~/.acepaste-ingress/keys
  *                                   (INGRESS_KEY_DIR), and add it to keyring.json as active. Prints only kid, fingerprint, time and paths.
@@ -79,7 +83,8 @@ import { buildVisionHelper, buildNativeHelper, visionHelperPath, visionHelperPro
 import { presenceHelperPath, presenceApprover } from "./approvers.js";
 import { existsSync } from "node:fs";
 import { collectNearby } from "./nearby.js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { exportAnchor, type ChainAnchor } from "./anchor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { stateDir } from "./changes.js";
@@ -258,6 +263,7 @@ async function main() {
     if (r.summary.high) process.exitCode = 1;
     return;
   }
+  if (args[0] === "anchor") return anchorCommand(await chunksIn());
   if (flag("keygen")) {
     // 0.12: the private key goes to a 0600 file under the key folder and is never printed unless asked for
     const k = generateKeyFiles({ dir: optFull("key-dir") ?? defaultKeyDir(), printPrivate: flag("print-private") });
@@ -275,7 +281,8 @@ async function main() {
     const key = rs[0]?.signatureAlg === "ecdsa-p256-sha256" ? (pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub) : process.env.INGRESS_SIGNING_KEY;
     const known = process.env.INGRESS_KNOWN_KEY_IDS ? process.env.INGRESS_KNOWN_KEY_IDS.split(",").map((x) => x.trim()).filter(Boolean) : undefined;
     const ring = keyringArg();
-    const v = IngressEngine.verifyChain(rs, ring ? undefined : key, { knownKeyIds: known ?? ring?.keys.map((k) => k.kid) });
+    const anchor = anchorArg();
+    const v = IngressEngine.verifyChain(rs, ring ? undefined : key, { knownKeyIds: known ?? ring?.keys.map((k) => k.kid), anchor, anchorKey: anchor ? anchorKeyFor(anchor, ring) : undefined });
     if (ring) {
       // signatures checked against the keyring: which key signed each receipt, and was it valid at issuedAt
       const legacy = optFull("legacy-key") ? readFileSync(optFull("legacy-key")!, "utf8") : undefined;
@@ -288,6 +295,8 @@ async function main() {
       console.log(`${rs.length} receipts; ${v.ok ? "chain OK" : `BROKEN${v.firstBreak !== null ? ` at receipt ${v.firstBreak}` : ""}`}`);
       console.log(`unsigned: ${v.unsigned.length ? v.unsigned.join(", ") : "none"}; key ids: ${v.keyIds.join(", ") || "none"}${v.unknownKeyIds.length ? `; UNKNOWN: ${v.unknownKeyIds.join(", ")}` : ""}`);
       console.log(`ruleset: ${v.rulesetVersions.join(", ")}; policy: ${v.policyVersions.join(", ") || "-"}; releases (v4): ${v.releases}`);
+      if (v.anchor) console.log(`anchor: ${v.anchor.status}${v.anchor.status === "contains" ? ` (head is receipt ${v.anchor.headIndex}; ${v.anchor.newer} newer receipt(s) after it are not covered by this anchor)` : ""}; anchor signature: ${v.anchor.signatureOk === null ? "not checked" : v.anchor.signatureOk ? "ok" : "FAILED"}`);
+      else console.log("anchor: none given. Receipts removed from the end of the run would not show; see `ingress anchor`.");
       for (const p of v.problems) console.log(`  - ${p}`);
     }
     if (!v.ok) process.exitCode = 1;
@@ -301,7 +310,8 @@ async function main() {
     const keyFor = (r: TaintReceipt) => r.signatureAlg === "ecdsa-p256-sha256" ? (pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub) : process.env.INGRESS_SIGNING_KEY;
     if (Array.isArray(parsed)) {
       const rs = parsed as TaintReceipt[];
-      const v = IngressEngine.verifyChain(rs, rs.length ? keyFor(rs[0]) : undefined);
+      const anchor = anchorArg();
+      const v = IngressEngine.verifyChain(rs, rs.length ? keyFor(rs[0]) : undefined, anchor ? { anchor, anchorKey: anchorKeyFor(anchor, keyringArg()) } : {});
       console.log(JSON.stringify(v, null, 2));
       if (!v.ok) process.exitCode = 1;
     } else {
@@ -1064,4 +1074,58 @@ function keyringArg() {
   const f = process.argv.slice(2).find((a) => a.startsWith("--keyring="))?.slice("--keyring=".length) ?? process.env.INGRESS_KEYRING;
   if (!f) return undefined;
   try { return readKeyring(f); } catch (e) { console.error(`ingress: ${e instanceof KeyError ? e.message : "the keyring could not be read"}`); process.exit(2); }
+}
+
+/** --anchor=file: a chain anchor written by `ingress anchor` */
+function anchorArg(): ChainAnchor | undefined {
+  const f = process.argv.slice(2).find((a) => a.startsWith("--anchor="))?.slice("--anchor=".length);
+  if (!f) return undefined;
+  try { return JSON.parse(readFileSync(f, "utf8")) as ChainAnchor; } catch (e) { console.error(`ingress: the anchor ${f} could not be read (${(e as Error).message})`); process.exit(2); }
+}
+
+/** the key that checks an anchor's signature: the keyring entry for its kid, INGRESS_VERIFY_PUBLIC_KEY, or the HMAC secret */
+function anchorKeyFor(a: ChainAnchor, ring: ReturnType<typeof keyringArg>): string | undefined {
+  if (a.signatureAlg === "hmac-sha256") return process.env.INGRESS_SIGNING_KEY;
+  if (a.signatureAlg !== "ecdsa-p256-sha256") return undefined;
+  const fromRing = ring?.keys.find((k) => k.kid === a.keyId)?.public_key_pem;
+  if (fromRing) return fromRing;
+  const pub = process.env.INGRESS_VERIFY_PUBLIC_KEY;
+  return pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub;
+}
+
+/**
+ *   ingress anchor [--out=file] [--note=words] [--anchor-cmd="command"] [--json] < receipts.jsonl
+ * The head of a receipt chain, to keep where this machine cannot change it. Signed with INGRESS_SIGNING_PRIVATE_KEY_FILE
+ * (ECDSA) or INGRESS_SIGNING_KEY (HMAC) when set. Later: ingress --verify-chain --anchor=<file> < receipts.jsonl.
+ * --anchor-cmd runs the named command with the anchor JSON on its stdin (for example: scp, a git commit in another
+ * repo, a notes app). It is run only when given; Ingress itself sends the anchor nowhere.
+ */
+async function anchorCommand(input: string) {
+  const text = input.trim();
+  if (!text) { console.error("usage: ingress anchor [--out=file] [--note=words] [--anchor-cmd=\"command\"] < receipts.jsonl   (JSON lines or a JSON array, oldest first)"); process.exit(2); }
+  let rs: TaintReceipt[];
+  try { const p = JSON.parse(text); rs = Array.isArray(p) ? p : [p]; } catch {
+    try { rs = text.split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { console.error("ingress anchor: input is neither a JSON array nor JSON lines of receipts"); process.exit(2); }
+  }
+  // the anchor records the head of the run as given; it does not vouch for the run. A run that is already broken is
+  // said so (exit 1), and still anchored, so it cannot be shortened further without showing.
+  const v = IngressEngine.verifyChain(rs);
+  const broken = v.receipts.some((r) => !r.digestOk || r.linkOk === false);
+  if (broken) { console.error(`warning: this run's chain is already broken (${v.problems.filter((p) => !p.startsWith("receipt") || /digest|previous/.test(p)).slice(0, 3).join("; ")}). The anchor records its head anyway; it does not make the run trustworthy.`); process.exitCode = 1; }
+  const pk = signingKeyFromEnv();
+  let anchor: ChainAnchor;
+  try { anchor = exportAnchor(rs, { signingPrivateKey: pk, signingKey: pk ? undefined : process.env.INGRESS_SIGNING_KEY, note: optFull("note") }); }
+  catch (e) { console.error(`ingress anchor: ${(e as Error).message}`); process.exit(2); }
+  const json = JSON.stringify(anchor, null, 2) + "\n";
+  const out = optFull("out");
+  if (out) { writeFileSync(out, json, { mode: 0o644 }); console.error(`anchor written to ${out}: ${anchor.count} receipt(s), head ${anchor.headDigest.slice(0, 16)}, ${anchor.signatureAlg ? `signed (${anchor.signatureAlg}, key ${anchor.keyId})` : "unsigned (set INGRESS_SIGNING_PRIVATE_KEY_FILE to sign)"}`); }
+  else process.stdout.write(json);
+  if (!anchor.signatureAlg) console.error("note: this anchor is unsigned. It still detects a shorter or rewritten run, but anyone could have written it.");
+  console.error("note: the anchor only helps if a copy is kept off this machine. Receipts issued after it are not covered until you make a new one.");
+  const cmd = optFull("anchor-cmd");
+  if (cmd) {
+    const r = spawnSync(cmd, { shell: true, input: json, encoding: "utf8", timeout: 60_000, stdio: ["pipe", "inherit", "inherit"] });
+    if (r.error || r.status !== 0) { console.error(`ingress anchor: --anchor-cmd failed (${r.error ? r.error.message : `exit ${r.status}`}). The anchor was not delivered there.`); process.exitCode = 1; }
+    else console.error("anchor handed to --anchor-cmd");
+  }
 }

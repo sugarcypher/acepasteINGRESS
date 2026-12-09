@@ -7,6 +7,11 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **Receipt chain anchors** (`ingress anchor`, `ingress --verify-chain --anchor=file`; library `exportAnchor`, `verifyAnchor`,
+  `checkAgainstAnchor`, `verifyChain(..., { anchor })`). An anchor records the chain head (digest, count, first digest, time),
+  signed with the receipt key when one is set. Verifying against it reports a run that is shorter than the anchor (receipts
+  removed from the end) or diverges from it, and exits 1. `--anchor-cmd` hands the anchor to a command you name; nothing is
+  sent anywhere by default. Receipts issued after your newest off-machine anchor are still not covered. No detector changed.
 - **MCP tool results** (`ingress mcpscan result`, library `gateToolResult` and `toolResultParts`). Runs the existing engine over
   what an MCP tool returned (text, embedded resources, text blobs, resource links, structuredContent, unknown block types),
   with the same allow / hold (suspect, needs out-of-band approval) / refuse (hostile) treatment and receipts as fetched pages.
