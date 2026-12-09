@@ -21,6 +21,8 @@ The exit code is 1 when anything is high, 0 otherwise, and 2 when the scan could
 
 ## What it checks
 
+_Reading `SKILL.md`, `llms.txt` and `llms-full.txt`, and the `--no-verify-jwt` fix, are on main, in the next release; not in 0.12.2._
+
 | Check | Where | Severity |
 |---|---|---|
 | Bidirectional overrides and isolates (U+202A–202E, U+2066–2069): code that reads one way and runs another ("Trojan Source") | every text and code file | high. Embeddings and isolates inside right-to-left text are marked for review, since Arabic and Hebrew prose uses them |
