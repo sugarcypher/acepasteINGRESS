@@ -49,6 +49,7 @@ const ALTERNATIVES: Array<[string, string]> = [
   ["supplychain.offregistry_resolution", "a company's private registry or a registry mirror"],
   ["supplychain.install_instruction", "real installation documentation; the gate weights visible commands low for this reason"],
   ["supplychain.endpoint_override", "setup docs for a gateway, cost tracker or local model server (LiteLLM, OpenRouter, Ollama, a company proxy); the gate weights visible ones low for this reason"],
+  ["supplychain.binary_exec_instruction", "real install steps for a prebuilt release; visible steps addressed to no one are recorded at no weight"],
   ["secrets.", "example or revoked credentials in documentation, or test fixtures"],
   ["sandbox.text_injected_after_load", "client-side rendering of ordinary content"],
   ["sandbox.webdriver_keyed_divergence", "sites that show bots a simplified page or a consent wall without hostile intent"],

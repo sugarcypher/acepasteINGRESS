@@ -114,7 +114,8 @@ Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command
 **As an HTTP service you host:**
 
 ```bash
-PORT=8787 INGRESS_KEYS="key1:acme" npx @acepaste/ingress-http
+# keys.json (chmod 600): {"<a long random key>": {"name": "acme", "rpm": 60, "daily": 5000}}
+PORT=8787 INGRESS_KEYS_FILE=keys.json npx @acepaste/ingress-http
 ```
 
 Endpoints, keys, receipts storage and deployment: [docs/REFERENCE.md](docs/REFERENCE.md#as-the-metered-http-service) and [DEPLOY.md](DEPLOY.md).
