@@ -32,7 +32,7 @@ test("fixtures: hidden or AI-addressed download-and-run instructions are refused
   }
 });
 
-test("fixtures: visible install docs (gvx, shiv-cli, rustup, kubectl, Homebrew/Deno, npm, ripgrep) stay clean", async () => {
+test("fixtures: visible install docs (a VM runner release archive, a Rust CLI installer script, rustup, kubectl, Homebrew/Deno, npm, ripgrep) stay clean", async () => {
   for (const [name, path] of files("benign")) {
     const r = await scanFile(path);
     assert.equal(r.tier, "clean", name);
