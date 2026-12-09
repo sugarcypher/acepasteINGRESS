@@ -41,7 +41,7 @@ grep -rn --exclude-dir={node_modules,dist,.git} -E "AcePasteIngress/[0-9]+\.[0-9
 
 | Place | How it updates | Approval |
 |---|---|---|
-| **npm**: `@acepaste/ingress`, `-http`, `-mcp` | `npm publish --access public --tag latest` in `packages/core`, then `http`, then `mcp`, from `main`. The README and description on npmjs.com change only when you publish. | Yes |
+| **npm**: `@acepaste/ingress`, `-http`, `-mcp` | `npm publish --access public --tag latest` in `packages/core`, then `http`, then `mcp`, from `main`. Or run the `npm-publish.yml` workflow by hand, which publishes the same three with npm provenance (see **Publishing from CI with provenance** below). The README and description on npmjs.com change only when you publish. | Yes |
 | **MCP Registry** | After npm, with `server.json` bumped on `main`, run the `mcp-registry.yml` workflow (Actions → Run workflow). Verify at https://registry.modelcontextprotocol.io/v0/servers?search=io.github.sugarcypher/acepaste-ingress | Yes |
 | **GitHub repo About** (description and topics) | By hand: repo page → ⚙ next to About | Yes |
 | **GitHub tag and release** | Not used so far (no tags or releases yet). Optional: tag `vX.Y.Z` on the release commit. | Yes |
@@ -61,3 +61,29 @@ grep -rn --exclude-dir={node_modules,dist,.git} -E "AcePasteIngress/[0-9]+\.[0-9
 7. **OK to go live on the sites?** Merge the acepaste.xyz and twl.today PRs. Check both pages load.
 8. Update the GitHub About text if the description changed.
 9. Note the new version and download figures for any open grant letters.
+
+## Publishing from CI with provenance (optional)
+
+`.github/workflows/npm-publish.yml` runs only when started by hand (Actions → "Publish to npm (manual, with provenance)" → Run workflow, from `main`). It does not change the steps above: publishing from a terminal still works the same way, and nothing publishes on a push, tag or merge.
+
+What it does, in order:
+
+1. `npm ci`, `npm run build`, `npm test`.
+2. Checks that `packages/core`, `http` and `mcp` carry the same version.
+3. `npm pack`s the three packages and writes `SHA256SUMS` for the tarballs. Both are kept as a workflow artifact.
+4. Publishes those exact tarballs, core then http then mcp, with `npm publish --provenance --access public --tag latest`. npm then shows a provenance statement on each version, linking it to this repository, commit and workflow run.
+5. If `release_tag` is set (e.g. `v0.12.3`) and it is not a dry run, uploads the tarballs and `SHA256SUMS` to that existing GitHub release.
+
+Inputs:
+
+- `dry_run` (default **on**): everything except the real publish; `npm publish` runs with `--dry-run`. A dry run of a version already on npm may report that the version exists.
+- `release_tag` (default empty): an existing GitHub release to attach the tarballs and `SHA256SUMS` to.
+
+Before the first real run, the owner sets up one of:
+
+- a repository secret `NPM_TOKEN` (an npm automation or granular access token that can publish `@acepaste/*`), or
+- npm trusted publishing for each of the three packages, pointing at this repository and `npm-publish.yml`.
+
+Provenance only applies to versions published by this workflow, so it takes effect on the next publish; versions already on npm keep no provenance statement.
+
+To check a download against `SHA256SUMS`: `sha256sum -c SHA256SUMS` in a folder holding the tarballs, or compare with `npm pack @acepaste/ingress@X.Y.Z && sha256sum acepaste-ingress-X.Y.Z.tgz`.
