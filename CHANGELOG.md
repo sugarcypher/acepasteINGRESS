@@ -7,6 +7,10 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **reposcan: `--no-verify-jwt` is no longer read as "skip the safety checks".** The `agent.disable-safety` rule
+  matched `--no-verify` as a prefix, so an agent file that says `supabase functions deploy --no-verify-jwt` was
+  flagged high. It now matches `--no-verify` only as a whole flag; `git commit --no-verify` still fires.
+
 ## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
 
 Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.
