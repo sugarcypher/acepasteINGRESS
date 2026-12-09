@@ -7,7 +7,7 @@ import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, createHash, createPrivateKey, sign } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { IngressEngine, generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, keyFileProblems, KeyError, writePrivateKeyFile, type Keyring } from "../src/index.js";
+import { IngressEngine, generateKeyFiles, generateApprovalKeyFiles, signApproval, verifyApproval, MemoryApprovalLedger, loadSigningKey, readKeyring, verifyWithKeyring, keyFileProblems, KeyError, writePrivateKeyFile, type Keyring } from "../src/index.js";
 
 const posix = process.platform !== "win32";
 const tmp = () => mkdtempSync(join(tmpdir(), "ingress-keys-"));
@@ -157,4 +157,37 @@ test("writePrivateKeyFile: an existing target is not truncated or changed when t
   assert.throws(() => writePrivateKeyFile(p, "NEW KEY CONTENT THAT IS LONGER\n", partial), KeyError);
   assert.equal(readFileSync(p, "utf8"), "OLD KEY CONTENT\n");
   assert.deepEqual(readdirSync(dir), ["signing-existing.key"]);
+});
+
+test("approval keygen writes a 0600 private key and a public key, and returns no private key unless asked", () => {
+  const dir = join(tmp(), "keys");
+  const k = generateApprovalKeyFiles({ dir });
+  assert.match(k.keyId, /^[0-9a-f]{16}$/);
+  assert.equal(k.private_key_pem, undefined);
+  assert.equal(k.private_path, join(dir, `approval-${k.keyId}.key`));
+  if (posix) assert.equal(statSync(k.private_path).mode & 0o777, 0o600);
+  assert.match(readFileSync(k.private_path, "utf8"), /BEGIN PRIVATE KEY/);
+  assert.match(readFileSync(k.public_path, "utf8"), /BEGIN PUBLIC KEY/);
+  // the files work: a record signed with the private file verifies against the public file
+  const scope = { rawDigest: "d".repeat(64), url: "https://example.test/" };
+  const a = signApproval({ approver: "t", reason: "testing the key files", scope }, readFileSync(k.private_path, "utf8"));
+  const v = verifyApproval(a, { approvalPublicKey: readFileSync(k.public_path, "utf8") }, scope, new MemoryApprovalLedger());
+  assert.equal(v.ok, true, JSON.stringify(v));
+  assert.match(generateApprovalKeyFiles({ dir, printPrivate: true }).private_key_pem ?? "", /BEGIN PRIVATE KEY/);
+});
+
+test("`ingress approval-keygen` prints keyId and paths, never the private key without --print-private", () => {
+  const dir = join(tmp(), "k");
+  const r = spawnSync(process.execPath, [cli, "approval-keygen", `--key-dir=${dir}`], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /keyId\s+[0-9a-f]{16}/);
+  assert.ok(!r.stdout.includes("PRIVATE KEY"), "no private key on stdout");
+  assert.ok(!r.stdout.includes("BEGIN"), "no PEM at all on stdout");
+  const keyFiles = readdirSync(dir).filter((f) => /^approval-[0-9a-f]{16}\.key$/.test(f));
+  assert.equal(keyFiles.length, 1);
+  if (posix) assert.equal(statSync(join(dir, keyFiles[0])).mode & 0o777, 0o600);
+  const j = spawnSync(process.execPath, [cli, "approval-keygen", `--key-dir=${dir}`, "--json"], { encoding: "utf8" });
+  assert.equal(JSON.parse(j.stdout).private_key_pem, undefined);
+  const p = spawnSync(process.execPath, [cli, "approval-keygen", `--key-dir=${dir}`, "--print-private"], { encoding: "utf8" });
+  assert.match(p.stdout, /BEGIN PRIVATE KEY/);
 });

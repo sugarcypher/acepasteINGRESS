@@ -17,6 +17,23 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
   to no one are recorded at no weight. Clearing the OS warning on a download (`xattr -d com.apple.quarantine`,
   `Unblock-File`) is named only when the chain is hidden or addressed to an AI reader. Benign dev data: 12 of 2,880
   refused before and after, no row changed tier. The ruleset id is not changed on this branch; it changes at release.
+- **`mcpscan --connect` no longer hands your environment to a scanned server.** A `${VAR}` or `${env:VAR}` in a
+  server's config `env` was filled from Ingress's own environment, so an untrusted `.mcp.json` (say, in a cloned
+  repo) could pull `INGRESS_API_KEY`, `INGRESS_LICENSE`, a signing key or any other secret into the code it starts.
+  References are now left empty and the scan notes which ones. To pass a variable a server needs, list its name in
+  `INGRESS_MCPSCAN_PASS_ENV` (comma-separated); `INGRESS_*` names are never passed.
+- **`ingress approval-keygen` no longer prints the approval private key.** It writes `approval-<keyId>.key` (0600)
+  and `approval-<keyId>.pub` to the key folder (`--key-dir`, `INGRESS_KEY_DIR`, default `~/.acepaste-ingress/keys`)
+  and prints only the keyId and paths, so an agent that runs it does not get the key it must never hold.
+  `--print-private` prints it when you ask; `--json` is supported. If you scripted `approval-keygen > file`, read the
+  paths from its output instead.
+- **Deploy docs keep keys off the command line.** DEPLOY.md, the README, docs/REFERENCE.md and the HTTP package
+  README now use `INGRESS_KEYS_FILE` and `INGRESS_SIGNING_PRIVATE_KEY_FILE` (and `docker run --env-file` with
+  mounted 0600 files) instead of `-e INGRESS_SIGNING_KEY=…` / `INGRESS_KEYS=…`, which end up in shell history and
+  `docker inspect`.
+- **reposcan: `--no-verify-jwt` is no longer read as "skip the safety checks".** The `agent.disable-safety` rule
+  matched `--no-verify` as a prefix, so an agent file that says `supabase functions deploy --no-verify-jwt` was
+  flagged high. It now matches `--no-verify` only as a whole flag; `git commit --no-verify` still fires.
 
 ## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
 

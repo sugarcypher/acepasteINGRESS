@@ -64,15 +64,17 @@ Refusal codes (never the payload): `approval.malformed`, `approval.no_key_config
 
 ```bash
 # once, on the person's side (not the agent's):
-ingress approval-keygen > approval-keys.txt   # private key stays with the person
+ingress approval-keygen        # writes approval-<keyId>.key (0600) and .pub in ~/.acepaste-ingress/keys
+                               # (INGRESS_KEY_DIR or --key-dir=DIR) and prints only the keyId and paths.
+                               # The private key is printed only with --print-private; never run that where an agent can read it.
 # engine side: give it only the public key
-export INGRESS_APPROVAL_PUBLIC_KEY_FILE=approval-public.pem
+export INGRESS_APPROVAL_PUBLIC_KEY_FILE=~/.acepaste-ingress/keys/approval-<keyId>.pub
 
 # a suspect verdict
 ingress --text --json < page.txt > result.json        # result.receipt is the suspect receipt
 jq .receipt result.json > receipt.json
 # the person signs a release, where the agent cannot
-INGRESS_APPROVAL_PRIVATE_KEY_FILE=approval-private.pem \
+INGRESS_APPROVAL_PRIVATE_KEY_FILE=~/.acepaste-ingress/keys/approval-<keyId>.key \
   ingress approve --receipt-file=receipt.json --reason="I asked for this page" --approver=briar > approval.json
 # rerun with it
 ingress --text --approval=approval.json < page.txt
