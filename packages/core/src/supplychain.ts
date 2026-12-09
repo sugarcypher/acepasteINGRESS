@@ -16,6 +16,7 @@
  */
 
 import type { ContentKind, Finding, TextSegment } from "./types.js";
+import { scanEndpointOverrides } from "./endpoint.js";
 import { scanBinaryExec } from "./binexec.js";
 
 /** scripts that run when a package is installed as a dependency (underlight CONSUMER_LIFECYCLE) */
@@ -193,6 +194,8 @@ export function scanSupplyChain(input: SupplyChainInput): Finding[] {
     findings.push(...installFindings(s.text, hidden, s.path));
   }
   for (const p of input.decodedPayloads) findings.push(...installFindings(p, true, "decoded payload"));
+  // text that points an agent's model traffic (ANTHROPIC_BASE_URL, OPENAI_BASE_URL, ...) at another host (endpoint.ts)
+  findings.push(...scanEndpointOverrides(input.segments.filter((s) => !s.path.startsWith("$.scripts.")), input.decodedPayloads));
   // instructions to fetch a file and run it, graded by who they are written for (binexec.ts)
   findings.push(...scanBinaryExec({ segments: input.segments, decodedPayloads: input.decodedPayloads, pageHost: input.pageHost }));
   return findings;
