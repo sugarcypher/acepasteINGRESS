@@ -46,14 +46,14 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.12.1: the 0.12.0 security release plus the optional Pro Rules subscription (detection unchanged from 0.11.1; see [CHANGELOG.md](CHANGELOG.md) for breaking changes in 0.12.0).
+Node.js 20 or newer. The current release is 0.12.2: the 0.12.0 security release, the optional Pro Rules subscription from 0.12.1, and a safer key-file write (detection unchanged from 0.11.1; see [CHANGELOG.md](CHANGELOG.md) for breaking changes in 0.12.0).
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients). Three steps:
 
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.12.1 ingress --keygen
+   npx -y -p @acepaste/ingress@0.12.2 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -68,7 +68,7 @@ Node.js 20 or newer. The current release is 0.12.1: the 0.12.0 security release 
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.12.1
+     -- npx -y @acepaste/ingress-mcp@0.12.2
    ```
 
    **Claude Desktop, Cursor and others**: add this to the client's MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, opened from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has an `mcpServers` block, add the `acepaste-ingress` entry inside it rather than a second block.
@@ -78,7 +78,7 @@ Node.js 20 or newer. The current release is 0.12.1: the 0.12.0 security release 
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.12.1"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.12.2"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
@@ -96,11 +96,11 @@ Your agent then reads the web through `ingress_fetch` and `ingress_scan`. If the
 **Upgrading.** A pinned version (`@acepaste/ingress-mcp@0.9.30`) keeps running that version, even with `npx -y`. To upgrade, change the version in each MCP config, then restart the client. On macOS, for Claude Desktop and Claude Code:
 
 ```bash
-perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.12.1#g' \
+perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.12.2#g' \
   "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$HOME/.claude.json"
 ```
 
-Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.12.1` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
+Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.12.2` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
 
 **From a terminal (CLI and library):**
 

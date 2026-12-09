@@ -1,6 +1,6 @@
 {
   "name": "@acepaste/ingress-mcp",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "mcpName": "io.github.sugarcypher/acepaste-ingress",
   "description": "AcePaste Ingress as an MCP server: your agent reads web pages through it; hidden prompt-injection instructions it detects are refused, and risky actions need your approval.",
   "type": "module",
@@ -14,7 +14,7 @@
     "test": "tsc -p tsconfig.json && node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "@acepaste/ingress": "0.12.1",
+    "@acepaste/ingress": "0.12.2",
     "@modelcontextprotocol/sdk": "^1.12.0",
     "zod": "^4.6.7"
   },
