@@ -21,7 +21,7 @@ The exit code is 1 when anything is high, 0 otherwise, and 2 when the scan could
 
 ## What it checks
 
-_Reading `SKILL.md`, `llms.txt` and `llms-full.txt`, and the `--no-verify-jwt` fix, are on main, in the next release; not in 0.12.2._
+_Reading `SKILL.md`, `llms.txt` and `llms-full.txt`, and the `--no-verify-jwt` fix, are in 0.13.0 and later._
 
 | Check | Where | Severity |
 |---|---|---|
@@ -55,7 +55,7 @@ base commit is present.
 
 ## GitHub Action
 
-> `reposcan` needs `@acepaste/ingress` 0.10.0 or later. The action runs 0.12.1 unless you set `version`.
+> `reposcan` needs `@acepaste/ingress` 0.10.0 or later. The action runs 0.13.0 unless you set `version`.
 
 Copy this into `.github/workflows/ingress-reposcan.yml`:
 
@@ -77,12 +77,12 @@ jobs:
           fetch-depth: 0     # diff mode needs the base commit
       - uses: sugarcypher/acepasteINGRESS/integrations/github-action@main
         # with:
-        #   version: "0.12.1"      # default; "latest" follows new releases
+        #   version: "0.13.0"      # default; "latest" follows new releases
         #   fail-on-high: "true"
         #   base-ref: ""           # empty scans the whole tree
 ```
 
-The action runs `npx @acepaste/ingress@0.12.1 reposcan --diff <base sha> --sarif ingress-reposcan.sarif`, then
+The action runs `npx @acepaste/ingress@0.13.0 reposcan --diff <base sha> --sarif ingress-reposcan.sarif`, then
 uploads the SARIF with `github/codeql-action/upload-sarif`, so findings appear as annotations on the pull
 request and under Security → Code scanning. The job fails when anything is high.
 

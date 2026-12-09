@@ -53,7 +53,7 @@ Node.js 20 or newer. The current release is 0.12.2: the 0.12.0 security release,
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.12.2 ingress --keygen
+   npx -y -p @acepaste/ingress@0.13.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -68,7 +68,7 @@ Node.js 20 or newer. The current release is 0.12.2: the 0.12.0 security release,
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.12.2
+     -- npx -y @acepaste/ingress-mcp@0.13.0
    ```
 
    **Claude Desktop, Cursor and others**: add this to the client's MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, opened from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has an `mcpServers` block, add the `acepaste-ingress` entry inside it rather than a second block.
@@ -78,7 +78,7 @@ Node.js 20 or newer. The current release is 0.12.2: the 0.12.0 security release,
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.12.2"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.13.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
@@ -96,11 +96,11 @@ Your agent then reads the web through `ingress_fetch` and `ingress_scan`. If the
 **Upgrading.** A pinned version (`@acepaste/ingress-mcp@0.9.30`) keeps running that version, even with `npx -y`. To upgrade, change the version in each MCP config, then restart the client. On macOS, for Claude Desktop and Claude Code:
 
 ```bash
-perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.12.2#g' \
+perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.13.0#g' \
   "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$HOME/.claude.json"
 ```
 
-Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.12.2` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
+Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.13.0` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
 
 **From a terminal (CLI and library):**
 
@@ -143,22 +143,22 @@ The passes behind this (acquire, policy, visibility, character, script, supply c
 
 ### Receipts, the action broker and quarantine
 
-- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so an edited entry, or one deleted from the middle, shows. Deleting the newest receipts (the tail) shows only against an anchor (on main, in the next release; not in 0.12.2): `ingress anchor` writes the chain head (digest, count, time; signed when a key is set) for you to keep off the machine, and `ingress --verify-chain --anchor=anchor.json` reports a run that is shorter than it or diverges from it. Receipts issued after your newest off-machine anchor can still be deleted without a trace, and an anchor kept on the same machine proves nothing ([docs/REFERENCE.md](docs/REFERENCE.md#anchoring-the-chain-head)). With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). A signature only helps if the private key is kept off the machine being audited. Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
+- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so an edited entry, or one deleted from the middle, shows. Deleting the newest receipts (the tail) shows only against an anchor (since 0.13.0): `ingress anchor` writes the chain head (digest, count, time; signed when a key is set) for you to keep off the machine, and `ingress --verify-chain --anchor=anchor.json` reports a run that is shorter than it or diverges from it. Receipts issued after your newest off-machine anchor can still be deleted without a trace, and an anchor kept on the same machine proves nothing ([docs/REFERENCE.md](docs/REFERENCE.md#anchoring-the-chain-head)). With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). A signature only helps if the private key is kept off the machine being audited. Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
 - **The action broker** (in the MCP server): once a run has read outside content, tool calls with side effects need a person to approve that exact call. It only governs calls routed through it. Details and limits: [docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy).
 - **Quarantine:** block a host or URL and later fetches of it are refused; you also get every earlier receipt from that source.
 
-### On main, not yet released
+### New in 0.13.0
 
-These are merged but not in 0.12.2 on npm; they ship in the next release. Details: [CHANGELOG.md](CHANGELOG.md#unreleased).
+Details: [CHANGELOG.md](CHANGELOG.md#0130-2026-12-09-ruleset-20261209-1).
 
 - Receipt chain anchors (`ingress anchor`, `ingress --verify-chain --anchor`).
 - Scanning MCP tool results (`ingress mcpscan result`, library `gateToolResult`).
 - A rule for text that tells an agent to download a file and run it (`supplychain.binary_exec_instruction`).
 - `ingress audit` reporting LLM API base-URL overrides, and a detector for fetched content that sets one (`supplychain.endpoint_override`).
 - `ingress reposcan` reading `SKILL.md` and `llms.txt` as agent instruction files.
-- `mcpscan --connect` no longer passing your environment to a scanned server, and `ingress approval-keygen` writing key files instead of printing the private key.
+- `mcpscan --connect` no longer passes your environment to a scanned server by default, and `ingress approval-keygen` writes key files instead of printing the private key. **Breaking:** if a script redirects `approval-keygen` output to a file, read the key paths from its output instead.
 
-The detection numbers in [Results and limits](#results-and-limits) were measured on released builds. The two new rules change detector behavior and are not in those numbers yet.
+The two new rules (download-and-run, endpoint override) were tested only on fixtures the author wrote and on dev data (benign false alarms unchanged: 12 of 2,880 dev rows). The detection numbers in [Results and limits](#results-and-limits) were measured with the 0.11.1 / 0.12.x rules and do not include them.
 
 ## Pair it with a sandbox
 

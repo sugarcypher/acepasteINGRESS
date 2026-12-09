@@ -63,8 +63,8 @@ Refusal codes (never the payload): `approval.malformed`, `approval.no_key_config
 ## Setting it up
 
 ```bash
-# once, on the person's side (not the agent's). Key files and --print-private are on main, in the next release;
-# 0.12.2 prints the private key to stdout, so run it where no agent can read the output.
+# once, on the person's side (not the agent's). Key files and --print-private are in 0.13.0 and later;
+# 0.12.x prints the private key to stdout, so with those versions run it where no agent can read the output.
 ingress approval-keygen        # writes approval-<keyId>.key (0600) and .pub in ~/.acepaste-ingress/keys
                                # (INGRESS_KEY_DIR or --key-dir=DIR) and prints only the keyId and paths.
                                # The private key is printed only with --print-private; never run that where an agent can read it.

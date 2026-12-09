@@ -1,6 +1,6 @@
 {
   "name": "@acepaste/ingress",
-  "version": "0.12.2",
+  "version": "0.13.0",
   "description": "Checks what your AI agent reads (web pages, files, MCP tool descriptions) for hidden prompt-injection instructions and refuses or flags them, with hash-chained receipts. Runs on your machine or your own server.",
   "type": "module",
   "main": "dist/src/index.js",
