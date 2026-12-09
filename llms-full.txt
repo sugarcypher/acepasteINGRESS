@@ -136,13 +136,14 @@ Tools (full flags: docs/TOOLS.md):
 
 ## HTTP service you host [docs/REFERENCE.md, packages/http/README.md]
 
-  PORT=8787 INGRESS_KEYS="key1:acme" npx @acepaste/ingress-http
+  # keys.json (chmod 600): {"<a long random key>": {"name": "acme", "rpm": 60, "daily": 5000}}
+  PORT=8787 INGRESS_KEYS_FILE=keys.json npx @acepaste/ingress-http
 
 - Endpoints: POST /v1/fetch, POST /v1/scan, POST /v1/verify; GET /v1/feed (public); GET /v1/receipts,
   /v1/receipts/export, /v1/receipts/stats (the caller's own audit log); GET /v1/public-key (public); GET /healthz;
   GET / (public attack feed page); GET /console (audit console).
-- Bearer-key auth: INGRESS_KEYS or INGRESS_KEYS_FILE (per-key rpm/daily limits). Audit reads do not consume the scan
-  quota. Refused verdicts return HTTP 422.
+- Bearer-key auth: INGRESS_KEYS_FILE (preferred; keeps keys out of shell history and `ps`) or INGRESS_KEYS (per-key
+  rpm/daily limits). Audit reads do not consume the scan quota. Refused verdicts return HTTP 422.
 - Other env: INGRESS_SIGNING_PRIVATE_KEY_FILE, INGRESS_FEED_FILE (feed survives restarts), INGRESS_RECEIPTS_FILE,
   INGRESS_RETENTION_DAYS, INGRESS_APPROVAL_LEDGER.
 - The public feed shows attacks found on public web pages; text submitted through /v1/scan and pages on private hosts
