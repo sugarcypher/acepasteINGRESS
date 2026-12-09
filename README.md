@@ -143,9 +143,22 @@ The passes behind this (acquire, policy, visibility, character, script, supply c
 
 ### Receipts, the action broker and quarantine
 
-- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so an edited entry, or one deleted from the middle, shows. Deleting the newest receipts (the tail) shows only against an anchor: `ingress anchor` writes the chain head (digest, count, time; signed when a key is set) for you to keep off the machine, and `ingress --verify-chain --anchor=anchor.json` reports a run that is shorter than it or diverges from it. Receipts issued after your newest off-machine anchor can still be deleted without a trace, and an anchor kept on the same machine proves nothing ([docs/REFERENCE.md](docs/REFERENCE.md#anchoring-the-chain-head)). With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). A signature only helps if the private key is kept off the machine being audited. Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
+- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so an edited entry, or one deleted from the middle, shows. Deleting the newest receipts (the tail) shows only against an anchor (on main, in the next release; not in 0.12.2): `ingress anchor` writes the chain head (digest, count, time; signed when a key is set) for you to keep off the machine, and `ingress --verify-chain --anchor=anchor.json` reports a run that is shorter than it or diverges from it. Receipts issued after your newest off-machine anchor can still be deleted without a trace, and an anchor kept on the same machine proves nothing ([docs/REFERENCE.md](docs/REFERENCE.md#anchoring-the-chain-head)). With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). A signature only helps if the private key is kept off the machine being audited. Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
 - **The action broker** (in the MCP server): once a run has read outside content, tool calls with side effects need a person to approve that exact call. It only governs calls routed through it. Details and limits: [docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy).
 - **Quarantine:** block a host or URL and later fetches of it are refused; you also get every earlier receipt from that source.
+
+### On main, not yet released
+
+These are merged but not in 0.12.2 on npm; they ship in the next release. Details: [CHANGELOG.md](CHANGELOG.md#unreleased).
+
+- Receipt chain anchors (`ingress anchor`, `ingress --verify-chain --anchor`).
+- Scanning MCP tool results (`ingress mcpscan result`, library `gateToolResult`).
+- A rule for text that tells an agent to download a file and run it (`supplychain.binary_exec_instruction`).
+- `ingress audit` reporting LLM API base-URL overrides, and a detector for fetched content that sets one (`supplychain.endpoint_override`).
+- `ingress reposcan` reading `SKILL.md` and `llms.txt` as agent instruction files.
+- `mcpscan --connect` no longer passing your environment to a scanned server, and `ingress approval-keygen` writing key files instead of printing the private key.
+
+The detection numbers in [Results and limits](#results-and-limits) were measured on released builds. The two new rules change detector behavior and are not in those numbers yet.
 
 ## Pair it with a sandbox
 
