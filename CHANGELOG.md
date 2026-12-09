@@ -7,6 +7,12 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **`ingress reposcan` reads agent skills and llms.txt.** `SKILL.md` (anywhere) and `llms.txt` (also
+  `.well-known/llms.txt`) get the same checks as `AGENTS.md`: the instruction-file rules, hidden markdown, and the
+  engine's verdict on the whole file. `llms.txt` is read as markdown, and its link-list entries are left out of the
+  rules (they name pages). A skill's other markdown and `llms-full.txt` are read like `docs/`: every hidden part goes
+  through the engine.
+
 ## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
 
 Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.

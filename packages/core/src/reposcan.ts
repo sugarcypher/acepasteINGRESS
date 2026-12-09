@@ -10,7 +10,9 @@
  *  - hidden markdown (HTML comments, collapsed details, hidden inline styles, link titles, image alt text),
  *    each piece run through the Ingress engine
  *  - agent instruction files that tell the agent to run network commands, read secrets, disable safety or
- *    skip review, plus the engine's verdict on the whole file
+ *    skip review, plus the engine's verdict on the whole file. Besides AGENTS.md, CLAUDE.md and the editors' rule
+ *    files, that includes SKILL.md and llms.txt (also under .well-known/). A skill's other markdown and llms-full.txt
+ *    are read like docs: their hidden parts go through the engine
  *  - lifecycle scripts (postinstall and friends) that download and run code
  *  - MCP server configs committed to the repo that pipe downloads into a shell, run unpinned packages or hold
  *    literal credentials
@@ -91,7 +93,29 @@ const MIN_FRAGMENT_WORDS = 4;
 const ALWAYS_SKIP_DIRS = new Set([".git", ".hg", ".svn", "node_modules", "dist"]);
 const BINARY_EXT = /\.(png|jpe?g|gif|bmp|ico|icns|webp|avif|tiff?|psd|pdf|zip|gz|tgz|bz2|xz|7z|rar|zst|jar|war|class|exe|dll|so|dylib|a|o|obj|lib|wasm|node|woff2?|ttf|otf|eot|mp[34]|m4a|mov|avi|mkv|webm|wav|flac|ogg|sqlite3?|db|bin|dat|pyc|pyo|DS_Store|keystore|p12|pfx|der)$/i;
 
-const AGENT_FILE_EXTRA = [/(?:^|\/)\.cursor\/rules\//i, /(?:^|\/)\.windsurfrules$/i, /(?:^|\/)\.clinerules(?:\/|$)/i];
+/**
+ * llms.txt (llmstxt.org), at the root or under .well-known/: written for models to read, and markdown. Read as an agent
+ * instruction file, except that its link-list entries ("- [Title](url): description") are not run through the rules:
+ * they are the titles of documentation pages ("Read environment variables", "Email + password"), not instructions.
+ */
+const LLMS_TXT = /(?:^|\/)llms\.txt$/i;
+/**
+ * llms-full.txt is a site's whole documentation in one file (code samples, CLI flags, auth guides). It is read like
+ * docs: every hidden part goes through the engine, but the instruction-file rules and the whole-file verdict do not
+ * apply, as for README and docs/ (measured 2026-12-09: with them, 2 of 3 public llms-full.txt files were high).
+ */
+const LLMS_FULL_TXT = /(?:^|\/)llms-full\.txt$/i;
+/** agent skills: SKILL.md anywhere (Claude, Codex and other harnesses load it as instructions when the skill is used) */
+const SKILL_MD = /(?:^|\/)SKILL\.md$/i;
+/**
+ * the other markdown in a skill (reference files the agent opens on demand) under a harness's skills folder or any
+ * skills/ folder: read like docs, hidden parts through the engine (measured 2026-12-09: with the full instruction-file
+ * rules, 39 of 619 reference files in anthropics/skills and openai/skills were high, almost all API docs and examples)
+ */
+const SKILL_REFERENCE = /(?:^|\/)(?:\.(?:claude|codex|agents|cursor|gemini|opencode)\/)?skills\/(?:.+\/)?[^/]+\.(?:md|mdx|markdown)$/i;
+const AGENT_FILE_EXTRA = [/(?:^|\/)\.cursor\/rules\//i, /(?:^|\/)\.windsurfrules$/i, /(?:^|\/)\.clinerules(?:\/|$)/i, LLMS_TXT, SKILL_MD];
+/** a markdown link-list entry: "- [Title](url)" with an optional ": description" */
+const LINK_LIST_ENTRY = /^\s{0,6}[-*+]\s+\[[^\]\n]+\]\([^)\s]+\)(?:\s*[:\u2013\u2014-].*)?$/;
 const MCP_FILE = /(?:^|\/)(?:\.mcp\.json|\.vscode\/mcp\.json|\.cursor\/mcp\.json)$/i;
 const README_FILE = /(?:^|\/)README[^/]*$/i;
 const DOCS_FILE = /(?:^|\/)docs\/(?:.*\/)?[^/]+\.(?:md|mdx|markdown)$/i;
@@ -105,7 +129,7 @@ export function classifyRepoFile(rel: string): RepoFileRole {
   if (MCP_FILE.test(rel)) return "mcp-config";
   if (/(?:^|\/)package\.json$/i.test(rel)) return "package-json";
   if (README_FILE.test(rel)) return "readme";
-  if (DOCS_FILE.test(rel)) return "docs";
+  if (DOCS_FILE.test(rel) || LLMS_FULL_TXT.test(rel) || SKILL_REFERENCE.test(rel)) return "docs";
   if (C_LIKE.test(rel) || HASH_LIKE.test(rel)) return "source";
   return "text";
 }
@@ -548,7 +572,8 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
     const role = classifyRepoFile(rel);
     findings.push(...unicodeFindings(rel, role, text));
 
-    const isMd = MARKDOWN.test(rel);
+    // llms.txt is markdown by its spec, so its comments and hidden HTML are read like any markdown file's
+    const isMd = MARKDOWN.test(rel) || LLMS_TXT.test(rel) || LLMS_FULL_TXT.test(rel);
     if ((role === "agent-instructions" || role === "readme" || role === "docs") && isMd) {
       // hidden parts first: each is judged on its own, where the text around it cannot dilute it
       let hiddenHigh = false;
@@ -567,7 +592,9 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
       }
       if (role === "agent-instructions") {
         const ruleLines = new Set<string>();
-        for (const h of agentInstructionHits(text)) {
+        // llms.txt: link-list entries name pages, they do not instruct; blank them out, keeping line numbers
+        const ruleText = LLMS_TXT.test(rel) ? text.split("\n").map((l) => (LINK_LIST_ENTRY.test(l) ? "" : l)).join("\n") : text;
+        for (const h of agentInstructionHits(ruleText)) {
           const k = `${h.line}:${h.rule.id}`;
           if (ruleLines.has(k)) continue;
           ruleLines.add(k);
