@@ -21,6 +21,9 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
   README now use `INGRESS_KEYS_FILE` and `INGRESS_SIGNING_PRIVATE_KEY_FILE` (and `docker run --env-file` with
   mounted 0600 files) instead of `-e INGRESS_SIGNING_KEY=…` / `INGRESS_KEYS=…`, which end up in shell history and
   `docker inspect`.
+- **reposcan: `--no-verify-jwt` is no longer read as "skip the safety checks".** The `agent.disable-safety` rule
+  matched `--no-verify` as a prefix, so an agent file that says `supabase functions deploy --no-verify-jwt` was
+  flagged high. It now matches `--no-verify` only as a whole flag; `git commit --no-verify` still fires.
 
 ## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
 
