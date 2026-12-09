@@ -28,6 +28,9 @@
  *                                   non-destructive security check of an HTTP API you own or may test (GET/HEAD/OPTIONS only)
  * ingress mcpscan [pin] [--connect] [--config file] [--url URL [--header "Name: value"]] [--json] [--timeout S]
  *                                   MCP tool-poisoning and rug-pull scanner (see mcpscan.ts)
+ * ingress mcpscan result [--server=name] [--tool=name] [--trust=1-6] [--kind=email|message|json|...] [--json] < result.json
+ *                                   gate a saved MCP tool result (CallToolResult JSON) the way the proxy gates live ones: exit 0 allow,
+ *                                   1 hold (suspect) or refuse (hostile); prints what the model should be given (see toolresult.ts)
  * ingress show <url|file> [--out report.html] [--open]   what a person sees beside what your AI agent receives (one static HTML page)
  * ingress show --term <url|file>    the same in the terminal, hidden spans in red brackets
  * ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] [--max-files N]
@@ -50,6 +53,8 @@ import { outcheck, formatOutcheck } from "./exfil.js";
 import { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parseInstallCommands, pkgcheckHookReply } from "./pkgcheck.js";
 import { filescan, corpusscan, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE } from "./filescan.js";
 import { IngressEngine } from "./engine.js";
+import { gateToolResult } from "./toolresult.js";
+import { parseScanHints } from "./types.js";
 import { FileVerdictMemory } from "./verdict-memory.js";
 import { generateKeyFiles, generateApprovalKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, KeyError, defaultKeyDir } from "./keys.js";
 import { signApproval, overrideModeFromEnv, approvalKeysFromEnv, parseApproval } from "./approval.js";
@@ -510,7 +515,10 @@ async function hookCommand(event: string | undefined, stdin: string) {
       // "server__tool", comma-separated): a suspect result of theirs is delivered with a label, not withheld.
       // Unset: every suspect result is withheld. Hostile is refused either way.
       const labelSuspect = parseLabelSuspect(process.env[LABEL_SUSPECT_ENV]);
-      return out(await postToolUse(input, gate, { ownPort, ...(proxyConnections ? { proxyConnections } : {}), ...(labelSuspect.length ? { labelSuspect } : {}) }));
+      // INGRESS_HOOK_MCP_RESULT_PARTS=all: also read embedded resources, resource links and unknown block types in
+      // MCP tool results (opt-in; default "text" reads text blocks only, as before)
+      const mcpResultParts = process.env.INGRESS_HOOK_MCP_RESULT_PARTS === "all" ? "all" as const : undefined;
+      return out(await postToolUse(input, gate, { ownPort, ...(proxyConnections ? { proxyConnections } : {}), ...(labelSuspect.length ? { labelSuspect } : {}), ...(mcpResultParts ? { mcpResultParts } : {}) }));
     }
     case "user-prompt-submit": return out(await userPromptSubmit(input, gate));
     case "pre-compact": process.stdout.write(preCompact() + "\n"); return;
@@ -779,7 +787,37 @@ Checks the MCP servers in your AI clients' config files (Claude Desktop, Claude 
 Gemini CLI, ./.mcp.json) for tool poisoning: hidden instructions in tool descriptions, invisible characters,
 orders about other tools, look-alike tool names, and tools that changed since they were pinned (rug pulls).
 Without --connect only the config files are read. --connect starts each server (runs its code) to read its tools.
-Exit 1 when any finding is high.`; }
+Exit 1 when any finding is high.
+       ingress mcpscan result [--server=name] [--tool=name] [--trust=1-6] [--kind=...] [--json] < result.json
+gates one saved tool result (what a tool returned, not its description). Exit 1 on hold or refuse.`; }
+
+/**
+ *   ingress mcpscan result [--server=name] [--tool=name] [--trust=1-6] [--kind=...] [--json] < result.json
+ * One MCP tool result (a CallToolResult, or a bare content array), gated as the proxy gates live results. Nothing is
+ * started or called: the result is read from stdin. Signed receipts when a signing key is set, as elsewhere.
+ */
+async function mcpResultCommand(a: string[]) {
+  const val = (n: string) => { const x = a.find((s) => s.startsWith(`--${n}=`)); return x === undefined ? undefined : x.slice(n.length + 3); };
+  const c: Buffer[] = []; for await (const x of process.stdin) c.push(x as Buffer);
+  const raw = Buffer.concat(c).toString("utf8");
+  if (!raw.trim()) { console.error("usage: ingress mcpscan result [--server=name] [--tool=name] [--trust=1-6] [--kind=...] [--json] < result.json"); process.exit(2); }
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { parsed = raw; } // plain text is read as one text block
+  const hints = parseScanHints({ kind: val("kind"), trust: val("trust") !== undefined ? Number(val("trust")) : undefined, channel: val("server") });
+  if (val("kind") && !hints.kind) { console.error(`ingress mcpscan result: unknown --kind ${val("kind")}`); process.exit(2); }
+  const cfg: Partial<IngressConfig> = { sandbox: "off", ...(opt("policy") ? loadPolicyFile(opt("policy")!) : {}) };
+  if (process.env.INGRESS_SIGNING_KEY) cfg.signingKey = process.env.INGRESS_SIGNING_KEY;
+  const pk = signingKeyFromEnv(); if (pk) cfg.signingPrivateKey = pk;
+  Object.assign(cfg, approvalConfig());
+  const engine = new IngressEngine(cfg);
+  const v = await gateToolResult(engine, parsed, { server: val("server") ?? "unknown", tool: val("tool") ?? "unknown", ...(hints.kind ? { kind: hints.kind } : {}), ...(hints.source ? { source: hints.source } : {}) });
+  if (a.includes("--json")) console.log(JSON.stringify(v, null, 2));
+  else {
+    console.log(v.result.content.map((x) => x.text).join("\n"));
+    console.error(`\n${v.source}: ${v.decision} (${v.tier}, score ${v.score}); ${v.partsRead} part(s) read${v.notInspected.length ? `; not inspected: ${v.notInspected.join(", ")}` : ""}${v.findingKinds.length ? `; findings: ${v.findingKinds.slice(0, 8).join(", ")}` : ""}${v.receipts.length ? `; receipt ${v.receipts[v.receipts.length - 1].digest.slice(0, 16)}` : ""}`);
+  }
+  if (v.decision === "hold" || v.decision === "refuse") process.exitCode = 1;
+}
 
 /**
  *   ingress mcpscan [pin] [--connect] [--config file] [--url URL] [--header "Name: value"] [--json] [--timeout S]
@@ -787,6 +825,7 @@ Exit 1 when any finding is high.`; }
  * servers) or --url (one remote server, tools/list only). Exit 1 when any finding is high. See mcpscan.ts.
  */
 async function mcpscanCommand(a: string[]) {
+  if (a[0] === "result") return mcpResultCommand(a.slice(1));
   if (a.includes("--help") || a.includes("-h")) { console.log(mcpscanUsage()); return; }
   const p = parseMcpscanArgs(a);
   if (p.error) { console.error(`ingress mcpscan: ${p.error}\n${mcpscanUsage()}`); process.exit(2); }

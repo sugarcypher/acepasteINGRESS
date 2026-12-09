@@ -7,6 +7,11 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **MCP tool results** (`ingress mcpscan result`, library `gateToolResult` and `toolResultParts`). Runs the existing engine over
+  what an MCP tool returned (text, embedded resources, text blobs, resource links, structuredContent, unknown block types),
+  with the same allow / hold (suspect, needs out-of-band approval) / refuse (hostile) treatment and receipts as fetched pages.
+  Media parts are withheld with a note. Fails closed. The PostToolUse hook can read the same parts with
+  `INGRESS_HOOK_MCP_RESULT_PARTS=all` (opt-in; default unchanged). The proxy is unchanged. No detector changed.
 - **`ingress reposcan` reads agent skills and llms.txt.** `SKILL.md` (anywhere) and `llms.txt` (also
   `.well-known/llms.txt`) get the same checks as `AGENTS.md`: the instruction-file rules, hidden markdown, and the
   engine's verdict on the whole file. `llms.txt` is read as markdown, and its link-list entries are left out of the

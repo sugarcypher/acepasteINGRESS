@@ -82,6 +82,19 @@ It finds the config files of Claude Desktop, Claude Code (including per-project 
 
 Output is a report by severity (high, review, info) or `--json`; the exit code is 1 when anything is high. The MCP proxy in `@acepaste/ingress-mcp` already holds back any proxied tool whose definition changed since it was confirmed (`ingress tools confirm <server>`); `mcpscan` is the same idea for the servers your AI apps start directly. The library export is `mcpscan()` from `@acepaste/ingress`.
 
+### Tool results: what a tool returns, not what it says it does
+
+A tool's *result* is outside content too, and often written by other people: task text in a project tool, issue bodies, mail. The broker proxy in `@acepaste/ingress-mcp` and the Claude Code PostToolUse hook already gate results that pass through them. For anything else (your own MCP client, an agent framework, a saved result), run the same engine over a result:
+
+```sh
+ingress mcpscan result --server=tasks --tool=get_task < result.json        # exit 0 allow, 1 hold or refuse
+ingress mcpscan result --server=gmail --tool=read --kind=email --trust=4 --json < result.json
+```
+
+Library: `gateToolResult(engine, callToolResult, { server, tool, source?, kind?, labelSuspect? })` returns `decision` (allow, flag, hold, refuse), the receipts, the untrusted-data tag, and a `result` to hand the model in place of the tool's own: on allow, the text inside the gate's envelope; on hold (suspect), only the notice and the receipt digest a person can approve out of band; on refuse (hostile, or the gate could not run), only the notice. `toolResultParts()` lists what it reads: text blocks, embedded resource text and text-typed blobs, resource links' names and descriptions, `structuredContent`, and unknown block types as JSON. Pictures, audio and binary blobs are not read here and are withheld with a note (the proxy reads pictures, audio and video with `scanImage`, `scanAudio`, `scanVideo`).
+
+For the hook, `INGRESS_HOOK_MCP_RESULT_PARTS=all` makes it read the same parts (embedded resources, resource links, unknown block types) instead of text blocks only. It is off by default because reading more text can hold or refuse results that passed before.
+
 ## See what your agent sees
 
 `ingress show` draws one page two ways, side by side: **what a person sees** and **what your AI agent receives**. Every piece of text a person would not see is highlighted where it sits, colour-coded by how it is hidden: hidden by CSS (or moved off-screen), a colour that matches the background (or text too small to read), invisible Unicode (shown as badges such as `⟨U+200B⟩`, and tag characters spelled out), comments, attributes, `srcdoc` and SVG text, and passages served only to AI fetchers. Above it are the verdict and score; below it are the findings in plain English, each linking to its highlight, the bots-versus-browsers comparison when it ran, and the receipt digest.
