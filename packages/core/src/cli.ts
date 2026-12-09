@@ -8,7 +8,9 @@
  * ingress --approval=a.json ...     release a suspect verdict with an out-of-band approval record (see `ingress approve`)
  * ingress approve (--receipt-file r.json | --receipt <digest> [--raw-digest <sha256> --url <url>]) --reason "..." --approver <name> [--ttl 600]
  *                                   sign a single-use approval (INGRESS_APPROVAL_PRIVATE_KEY_FILE or INGRESS_APPROVAL_KEY); run it where the agent cannot
- * ingress approval-keygen           print a new ECDSA P-256 key pair for signing approvals (engine side: INGRESS_APPROVAL_PUBLIC_KEY_FILE)
+ * ingress approval-keygen [--key-dir=DIR] [--print-private] [--json]
+ *                                   write a new ECDSA P-256 approval key pair: approval-<keyId>.key (0600, the person's) and .pub
+ *                                   (engine side: INGRESS_APPROVAL_PUBLIC_KEY_FILE) in the key folder. Prints only keyId and paths.
  * ingress --sandbox=always|escalate|off
  * ingress --policy=file.json
  * ingress --verify < receipt.json   verify a receipt's digest and signature (INGRESS_VERIFY_PUBLIC_KEY=file.pem for ECDSA, INGRESS_SIGNING_KEY for HMAC);
@@ -54,8 +56,8 @@ import { IngressEngine } from "./engine.js";
 import { gateToolResult } from "./toolresult.js";
 import { parseScanHints } from "./types.js";
 import { FileVerdictMemory } from "./verdict-memory.js";
-import { generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, KeyError, defaultKeyDir } from "./keys.js";
-import { signApproval, generateApprovalKeys, overrideModeFromEnv, approvalKeysFromEnv, parseApproval } from "./approval.js";
+import { generateKeyFiles, generateApprovalKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, KeyError, defaultKeyDir } from "./keys.js";
+import { signApproval, overrideModeFromEnv, approvalKeysFromEnv, parseApproval } from "./approval.js";
 import { HONEST_USER_AGENT } from "./acquire.js";
 import { summarize, cloakingConfigFromEnv } from "./summary.js";
 import { loadPolicyFile } from "./policyfile.js";
@@ -321,8 +323,11 @@ async function main() {
     return;
   }
   if (args[0] === "approval-keygen") {
-    const k = generateApprovalKeys();
-    console.log(`# approval keyId ${k.keyId}\n# private key: the person's, never the agent's. Sign with: INGRESS_APPROVAL_PRIVATE_KEY_FILE=<path> ingress approve ...\n${k.privateKeyPem}\n# public key: give it to the engine as INGRESS_APPROVAL_PUBLIC_KEY_FILE\n${k.publicKeyPem}`);
+    // the private key goes to a 0600 file and is never printed unless asked for: an agent that runs this must not get it
+    const k = generateApprovalKeyFiles({ dir: optFull("key-dir") ?? defaultKeyDir(), printPrivate: flag("print-private") });
+    if (flag("json")) { console.log(JSON.stringify(k, null, 2)); return; }
+    console.log(`keyId        ${k.keyId}\ncreated_at   ${k.created_at}\nprivate key  ${k.private_path}  (0600; the person's, never the agent's. Sign with: INGRESS_APPROVAL_PRIVATE_KEY_FILE=<this path> ingress approve ...)\npublic key   ${k.public_path}  (give it to the engine as INGRESS_APPROVAL_PUBLIC_KEY_FILE)`);
+    if (k.private_key_pem) console.log(`\n# --print-private: keep this secret, and out of the agent's reach\n${k.private_key_pem}`);
     return;
   }
   if (args[0] === "approve") {
@@ -878,7 +883,7 @@ function reposcanUsage() {
   return `usage: ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif <file>|-] [--max-files N]
   Scans a working tree (default .) for what a coding agent reads and a reviewer cannot see:
   invisible or bidirectional Unicode (Trojan Source), instructions hidden in markdown,
-  agent instruction files (AGENTS.md, CLAUDE.md, .cursorrules, ...) that tell the agent to run
+  agent instruction files (AGENTS.md, CLAUDE.md, .cursorrules, SKILL.md, llms.txt, ...) that tell the agent to run
   network commands, read secrets, turn off safety or skip review, install scripts that download
   and run code, and risky MCP server configs. Local only: no network connections.
   --diff <ref>    only files changed since a git ref (a PR's base sha, origin/main, HEAD)

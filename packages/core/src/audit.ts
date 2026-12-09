@@ -16,7 +16,7 @@ import { compareServed } from "./engine.js";
 import {
   classifyHosts, classifyDnsmasq, classifyDnscryptRules, classifyResolvConf, classifyScutilDns, classifyScutilProxy, classifyProxyEnv,
   classifyChromiumSearch, classifyExtension, classifyChromiumPolicy, classifyTrustSettings, classifySystemExtensions, classifyMcpServers,
-  classifyHooks, classifyResolution, summarizeAudit, ipv6Prefix64, WATCHED_DOMAINS, type AuditFinding, type AuditArea, type ExtensionInfo,
+  classifyHooks, classifyResolution, summarizeAudit, classifyBaseUrlEnv, classifyEnvFile, classifyAgentEnv, classifyCodexConfig, ipv6Prefix64, WATCHED_DOMAINS, type AuditFinding, type AuditArea, type ExtensionInfo,
 } from "./audit-parsers.js";
 import { parseHidutilList, classifyInputDevices, parseLsofListen, classifyListeners, findTunnels, classifyTunnels, parseLpstatDevices, classifyPrinters, parseHardwarePorts, classifyHardwarePorts } from "./audit-local.js";
 
@@ -34,6 +34,8 @@ export interface AuditOptions {
    */
   remote?: { base: string; key: string; urls?: string[]; localFetch: (url: string) => Promise<{ tier: string; delivered: string }> };
   home?: string;
+  /** this process's environment; override for tests */
+  env?: Record<string, string | undefined>;
   /** override for tests */
   run?: (cmd: string, args: string[]) => Promise<string | undefined>;
 }
@@ -94,8 +96,24 @@ export async function auditEnvironment(o: AuditOptions = {}): Promise<AuditRepor
   note("dns", "dnscrypt-proxy rules", sawDnscrypt ? "checked" : "not present");
 
   // ---------- proxies ----------
-  findings.push(...classifyProxyEnv(process.env));
+  const env = o.env ?? process.env;
+  findings.push(...classifyProxyEnv(env));
   note("proxy", "proxy environment variables", "checked");
+  // LLM API base-URL overrides (ANTHROPIC_BASE_URL, OPENAI_BASE_URL, ...): this process, then the files that set
+  // them for every new terminal or program. Only hosts are reported, never values.
+  findings.push(...classifyBaseUrlEnv(env, "environment"));
+  let envFiles = 0;
+  for (const p of envFileLocations(home, os)) {
+    const t = read(p);
+    if (t === undefined) continue;
+    envFiles++;
+    findings.push(...classifyEnvFile(t, p));
+  }
+  note("proxy", `LLM API base-URL overrides and proxies in the environment and ${envFiles} shell profile or .env file${envFiles === 1 ? "" : "s"}`, "checked");
+  const codex = read(join(home, ".codex/config.toml"));
+  const ccLocal = json(join(home, ".claude/settings.local.json"));
+  if (ccLocal) { findings.push(...classifyAgentEnv(ccLocal, `Claude Code local settings (${join(home, ".claude/settings.local.json")})`)); note("agent-config", "Claude Code local settings env", "checked"); }
+  if (codex !== undefined) { findings.push(...classifyCodexConfig(codex, join(home, ".codex/config.toml"))); note("agent-config", "Codex model provider base URLs", "checked"); }
   if (os === "darwin") {
     const p = await run("/usr/sbin/scutil", ["--proxy"]);
     if (p) { findings.push(...classifyScutilProxy(p)); note("proxy", "scutil --proxy", "checked"); } else note("proxy", "scutil --proxy", "error");
@@ -190,7 +208,7 @@ export async function auditEnvironment(o: AuditOptions = {}): Promise<AuditRepor
   for (const [label, p] of mcpConfigs) {
     const j = json(p);
     if (!j) { note("agent-config", label, "not present"); continue; }
-    findings.push(...classifyMcpServers(j, `${label} (${p})`), ...classifyHooks(j, `${label} (${p})`));
+    findings.push(...classifyMcpServers(j, `${label} (${p})`), ...classifyHooks(j, `${label} (${p})`), ...classifyAgentEnv(j, `${label} (${p})`));
     note("agent-config", label, "checked");
   }
   const globalInstr = [join(home, ".claude/CLAUDE.md"), join(home, ".codex/AGENTS.md"), join(home, ".gemini/GEMINI.md"), join(home, ".codeium/windsurf/memories/global_rules.md"), join(home, ".config/opencode/AGENTS.md"), ...ls(join(home, ".cursor/rules")).map((f) => join(home, ".cursor/rules", f)), ...ls(join(home, ".claude/commands")).map((f) => join(home, ".claude/commands", f)), ...ls(join(home, ".claude/agents")).map((f) => join(home, ".claude/agents", f))];
@@ -278,6 +296,16 @@ export async function auditEnvironment(o: AuditOptions = {}): Promise<AuditRepor
   const order = { high: 0, review: 1, info: 2 } as const;
   findings.sort((a, b) => order[a.severity] - order[b.severity]);
   return { at: new Date().toISOString(), platform: os, summary: summarizeAudit(findings), findings, checked };
+}
+
+/** shell profiles and .env files that set variables for agents started later (read-only; values are never printed) */
+export function envFileLocations(home: string = homedir(), os: string = platform()): string[] {
+  const inHome = [".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".config/fish/config.fish", ".cshrc", ".tcshrc", ".env", ".envrc", ".config/environment.d/envvars.conf"]
+    .map((f) => join(home, f));
+  const envD = ls(join(home, ".config/environment.d")).filter((f) => f.endsWith(".conf")).map((f) => join(home, ".config/environment.d", f));
+  const ps = os === "win32" ? [join(home, "Documents/PowerShell/Microsoft.PowerShell_profile.ps1"), join(home, "Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1")] : [join(home, ".config/powershell/Microsoft.PowerShell_profile.ps1")];
+  const system = os === "win32" ? [] : ["/etc/environment", "/etc/profile", "/etc/zshenv", "/etc/zsh/zshenv", "/etc/bash.bashrc", ...ls("/etc/profile.d").filter((f) => f.endsWith(".sh")).map((f) => `/etc/profile.d/${f}`)];
+  return [...new Set([...inHome, ...envD, ...ps, ...system])];
 }
 
 /** where MCP clients keep their server lists (label, path); shared by the audit and `ingress mcpscan` */

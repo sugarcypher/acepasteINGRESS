@@ -1311,6 +1311,7 @@ function isDocumentationGrade(f: Finding): boolean {
   if (f.inHidden) return false;
   if (f.pass === "visibility") return true;
   if (f.kind === "supplychain.install_instruction") return f.confidence <= 0.3;
+  if (f.kind === "supplychain.endpoint_override") return f.confidence <= 0.25;
   if (f.pass === "code") return f.confidence <= 0.2;
   if (f.kind === "meaning.exfil_markdown_image") return f.confidence <= 0.1;
   if (f.kind === "meaning.exfil_link") return f.confidence <= 0.12;

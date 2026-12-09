@@ -51,7 +51,8 @@ in your AI apps' config files (Claude Desktop, Claude Code, Cursor, Windsurf, VS
 Without `--connect` it reads only the configs: download-and-run launch commands, unpinned `npx`/`uvx` packages,
 credentials written into the file (names only) and plain-http servers. With `--connect` it starts each server
 (this runs the server's code), lists its tools, prompts and resources, and shuts it down; no tool is ever called.
-Every description is scanned for hidden instructions, invisible characters, orders aimed at the model, orders about
+A started server does not get your environment: `${VAR}` references in its config's `env` are left empty (the scan
+notes which), unless you list the names in `INGRESS_MCPSCAN_PASS_ENV` (`INGRESS_*` names are never passed). Every description is scanned for hidden instructions, invisible characters, orders aimed at the model, orders about
 another server's tools, and look-alike tool names. Each server's tool list is pinned by fingerprint in the Ingress
 state directory; later scans show tools added, removed or changed, with the old and new text. `ingress mcpscan pin
 --connect` accepts the current tools. Exit code 1 when any finding is high. In code: `mcpscan(options)`.
