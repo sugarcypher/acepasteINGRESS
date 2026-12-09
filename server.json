@@ -17,13 +17,13 @@
     "source": "github",
     "subfolder": "packages/mcp"
   },
-  "version": "0.12.2",
+  "version": "0.13.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@acepaste/ingress-mcp",
-      "version": "0.12.2",
+      "version": "0.13.0",
       "transport": {
         "type": "stdio"
       }

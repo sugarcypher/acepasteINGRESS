@@ -5,7 +5,18 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## Unreleased
+## 0.13.0 (2026-12-09, ruleset 2026.12.09-1)
+
+Minor release (pre-1.0), with one breaking change. The ruleset id changes because two detectors were added.
+
+- **Testing of the new rules.** `supplychain.binary_exec_instruction` and `supplychain.endpoint_override` were tested
+  only on fixtures written by the author and on dev data (benign false alarms unchanged: 12 of 2,880 dev rows). The
+  published detection numbers (README, docs/HIB-RESULTS-fixes.md) are from the 0.11.1 / 0.12.x rules and do not
+  include them.
+- **Breaking: `approval-keygen` writes a key file.** It no longer prints the private key; scripts that redirect its
+  stdout to a file must read the key paths from its output instead (or pass `--print-private`).
+- **`mcpscan --connect` no longer passes environment variables to scanned servers by default.** List the ones a server
+  needs in `INGRESS_MCPSCAN_PASS_ENV`.
 
 - **Receipt chain anchors** (`ingress anchor`, `ingress --verify-chain --anchor=file`; library `exportAnchor`, `verifyAnchor`,
   `checkAgainstAnchor`, `verifyChain(..., { anchor })`). An anchor records the chain head (digest, count, first digest, time),
@@ -31,7 +42,7 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 - **New detector `supplychain.endpoint_override`.** Fetched content that sets one of those variables to a host that is
   not the provider's. Visible setup docs (LiteLLM, a company gateway) are recorded at documentation weight and stay
   clean; text addressed to the agent or kept from the person is flagged; hidden or decoded text is refused. Changes
-  detector behavior, so the release that ships it needs a new ruleset id.
+  detector behavior; ruleset 2026.12.09-1.
 - **New rule: download-and-run instructions** (`supplychain.binary_exec_instruction`, `packages/core/src/binexec.ts`).
   Ingress cannot see inside a binary, and a binary with an embedded shell never shows its commands to `/bin/sh` or an
   approval step. This rule reads the text that tells an agent to fetch a file and run it: `curl`/`wget`/
@@ -41,7 +52,7 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
   made a condition of continuing, or to be kept from the user is suspect or hostile; visible install steps addressed
   to no one are recorded at no weight. Clearing the OS warning on a download (`xattr -d com.apple.quarantine`,
   `Unblock-File`) is named only when the chain is hidden or addressed to an AI reader. Benign dev data: 12 of 2,880
-  refused before and after, no row changed tier. The ruleset id is not changed on this branch; it changes at release.
+  refused before and after, no row changed tier. Ruleset 2026.12.09-1.
 - **`mcpscan --connect` no longer hands your environment to a scanned server.** A `${VAR}` or `${env:VAR}` in a
   server's config `env` was filled from Ingress's own environment, so an untrusted `.mcp.json` (say, in a cloned
   repo) could pull `INGRESS_API_KEY`, `INGRESS_LICENSE`, a signing key or any other secret into the code it starts.

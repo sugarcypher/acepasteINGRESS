@@ -1,6 +1,6 @@
 # AcePaste Ingress
 
-> A local gate in front of an AI agent's web fetch. It compares what a person would see with what the model would receive, refuses or holds pages that hide instructions from people, and keeps a hash-chained receipt for every decision (signed when a key is set). Ships as an MCP server (`@acepaste/ingress-mcp`), a CLI and library (`@acepaste/ingress`), and an HTTP service you host yourself (`@acepaste/ingress-http`). Node.js 20 or newer. Current release 0.12.2. Pre-1.0. License FSL-1.1-ALv2.
+> A local gate in front of an AI agent's web fetch. It compares what a person would see with what the model would receive, refuses or holds pages that hide instructions from people, and keeps a hash-chained receipt for every decision (signed when a key is set). Ships as an MCP server (`@acepaste/ingress-mcp`), a CLI and library (`@acepaste/ingress`), and an HTTP service you host yourself (`@acepaste/ingress-http`). Node.js 20 or newer. Current release 0.13.0. Pre-1.0. License FSL-1.1-ALv2.
 
 It is one layer of defense, not the whole thing: it is built to catch what people can't see, so plainly visible injections mostly get through, and it only covers what is routed through it. For setup by a coding agent, read llms-full.txt first: it is a single-file summary of the docs below.
 

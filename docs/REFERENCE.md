@@ -44,7 +44,7 @@ Every verdict issues a versioned, hash-chained receipt, signed when a key is con
 
 ### Anchoring the chain head
 
-_On main, in the next release; not in 0.12.2._
+_Since 0.13.0._
 
 Each receipt names the digest of the one before it, so an edited receipt or one removed from the middle of a run shows in `verifyChain`. Removing the newest receipts leaves a shorter run that is still a valid chain. An anchor records the head so that a later check can tell.
 
