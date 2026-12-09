@@ -7,6 +7,21 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **`mcpscan --connect` no longer hands your environment to a scanned server.** A `${VAR}` or `${env:VAR}` in a
+  server's config `env` was filled from Ingress's own environment, so an untrusted `.mcp.json` (say, in a cloned
+  repo) could pull `INGRESS_API_KEY`, `INGRESS_LICENSE`, a signing key or any other secret into the code it starts.
+  References are now left empty and the scan notes which ones. To pass a variable a server needs, list its name in
+  `INGRESS_MCPSCAN_PASS_ENV` (comma-separated); `INGRESS_*` names are never passed.
+- **`ingress approval-keygen` no longer prints the approval private key.** It writes `approval-<keyId>.key` (0600)
+  and `approval-<keyId>.pub` to the key folder (`--key-dir`, `INGRESS_KEY_DIR`, default `~/.acepaste-ingress/keys`)
+  and prints only the keyId and paths, so an agent that runs it does not get the key it must never hold.
+  `--print-private` prints it when you ask; `--json` is supported. If you scripted `approval-keygen > file`, read the
+  paths from its output instead.
+- **Deploy docs keep keys off the command line.** DEPLOY.md, the README, docs/REFERENCE.md and the HTTP package
+  README now use `INGRESS_KEYS_FILE` and `INGRESS_SIGNING_PRIVATE_KEY_FILE` (and `docker run --env-file` with
+  mounted 0600 files) instead of `-e INGRESS_SIGNING_KEY=…` / `INGRESS_KEYS=…`, which end up in shell history and
+  `docker inspect`.
+
 ## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
 
 Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.
