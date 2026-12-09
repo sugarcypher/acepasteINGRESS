@@ -147,6 +147,10 @@ The passes behind this (acquire, policy, visibility, character, script, supply c
 - **The action broker** (in the MCP server): once a run has read outside content, tool calls with side effects need a person to approve that exact call. It only governs calls routed through it. Details and limits: [docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy).
 - **Quarantine:** block a host or URL and later fetches of it are refused; you also get every earlier receipt from that source.
 
+## Pair it with a sandbox
+
+Ingress decides what your agent reads and which of its actions need a person's approval. It does not limit what the programs and commands your agent runs can touch on the machine. For that, consider running the agent's work in a sandbox as well, such as the gVisor-based [gvx](https://github.com/gfire-sigs/gvx) or a container with only the files and network access the task needs. The two cover different things, and neither replaces the other.
+
 ## Results and limits
 
 On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 63.8% of truly hidden attacks (60.1% of all attacks), with 0 false alarms on 1,002 benign items (0.10.0: 28.1% and 35.5%, 4.8% false alarms). About one hidden injection in three still gets through. The same author wrote the attack set and the benign set, so both likely lean toward known techniques; real pages (messy CSS, off-screen accessibility text) will probably raise more false alarms than this test shows.

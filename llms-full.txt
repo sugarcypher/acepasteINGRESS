@@ -1,0 +1,281 @@
+# AcePaste Ingress: full reference for coding agents (release 0.12.2)
+
+Single-file summary of the README and docs in https://github.com/sugarcypher/acepasteINGRESS, for an agent setting
+Ingress up. Every fact here comes from those files; when this file and a doc disagree, the doc wins. Source for each
+section is given in brackets.
+
+## What it is [README.md]
+
+- A local gate in front of an AI agent's web fetch. When the agent asks for a page, Ingress gets it first, compares
+  what a person would see with what the model would receive, and refuses or holds pages that hide instructions from
+  people. Every decision, clean ones included, gets a hash-chained receipt, signed when a key is set.
+- The same engine also checks files, repos, MCP tool descriptions and a model's replies (CLI tools below).
+- Ships as: an MCP server (`@acepaste/ingress-mcp`), a CLI and library (`@acepaste/ingress`), and an HTTP service you
+  host yourself (`@acepaste/ingress-http`). Runs on your machine or your own server. No telemetry.
+- Requirements: Node.js 20 or newer. Current release 0.12.2. Pre-1.0: a minor version bump can break things; read
+  CHANGELOG.md before moving across a minor version.
+- License: FSL-1.1-ALv2 (Functional Source License 1.1, Apache 2.0 future licence). Each version becomes Apache 2.0
+  two years after its release.
+
+## What it does not do [README.md]
+
+- It is not a full defense against prompt injection. It is built to catch what people can't see, so plainly visible
+  injections mostly get through (BIPIA: 0.02%). There is no model in the scan; it does not judge meaning.
+- It misses text that scripts add after the page loads, and instructions in MCP tool parameter descriptions.
+- It only covers what is routed through it. If the agent also has a raw fetch or a shell, it can go around Ingress
+  and the action broker.
+- The user-agent comparison catches sites that serve agents different content by user agent; cloaking by IP address,
+  TLS fingerprint, timing or JavaScript can beat it.
+- Use it alongside model-side defenses, and give the agent's tools only the access they need.
+
+## Install as an MCP server [README.md, packages/mcp/README.md]
+
+Clients: Claude Desktop, Claude Code, Cursor and other MCP clients.
+
+1. Make a signing key, once. It prints the full path of the private key.
+
+   npx -y -p @acepaste/ingress@0.12.2 ingress --keygen
+   # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
+
+   The key is created readable by you only (chmod 600). 0.12 refuses to start with a key that anyone else can read.
+   Without a key, receipts are hash-chained but not signed (leave INGRESS_SIGNING_PRIVATE_KEY_FILE out).
+
+2. Add the server. Paths must be absolute (/Users/you/..., not ~/...).
+
+   Claude Code:
+
+   claude mcp add acepaste-ingress --scope user \
+     -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
+     -e INGRESS_SANDBOX=off \
+     -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
+     -- npx -y @acepaste/ingress-mcp@0.12.2
+
+   Claude Desktop, Cursor and others: add to the client's MCP config (Claude Desktop on macOS:
+   ~/Library/Application Support/Claude/claude_desktop_config.json; Cursor: ~/.cursor/mcp.json). If the file already
+   has an "mcpServers" block, add the entry inside it rather than a second block.
+
+   {
+     "mcpServers": {
+       "acepaste-ingress": {
+         "command": "npx",
+         "args": ["-y", "@acepaste/ingress-mcp@0.12.2"],
+         "env": {
+           "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
+           "INGRESS_SANDBOX": "off",
+           "INGRESS_LOG": "/Users/you/.acepaste-ingress/acepaste-ingress.jsonl"
+         }
+       }
+     }
+   }
+
+3. Quit and reopen the client (Claude Desktop: quit fully). In Claude Code, `claude mcp list` should show
+   acepaste-ingress connected. Then ask the agent to run `ingress_status`.
+
+If the server does not start, the client's MCP log says why. Usual causes: a `~` in a path, a key file others can
+read, Node.js older than 20.
+
+Upgrading: a pinned version keeps running that version, even with `npx -y`. Change the version in each MCP config and
+restart the client. From 0.11 or earlier: chmod 600 the key file, and note the in-band `override` is off by default.
+If the engine is installed in a folder of its own (for example a scheduled `audit`), run
+`npm install @acepaste/ingress@0.12.2` there too.
+
+## MCP tools [docs/REFERENCE.md]
+
+- ingress_fetch(url)
+- ingress_scan(content, source?, contentType?)
+- ingress_release(receiptDigest, reason, approval?)  - asks the person on the approval channel, or takes a signed record
+- ingress_status()
+- ingress_instructions(root)  - returns approved agent instruction files as guidance, everything else as untrusted data
+- ingress_verify_receipt(receipt)
+- ingress_environment_audit  - runs the same check as `ingress audit` [docs/TOOLS.md]
+
+Results carry `decision`, `taint` and, when withheld, `needsApproval`. Refused verdicts return `isError: true`.
+Since 0.12.0 an `override` argument is ignored.
+
+## MCP environment variables [docs/REFERENCE.md]
+
+INGRESS_SIGNING_PRIVATE_KEY_FILE (or INGRESS_SIGNING_PRIVATE_KEY, which warns: env vars are visible to other
+processes), INGRESS_SIGNING_KEY (HMAC fallback), INGRESS_VERIFY_PUBLIC_KEY, INGRESS_HOSTILE, INGRESS_SUSPECT,
+INGRESS_CLOAKING=0, INGRESS_SANDBOX=off|escalate|always, INGRESS_POLICY=path, INGRESS_LOG=path,
+INGRESS_PROXY_CONFIG=path, INGRESS_APPROVER=macos-dialog|deny (also macos-presence, Touch ID, see docs/COVERAGE.md).
+
+Set INGRESS_SANDBOX to escalate only where a Chromium is available (INGRESS_CHROMIUM points at a binary; Playwright
+is optional). Without one the sandbox reports itself not-run and the static passes proceed.
+
+## CLI [README.md, docs/TOOLS.md]
+
+Every command runs as `npx @acepaste/ingress <command>`, or `ingress <command>` after `npm install -g @acepaste/ingress`.
+
+  ingress https://acepaste.xyz/ingress/try/hidden.html              # test page with one hidden instruction: refused
+  ingress show https://acepaste.xyz/ingress/try/hidden.html --open  # what a person sees beside what the agent gets
+  ingress --text < page.txt                                         # scan text from stdin (--json for JSON)
+  ingress --keygen                                                  # signing key pair (see Keys)
+  ingress --verify < receipt.json                                   # check one receipt
+  ingress --verify-chain < receipts.jsonl                           # walk a run's chain
+
+Tools (full flags: docs/TOOLS.md):
+
+- audit: checks the machine for anything that changes what agents receive before a gate sees it (hosts files,
+  proxies, browser extensions, trusted certificates, MCP configs). Read-only. `--network`, `--remote=<gate URL>`.
+- apiscan <base-url>: checks an API you own or are authorized to test for exposed files, open CORS, routes that
+  answer without auth and leaked keys, with read-only requests.
+- mcpscan: reads MCP servers' tool descriptions for hidden instructions; warns when a tool changes after you pinned
+  it. `mcpscan` (config files only), `mcpscan --connect`, `mcpscan --url <url> --header "..."`, `mcpscan pin --connect`.
+- reposcan: checks agent instruction files, READMEs, configs and code in a repo. `--diff origin/main`, `--sarif out.sarif`.
+  GitHub Action: integrations/github-action/README.md.
+- outcheck: reads an agent's reply for data smuggled out in image and link URLs. `outcheck < reply.md` (exit 1 when
+  hostile), `--safe`, `--session "$SESSION_ID" --json`.
+- pkgcheck: looks up npm and PyPI packages before install; flags made-up names, look-alikes, risky install scripts.
+  `pkgcheck npm <name>`, `pkgcheck pypi <name> --json`, `--command "pip install ..."`, `--offline`.
+- filescan: text a person can't see in PDF, Word, Excel, PowerPoint and image metadata. `--clean-out safe/`.
+- corpusscan <dir> --quarantine <dir>: checks a document folder (e.g. a RAG knowledge base) and moves suspect files
+  aside without deleting anything.
+- instructions <dir>: lists the files coding agents load as guidance and their approval status;
+  `instructions approve <dir> <file>` approves exact bytes (interactive terminal only). [docs/REFERENCE.md]
+- blocklist / blocklist update; pro-rules status / pro-rules update; presence build. [integrations/claude-code, docs/pro-rules.md]
+
+## HTTP service you host [docs/REFERENCE.md, packages/http/README.md]
+
+  # keys.json (chmod 600): {"<a long random key>": {"name": "acme", "rpm": 60, "daily": 5000}}
+  PORT=8787 INGRESS_KEYS_FILE=keys.json npx @acepaste/ingress-http
+
+- Endpoints: POST /v1/fetch, POST /v1/scan, POST /v1/verify; GET /v1/feed (public); GET /v1/receipts,
+  /v1/receipts/export, /v1/receipts/stats (the caller's own audit log); GET /v1/public-key (public); GET /healthz;
+  GET / (public attack feed page); GET /console (audit console).
+- Bearer-key auth: INGRESS_KEYS_FILE (preferred; keeps keys out of shell history and `ps`) or INGRESS_KEYS (per-key
+  rpm/daily limits). Audit reads do not consume the scan quota. Refused verdicts return HTTP 422.
+- Other env: INGRESS_SIGNING_PRIVATE_KEY_FILE, INGRESS_FEED_FILE (feed survives restarts), INGRESS_RECEIPTS_FILE,
+  INGRESS_RETENTION_DAYS, INGRESS_APPROVAL_LEDGER.
+- The public feed shows attacks found on public web pages; text submitted through /v1/scan and pages on private hosts
+  never appear in it.
+- Container: Dockerfile and DEPLOY.md. The public instance keeps the browser sandbox off.
+
+## Claude Code hooks [integrations/claude-code/README.md]
+
+- `npm install -g @acepaste/ingress`, then merge integrations/claude-code/settings.example.json into
+  ~/.claude/settings.json (all projects) or .claude/settings.json (one project), keeping existing hooks. Open /hooks
+  once or restart.
+- Six hooks, each `ingress hook <event>`: PreToolUse (egress gate: replies nothing, ask or deny), PostToolUse
+  (outside content replaced by what the gate lets through), UserPromptSubmit (paste gate), PreCompact, PostCompact,
+  SessionStart. Anything they gate fails closed.
+- `[ingress: send as is]` outside the pasted text sends a prompt the paste gate stopped.
+- INGRESS_HOOK_SERVICE=http://127.0.0.1:8787 points hooks at a local HTTP service. INGRESS_HOOK_APPROVER=macos-presence
+  puts questions to a person with Touch ID (after `ingress presence build`). INGRESS_EGRESS_ALLOW_HOSTS lists hosts
+  never asked about.
+
+## Verdicts and decisions [README.md, docs/REFERENCE.md, docs/APPROVALS.md]
+
+| tier    | decision | delivered to the model                                              | released?                         |
+|---------|----------|---------------------------------------------------------------------|-----------------------------------|
+| clean   | allow    | visible text in a provenance envelope with a receipt, as untrusted  | n/a                               |
+| suspect | flag     | nothing; result carries needsApproval with the receipt digest       | only by an out-of-band approval   |
+| hostile | refuse   | nothing                                                             | never, by any path                |
+
+Default thresholds: suspect 0.25, hostile 0.70 (INGRESS_SUSPECT / INGRESS_HOSTILE, or the policy file; per-domain
+rules override both). Any analysis exception is a refusal (fails closed).
+
+## The approval step [docs/APPROVALS.md]
+
+- Since 0.12.0 (strict mode, the default) `override: true` delivers nothing; the MCP server ignores the model's
+  `override` in every mode. Payload text claiming an override has no authority. INGRESS_OVERRIDE_MODE=legacy restores
+  the 0.11 boolean for the local CLI and HTTP service only (not MCP).
+- A suspect result is released by the person, out of band: `ingress_release` asks on the machine's approval channel
+  (macOS dialog, Deny default; or Touch ID presence), or takes an approval record the person signed.
+- Signed records:
+    ingress approval-keygen > approval-keys.txt                 # person's side; private key stays with the person
+    export INGRESS_APPROVAL_PUBLIC_KEY_FILE=approval-public.pem # engine side: public key only
+    INGRESS_APPROVAL_PRIVATE_KEY_FILE=approval-private.pem \
+      ingress approve --receipt-file=receipt.json --reason="..." --approver=<name> > approval.json
+    ingress --text --approval=approval.json < page.txt
+- A record is scoped to one verdict (receipt digest, and/or content hash plus final URL), expires (default 10
+  minutes, at most 24 hours) and its nonce is honoured once (INGRESS_APPROVAL_LEDGER=<file> to survive restarts). An
+  HMAC approval key must differ from the receipt signing key.
+- A release is written into the receipt chain as a version 4 receipt.
+- Limit: this stops a model, or text a model read, from releasing content. It does not stop an agent that can read
+  the approval private key or runs code as the same account and can drive the dialog. Keep the private key off the
+  agent's machine or under another account.
+
+## The action broker (MCP server) [docs/REFERENCE.md]
+
+- Any outside content taints the run, whatever it scored. While tainted, side-effecting calls need a person to approve
+  the exact call (tool and arguments, fingerprinted). Approvals are single use and expire (2 minutes by default).
+- Approval comes only from a channel the model cannot drive. With no approver set up, anything that needs approval is
+  refused. There is no approval tool for the model.
+- While tainted, a URL with a long query string or an encoded token needs approval even on a fetch.
+- Other MCP servers go behind the broker via INGRESS_PROXY_CONFIG (a JSON file with "policy.rules", "downstream" and
+  "quarantine"); their tools appear as <server>__<tool>. Non-text parts are withheld and reported as not inspected.
+- Limits: it enforces only on calls routed through it. Taint lasts for the server session.
+
+## Receipts and keys [README.md, docs/REFERENCE.md, docs/KEYS.md]
+
+- Each receipt records engine and ruleset versions, raw and delivered digests, per-finding summary, the previous
+  receipt's digest, signature algorithm, key id and signature. Signed with ECDSA P-256 when a key pair is set; HMAC
+  with INGRESS_SIGNING_KEY only (whoever can verify an HMAC receipt can also forge one).
+- An edited receipt, or one deleted from the middle, shows. Deleting the newest receipts (the tail) does not show
+  unless you keep the latest receipt's hash elsewhere; Ingress does not do that for you. A signature only helps if
+  the private key is kept off the machine being audited.
+- Keys: `ingress --keygen` (or --key-dir=DIR / INGRESS_KEY_DIR) creates the folder 0700 and the key 0600. A key file
+  readable or writable by anyone else stops the CLI, MCP server and HTTP service from starting
+  (--allow-loose-key-perms or INGRESS_ALLOW_LOOSE_KEY_PERMS=1 accepts the risk, with a warning).
+- Keyring (INGRESS_KEYRING): rotate by running --keygen again; revoke by adding the kid to "revoked".
+  `ingress --verify --keyring=keyring.json < receipt.json`; `--legacy-key=old.pem` for receipts with no keyId.
+  INGRESS_KNOWN_KEY_IDS flags unknown key ids in --verify-chain.
+
+## Policy file (INGRESS_POLICY) [docs/REFERENCE.md]
+
+  {
+    "thresholds": { "suspect": 0.25, "hostile": 0.7 },
+    "net": { "denyHosts": [".internal.example"], "extraPorts": [8080] },
+    "domains": [
+      { "match": ".trusted-docs.example", "suspectThreshold": 0.5 },
+      { "match": "pastebin.com", "hostileThreshold": 0.4 },
+      { "match": ".known-bad.example", "deny": true }
+    ],
+    "sandbox": "escalate"
+  }
+
+## Cloaking check settings [docs/REFERENCE.md]
+
+Every URL fetch is made twice (as an AI agent's fetcher and as a browser) and compared by words.
+INGRESS_AGENT_UA=honest (or a |-separated list), INGRESS_HUMAN_FETCH=browser (headless Chromium for the browser
+fetch), INGRESS_HUMAN_PROXY (route the browser fetch through your proxy), INGRESS_CLOAKING_JITTER (default 250 to
+1500 ms), INGRESS_CHALLENGED_FETCH=browser-view (off by default).
+
+## Network contacts [PRIVACY.md, README.md]
+
+Not offline: it contacts the sites you ask it to fetch; downloads public blocklists (abuse.ch, Spamhaus, Emerging
+Threats) at most once a day (INGRESS_BLOCKLIST_AUTO=off stops it); pkgcheck looks up npm and PyPI; Pro Rules is
+contacted only when INGRESS_LICENSE is set (INGRESS_PRO_RULES=off stops it). No telemetry, no analytics, no model or
+outside service in the scan.
+
+## Pro Rules (optional, paid) [README.md, docs/pro-rules.md]
+
+A signed feed of extra detection rules from ThinkWell Labs, $5/month through Polar. Set INGRESS_LICENSE (or
+INGRESS_LICENSE_FILE) to the ACEPRO-... key. Pro rules can only add detections or raise a verdict, never lower one.
+Without a key nothing is contacted and nothing changes. Ingress stays free and complete without it.
+
+## Results [README.md]
+
+On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0
+caught 63.8% of truly hidden attacks (60.1% of all attacks), with 0 false alarms on 1,002 benign items. About one
+hidden injection in three still gets through. The benchmark and Ingress have the same author; read the numbers as
+the best estimate available, not an independent evaluation. Detection is unchanged from 0.11.1 in 0.12.x.
+
+## Pair it with a sandbox [README.md]
+
+Ingress decides what the agent reads and which of its actions need a person's approval. A sandbox, such as the
+gVisor-based gvx (https://github.com/gfire-sigs/gvx) or a container, limits what the agent's runs can touch. Consider
+using both.
+
+## Build from source [docs/REFERENCE.md]
+
+  npm install && npm run build && npm test
+  node packages/core/dist/src/cli.js --text < fixtures/hostile-kettle.html
+
+Layout: packages/core (engine, CLI, @acepaste/ingress), packages/mcp (@acepaste/ingress-mcp), packages/http
+(@acepaste/ingress-http), tools/underlight (inventories JavaScript that can execute on the machine).
+
+## Links
+
+Website https://acepaste.xyz/ingress · npm https://www.npmjs.com/package/@acepaste/ingress ·
+Issues https://github.com/sugarcypher/acepasteINGRESS/issues · help@acepaste.xyz
