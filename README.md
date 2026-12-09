@@ -68,6 +68,15 @@ Node.js 20 or newer. The current release is 0.12.1: the 0.12.0 security release 
 
 Your agent then reads the web through `ingress_fetch` and `ingress_scan`. Make the signing key once with `npx -p @acepaste/ingress ingress --keygen`; without a key, receipts are hash-chained but not signed. Every MCP tool and environment variable: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-model-context-protocol-server).
 
+**Upgrading.** A pinned version (`@acepaste/ingress-mcp@0.9.30`) keeps running that version, even with `npx -y`. To upgrade, change the version in each MCP config, then restart the client. On macOS, for Claude Desktop and Claude Code:
+
+```bash
+perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.12.1#g' \
+  "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$HOME/.claude.json"
+```
+
+Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.12.1` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
+
 **From a terminal (CLI and library):**
 
 ```bash
