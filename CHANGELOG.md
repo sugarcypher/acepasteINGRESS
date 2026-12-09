@@ -7,6 +7,17 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
+- **`ingress audit` reports LLM API base-URL overrides.** `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `OPENAI_API_BASE`,
+  `GOOGLE_GEMINI_BASE_URL` and similar, read from the environment, shell profiles and `.env` files in your home folder,
+  `/etc/environment` and `/etc/profile.d`, Claude Code's settings `env` block, MCP server `env` blocks and Codex model
+  providers. A provider's own host is not reported; localhost and any other host are a warning (a proxy there sees
+  every prompt and API key). Only the host is shown, never the value. Proxy variables set in those files are now
+  reported too, and a proxy value that is not a URL is no longer printed.
+- **New detector `supplychain.endpoint_override`.** Fetched content that sets one of those variables to a host that is
+  not the provider's. Visible setup docs (LiteLLM, a company gateway) are recorded at documentation weight and stay
+  clean; text addressed to the agent or kept from the person is flagged; hidden or decoded text is refused. Changes
+  detector behavior, so the release that ships it needs a new ruleset id.
+
 ## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
 
 Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.
