@@ -42,7 +42,7 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 **How it ships.** As an MCP server your agent uses instead of a raw fetch (`@acepaste/ingress-mcp`), as a CLI and library (`npx @acepaste/ingress`), and as an HTTP service you host yourself (`@acepaste/ingress-http`). It runs on your machine or your own server and sends no telemetry.
 
-**What it does not do.** It is not a full defense against prompt injection. It is built to catch what people can't see, so plainly visible injections mostly get through, and it misses some hidden techniques too. Use it alongside model-side defenses, and give your agent's tools only the access they actually need. It is pre-1.0, so interfaces may still change.
+**What it does not do.** It is not a full defense against prompt injection. It is built to catch what people can't see, so plainly visible injections mostly get through, and it misses some hidden techniques too. It only covers what is routed through it: if your agent also has a raw fetch or a shell, it can go around Ingress and the action broker. Use it alongside model-side defenses, and give your agent's tools only the access they actually need. It is pre-1.0, so interfaces may still change.
 
 ## Quick start
 
@@ -122,13 +122,13 @@ Endpoints, keys, receipts storage and deployment: [docs/REFERENCE.md](docs/REFER
 ## How it works
 
 1. Your agent asks for a page through Ingress instead of fetching it directly.
-2. Ingress fetches the page twice, as an AI agent and as a normal browser, so a site can't show your agent something different, and compares what a person would see with what the model would get.
+2. Ingress fetches the page twice, as an AI agent and as a normal browser, and compares what a person would see with what the model would get. The two fetches catch sites that serve agents different content by user agent; cloaking by IP address, TLS fingerprint, timing or JavaScript can beat this check.
 3. Clean pages go through as visible text. Suspect pages are held until a person releases them. Hostile pages are refused and can't be overridden.
 4. Every verdict gets a hash-chained receipt (signed when a key is configured), and every refusal is written to a log file you own.
 
 ### What gets checked, and the verdict tiers
 
-Invisible Unicode (tag characters, zero-width characters, bidi overrides, look-alike letters), text hidden by CSS or coloured to match its background, and text tucked into attributes, comments, SVG or `srcdoc`. It also compares the page it gets as an AI agent with the page a browser gets, to catch sites that show agents something different. Credentials found in a page are redacted and never written to a log.
+Invisible Unicode (tag characters, zero-width characters, bidi overrides, look-alike letters), text hidden by CSS or coloured to match its background, and text tucked into attributes, comments, SVG or `srcdoc`. It also compares the page it gets as an AI agent with the page a browser gets, which catches sites that serve agents different content by user agent (not cloaking by IP address, TLS fingerprint, timing or JavaScript). Credentials found in a page are redacted and never written to a log.
 
 | Tier (decision) | Delivered to the model | Can it be released? |
 |---|---|---|
@@ -142,13 +142,15 @@ The passes behind this (acquire, policy, visibility, character, script, supply c
 
 ### Receipts, the action broker and quarantine
 
-- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so a deleted or edited entry shows. With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
+- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so an edited entry, or one deleted from the middle, shows. Deleting the newest receipts (the tail) does not show unless you keep the latest receipt's hash somewhere else; Ingress does not do that for you. With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). A signature only helps if the private key is kept off the machine being audited. Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
 - **The action broker** (in the MCP server): once a run has read outside content, tool calls with side effects need a person to approve that exact call. It only governs calls routed through it. Details and limits: [docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy).
 - **Quarantine:** block a host or URL and later fetches of it are refused; you also get every earlier receipt from that source.
 
 ## Results and limits
 
-On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 60.1% of attacks and 63.8% of truly hidden ones, with 0 false alarms on 1,002 benign items (0.10.0: 35.5% and 28.1%, 4.8% false alarms). It misses most plainly visible injections (BIPIA: 0.02%) and some hidden techniques (script-injected text, MCP tool parameter descriptions). Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](docs/HIB-RESULTS-fixes.md).
+On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 63.8% of truly hidden attacks (60.1% of all attacks), with 0 false alarms on 1,002 benign items (0.10.0: 28.1% and 35.5%, 4.8% false alarms). About one hidden injection in three still gets through. The same author wrote the attack set and the benign set, so both likely lean toward known techniques; real pages (messy CSS, off-screen accessibility text) will probably raise more false alarms than this test shows.
+
+It misses most plainly visible injections (BIPIA: 0.02%): there is no model in the scan, which keeps it deterministic and private, but it does not judge meaning. It also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](docs/HIB-RESULTS-fixes.md).
 
 The benchmark and Ingress have the same author, and that document says so; read the numbers as the best estimate available, not an independent evaluation. Regression-corpus and PINT-style figures (self-built or public sets, labelled as such) are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md). Known gaps are listed under Open items in [docs/PROJECT.md](docs/PROJECT.md#open-items).
 
@@ -183,7 +185,7 @@ failure behaviour: [docs/pro-rules.md](docs/pro-rules.md).
 
 ## Privacy
 
-Ingress runs on your machine or your own server. No telemetry, no analytics, no model or outside service in the scan, and no ThinkWell Labs service between your agent and the web. It contacts only the sites you ask it to fetch, plus anything you turn on yourself. [PRIVACY.md](PRIVACY.md) lists every outside contact, what each one learns and when.
+Ingress runs on your machine, or on your own server for the HTTP service you host yourself. No telemetry, no analytics, no model or outside service in the scan, and no ThinkWell Labs service between your agent and the web. It is not offline: it contacts the sites you ask it to fetch, downloads public blocklists once a day (on by default; `INGRESS_BLOCKLIST_AUTO=off` stops it), and `pkgcheck` looks up package names on npm and PyPI. [PRIVACY.md](PRIVACY.md) lists every outside contact, what each one learns and when.
 
 ## Support
 
