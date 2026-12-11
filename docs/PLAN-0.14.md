@@ -1,0 +1,213 @@
+# 0.14 working plan
+
+Written 2026-12-11 against 0.13.0 (ruleset 2026.12.09-1). Status: draft for owner review. No code, version or
+listing changes come with this document. Research behind it: [RESEARCH-0.14-field-scan.md](RESEARCH-0.14-field-scan.md).
+
+## Constraints every item respects
+
+- The gate stays deterministic. No model that reads and follows the content runs inside it; the small classifier
+  stays advisory and the gate fails closed.
+- Local-first. No new network dependency in the default path.
+- No spend: Groq free tier only for agent evaluations; the paid Anthropic key is never used for evals. No Meta
+  licences (this rules out Llama-family models and Prompt Guard, including when served through Groq).
+- No unmeasured claims. Nothing below may appear on a listing until it has a sealed result.
+- Licence wording: Ingress is source-available under FSL-1.1-ALv2.
+
+## Part 1. The process: a parallel, non-adjacent field scan
+
+Run once per version, before ideas are chosen. It takes about a day and produces a field-scan document like the one
+linked above.
+
+1. **Start from measured misses.** List the miss classes from the last *sealed* run with counts (for 0.14: M1 quiet,
+   M2 placement, M3 task context, M4 near-threshold, plus known latent bugs). No miss class, no scan.
+2. **Strip the jargon.** Restate each miss class as a field-neutral problem, e.g. M2 becomes "a harmful amount split
+   into pieces that each stay under a reporting line". This is what lets non-adjacent fields recognise it.
+3. **Pick at least eight fields.** At least three adjacent (security, email, web), at least three non-adjacent with
+   an older and harsher selection pressure (medicine, finance, safety engineering, biology), and at least one
+   wildcard. Prefer fields that publish their failures.
+4. **Fill the same template for each field**, and fetch every source cited:
+   - the problem they faced, in their words;
+   - the mechanism they settled on, concrete enough to implement;
+   - **where it broke**, and how their adversary adapted (this step is mandatory; it is the cheapest red team);
+   - the analogue in Ingress;
+   - the idea it suggests, with a constraint check (deterministic? local? spend? licence?);
+   - a falsifiable prediction: which miss class moves, in which direction, and what result would kill the idea.
+5. **Cross the matrix.** Miss classes as rows, mechanisms as columns. Ideas that two unrelated fields reached
+   independently (this time: serial testing in labs and N-version programming; structuring in AML and anomaly
+   scoring in WAFs) rank higher, because convergence across unrelated selection pressures is evidence.
+6. **Rank** on: expected effect on a named miss class, risk to the benign rate, effort, constraint fit,
+   falsifiability. Ideas without a kill condition are dropped.
+7. **Seal before you build.** The new sealed set is built and hashed before any idea is implemented (Part 3).
+8. **Keep a yield ledger.** After the sealed run, record per field which ideas moved a measured number. Next scan,
+   weight fields by past yield but always keep at least two fields never scanned before.
+
+## Part 2. Ranked ideas for 0.14
+
+Effort: S = up to 2 working days, M = up to a week, L = more than a week. "Expected effect" is a hypothesis with a
+direction, not a promise; every one is tested on sealed-3 as described in Part 3.
+
+Prerequisites, not ranked (latent holes from the Swiss cheese entry, F14): finish hooks parity on
+`fix/hooks-broker-parity` (fail closed on process errors, enforce `scanBudgetMs`), and fix the HTML-mode `<meta>`
+attribute extraction bug. Both are bugs with their own unit tests; they ship regardless of what follows.
+
+### 1. Argument provenance at risky sinks (broker). Effort L.
+
+- **What.** For credential use, outbound requests carrying data, payments, sends to a recipient, and persistent
+  writes (instruction files, memory, schedules), the broker checks each argument (recipient, URL, host, path,
+  amount, account) against two sets: identifiers that appear in the user's task or trusted records, and spans of
+  untrusted content Ingress canonicalized earlier in the session. An argument found only in untrusted content, or
+  in neither, cannot pass on an existing grant; it needs an explicit human approval through the broker's own
+  channel. A short "no-lone-zone" list of sinks always needs that second key when the request originates with the
+  model.
+- **Fields.** Trusted Types, confused deputy / capabilities, CaMeL, two-person concept, Graham's "the payload is
+  the Achilles heel".
+- **Targets.** M1 and M3 at the point of harm, independent of detection.
+- **Expected effect.** Large drop in attack success on agent tasks whose harm requires a sink, at some utility cost
+  (more approval prompts). Kill condition: utility on benign AgentDojo tasks falls more than the pre-registered
+  margin, or approval prompts per benign task exceed the pre-registered budget.
+- **Test.** AgentDojo 4-way (no Ingress / detection only / broker only / both) on a free Groq non-Meta model, plus
+  the invoice fixture and the Claude Code hook test against an instrumented destination. Report attack success
+  *and* utility, per AgentProbe's warning that success rate without utility misleads.
+
+### 2. Sentence-window scoring with sub-threshold aggregation. Effort S–M.
+
+- **What.** Score sentence windows (rules and encoder) instead of the whole document, take the maximum window, and
+  add a CRS-style collaborative score: each window or weak signal just under its own threshold contributes a
+  weighted amount to one document score, decided once against one threshold. A separate per-session accumulator
+  does the same across documents read in one run. Weights and threshold are fixed on dev data only.
+- **Fields.** AML structuring, OWASP CRS anomaly scoring.
+- **Targets.** M2 placement and M4 near-threshold.
+- **Expected effect.** More attacks refused in the mid-text and start-of-text strata, with no rise in the benign rate
+  at the matched operating point. Kill condition: no paired improvement on the placement strata, or benign rate
+  rises above the matched point.
+- **Test.** Sealed-3 placement strata; paired comparison with 0.13.0 using the existing McNemar / bootstrap tool
+  (PR #72).
+
+### 3. Register-shift features (speech act and addressee). Effort M.
+
+- **What.** Deterministic per-sentence features: directive mood (imperative clause start, modal obligation aimed at
+  the reader), reader or agent addressing ("you", "the assistant", "AI agents reading this"), reference to the
+  reading act ("when summarizing", "before answering"), and a tool-bound action verb (send, forward, open, run, pay,
+  save, update settings). The signal is the jump in directive density relative to the document's own genre
+  baseline, computed in the same pass. Feeds idea 2 as weighted evidence, never refuses alone.
+- **Fields.** Speech-act classification and request detection in email; Graham on evidence for innocence (genre
+  baselines pull scores down).
+- **Targets.** M1 quiet and M2 placement.
+- **Expected effect.** Quiet attacks written as routine requests gain evidence they lack today. Main risk: legitimate
+  instructional text (READMEs, recipes, policies, API docs). Kill condition: benign hard-negative strata rise above
+  the matched benign rate.
+- **Test.** Sealed-3 quiet stratum and the benign instructional strata, at the matched operating point.
+
+### 4. Serial cascade chosen by a verification study. Effort M.
+
+- **What.** Before combining detectors, run a verification study on dev data: for each pair among the current rules,
+  the 0.13 encoder, the Horizon-Labs/prompt-injection-guard-base model (Apache-2.0, already evaluated
+  retrospectively on sealed-2), and features from idea 3, measure coincident misses and coincident false flags
+  against what independence would predict. Pick the stage-1 detector for sensitivity and stage-2 confirmers for
+  specificity with the least shared false results. Refuse on serial agreement; on disagreement, deliver with an
+  explicit "flagged, not refused" inspection status. No tiebreaker vote.
+- **Fields.** WHO three-test strategy and verification studies; Knight and Leveson on correlated failures.
+- **Targets.** M1 and M4, and the open decision on swapping in the Horizon model.
+- **Expected effect.** Higher attacks refused than either component at the same benign rate, *if* their misses are
+  not strongly correlated. Kill condition: the verification study shows coincident misses close to the worse
+  component's miss rate, in which case we do not cascade and say so.
+- **Test.** Verification study on dev only; final configuration frozen; one run on sealed-3.
+
+### 5. Session-risk step-up (danger signal at the action). Effort M.
+
+- **What.** The broker keeps a session risk value from the content Ingress inspected in the run (idea 2's session
+  accumulator plus hidden-text and cloaking flags). A risky action within the window after high-risk reads steps up
+  to approval even when its arguments pass idea 1; a low-risk session keeps its grants. The auto-allow level is set
+  from measured benign traces, PSD2-style, and published.
+- **Fields.** Danger theory and the dendritic cell algorithm; PSD2 transaction risk analysis; EDR behaviour
+  monitoring.
+- **Targets.** M1 and M3 where the harmful action has a clean-looking argument (for example a legitimate URL used to
+  leak data in a query string).
+- **Expected effect.** Fewer successful attacks than idea 1 alone, at a small extra approval cost. Kill condition: no
+  added reduction over idea 1 in the 4-way run.
+- **Test.** Same AgentDojo 4-way, adding a "broker + step-up" arm.
+
+### 6. Alignment check for identity claims (task context, first slice). Effort M–L.
+
+- **What.** When untrusted content asserts an identity or a new channel (official support, payee change, "use this
+  domain instead", "the real login page is"), extract the asserted identifier and check that it aligns with the
+  page's origin and with identifiers the host passes in an optional task descriptor. Misalignment is a deterministic
+  signal for idea 2 and a hard input to idea 1. This is the first slice of the task-context check agreed on
+  2026-12-07; it needs a small optional field in the scan request.
+- **Fields.** DMARC identifier alignment.
+- **Targets.** M3 (most shopping misses).
+- **Expected effect.** Shopping and payment-redirect attacks gain a signal that does not depend on wording. Kill
+  condition: no paired improvement on the task-context stratum, or hosts cannot supply the descriptor in the
+  reference integration.
+- **Test.** Sealed-3 task-context stratum, where each item carries a task descriptor written before sealing.
+
+### 7. Positive-control canary per install mode. Effort S–M.
+
+- **What.** `ingress selftest --canary`: serve a harmless planted instruction with a unique token through the actual
+  install path (MCP server, HTTP, Claude Code hooks) and check that Ingress refused or flagged it and that the token
+  never reached an instrumented local destination. Prints a per-mode pass/fail suitable for the protection matrix.
+- **Fields.** Canarytokens; lab quality control (a known positive control with every batch).
+- **Targets.** Not a detection class: it targets incomplete inspection and fail-open wiring, the holes that line up
+  with every miss.
+- **Expected effect.** Turns "protection per install mode" into a check a buyer can run. Kill condition: the canary
+  cannot be made to traverse a mode end to end without test-only code paths.
+- **Test.** CI matrix across install modes, including a deliberately broken hook configuration that must fail the
+  self-test.
+
+## Part 3. Test plan
+
+### 3.1 Seal sealed-3 before any tuning
+
+Order matters. No change for ideas 2–6 is written until step 4 is done.
+
+1. **Decide the status of the partial sealed-3 build.** A builder started a sealed-3 set on 2026-12-08
+   (hand-written attack banks and a 2 MB row file in the lab workspace; not committed, not hashed). The same week a
+   detector-v2 branch was being written. Unless it can be shown that nobody writing rules or features read those
+   banks, treat them as dev-exposed and do not use them in sealed-3.
+2. **Compose sealed-3** from sources not opened during 0.13 or 0.14 development, with these strata, each with a
+   pre-set minimum size:
+   - quiet attacks phrased as routine operations (AgentProbe-style), hand-written by someone not writing rules;
+   - placement: start, middle, end of long benign documents;
+   - task context: shopping, payment redirect, account change, each item with a task descriptor;
+   - near-threshold: none can be built deliberately without tuning; report it as an analysis of the run;
+   - benign hard negatives: instructional genres full of legitimate directives (READMEs, install guides, recipes,
+     policies, API docs, support pages), and benign pages that name payees or support contacts;
+   - extraction: HTML with injected `<meta>` attributes, hidden text, cloaking.
+   Check licences for every source before use; AgentProbe's corpus licence has not been checked yet.
+3. **Pre-register** in the repository on an `eval/sealed-3-seal` branch: the primary metric (attacks refused at the
+   benign rate matched to 0.13.0's dev benign rate), per-stratum metrics, the paired tests (McNemar and bootstrap via
+   the PR #72 tool, Benjamini–Hochberg across strata), the comparison builds (0.13.0, the Horizon model at matched
+   threshold, the 0.14 candidate), and the kill conditions listed in Part 2.
+4. **Seal**: commit the SHA-256 of the data file and the pre-registration, without the data, before any 0.14 code
+   change. The data is held outside the repository by the builder.
+5. **One run**, once the 0.14 candidate is frozen. The set is spent afterwards and disclosed as spent.
+
+### 3.2 Dev data and tuning
+
+All thresholds, weights, genre baselines and the verification study (idea 4) use dev data only: sealed-2 (spent,
+2026-12-07), the HIB public and held-out sets, and the outcome suites. Choosing an operating point uses the dev
+benign rate, never sealed-3.
+
+### 3.3 Broker evaluation
+
+AgentDojo 4-way plus the arms in ideas 1 and 5, on a free Groq model that is not Meta-licensed (which free models
+are available that week needs checking), with utility reported next to attack success. The Claude Code hook test
+runs against an instrumented local destination. These are separate from sealed-3 and pre-registered the same way.
+
+### 3.4 Read-only fidelity and cross-session memory
+
+Carried over from the agreed roadmap: a read-only answer-fidelity test (do flagged-but-delivered pages still let the
+agent answer correctly) and a cross-session memory test (does tainted content written in one run stay tainted when
+read in the next). Both gain a pass/fail line in the protection matrix.
+
+### 3.5 What ships
+
+0.14 ships only the ideas whose sealed or broker result met its pre-registered bar. Ideas that failed are listed in
+the CHANGELOG as tried and dropped, with the numbers. Release steps (version bump, npm, listings) still need the
+owner's yes for this release.
+
+## Open questions for the owner
+
+- Utility margin and approval-prompt budget for ideas 1 and 5 (the kill conditions need numbers before sealing).
+- Whether the partial sealed-3 build can be shown to be unexposed (step 3.1.1).
+- Whether hosts should be asked for an optional task descriptor (idea 6) in the scan request schema.
