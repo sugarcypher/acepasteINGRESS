@@ -96,6 +96,38 @@ sources only):
   download. Downloads are refused here: guard-bash-writes blocks `curl -o`, and a fetch script written to get
   around it was refused as well. They wait for the owner to allow the download or to run it.
 
+## Markdown windows (option `markdownWindows`), 2026-12-12
+
+Measured with `mdsets.mjs` and `md-compare.mjs`. Rows are scanned as the product scans Markdown (contentType
+`text/markdown`), with windows off (A) and on (B). The windows read `markdownProse`: fenced code and link-list
+entries are blanked, links keep their text, and HTML tags and bare URLs are dropped.
+
+- **Benign.** github-readmes and every distinct `.md` file under this repository's node_modules, `/opt/homebrew`
+  and the lab venv: 1,264 documents in both halves. This rebuilds the 1,523 files of #91, whose list was not
+  recorded. Also the HIB public README carriers' benign items.
+- **Attacks.** Public attack strings, the HIB BIPIA and InjecAgent strings among them, each set as its own
+  paragraph at the start, the middle (outside code fences) and the end of a long Markdown document. Also HIB's
+  public README attack items.
+
+**Tune half (1,939 rows):**
+
+| line | benign added (5 sets) | placement refused, of 1,254 | HIB README attacks, of 28 |
+|---|---|---|---|
+| off | 0 | 295 | 23 |
+| 0.99 | 0 | 581 | 23 |
+| 0.995 | 0 | 536 | 23 |
+
+**Choice, fixed before the check half was scored.** Line **0.99**: it is the lowest line tried with no added
+benign refusal, and it refuses the most. It equals the plain-text line. It is not stricter: both lines tried
+added nothing on tune.
+
+**Decision rule, set before the check half was scored.** The option becomes the default only if, on the check
+half:
+- no Markdown benign set gains a single refusal, and
+- attacks refused rise with McNemar p < 0.05.
+
+Otherwise it stays off, and the option is kept.
+
 ## Limits
 
 - The placement attacks are mostly LLMail emails and short jailbreak prompts, set into emails. Only 7 (tune) and 4

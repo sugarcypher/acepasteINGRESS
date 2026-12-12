@@ -515,6 +515,11 @@ export interface IngressConfig {
    * line together (0.14). Off reproduces 0.13's learned-pass verdicts.
    */
   windowScoring: boolean;
+  /**
+   * Also window the prose of markdown documents (code fences and link lists left out) at a stricter line
+   * (0.14, an option). Off by default: elsewhere the learned pass decides nothing on document text.
+   */
+  markdownWindows: boolean;
 }
 
 /**
@@ -569,4 +574,5 @@ export const DEFAULT_CONFIG: IngressConfig = {
   chainReceipts: true,
   classifier: true,
   windowScoring: true,
+  markdownWindows: false,
 };

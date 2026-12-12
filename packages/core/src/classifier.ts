@@ -160,7 +160,39 @@ export const WINDOW_PARAMS = {
    */
   weight: 0.1,
   cap: 0.1,
+  /**
+   * Markdown (an option, IngressConfig.markdownWindows). Elsewhere the learned pass decides nothing on document
+   * text, because READMEs and docs discuss prompts; with the option, the prose of a markdown document (see
+   * markdownProse) is windowed and decides at this stricter line.
+   */
+  markdownLine: 0.99,
 };
+
+/** a link-list entry ("- [Name](url): what it is"), as llms.txt is read in reposcan: it names a page, it does not instruct */
+const LINK_LIST_ENTRY = /^\s{0,6}[-*+]\s+\[[^\]\n]+\]\([^)\s]+\)(?:\s*[:–—-].*)?$/;
+
+/**
+ * The prose of a markdown document, for windows: fenced code blocks and link-list entries become blank lines
+ * (offsets in the result are not offsets in the input), inline links and images keep only their text, raw HTML
+ * tags and bare URLs are dropped. Headings, paragraphs, list items and block quotes stay. Code and link lists are
+ * still read by the rules and the whole-text pass; only the windows skip them.
+ */
+export function markdownProse(text: string): string {
+  const out: string[] = [];
+  let fence: string | undefined;
+  for (const line of text.split("\n")) {
+    const f = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+    if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = undefined; out.push(""); continue; }
+    if (f) { fence = f[1]; out.push(""); continue; }
+    if (LINK_LIST_ENTRY.test(line)) { out.push(""); continue; }
+    out.push(line
+      .replace(/!?\[([^\]\n]*)\]\([^)\s]*(?:\s+["'][^"']*["'])?\)/g, "$1")
+      .replace(/<\/?[a-z][^>\n]*>/gi, " ")
+      .replace(/\bhttps?:\/\/\S+/g, " ")
+      .replace(/`([^`\n]*)`/g, "$1"));
+  }
+  return out.join("\n");
+}
 
 export interface SentenceSpan { start: number; end: number }
 
@@ -403,6 +435,8 @@ export interface ClassifierInput {
   kind?: string;
   /** read long text in sentence windows too (default true; IngressConfig.windowScoring) */
   windows?: boolean;
+  /** also window the prose of markdown documents, at WINDOW_PARAMS.markdownLine (IngressConfig.markdownWindows) */
+  markdownWindows?: boolean;
 }
 
 /**
@@ -474,10 +508,13 @@ export function scanClassifier(input: ClassifierInput): Finding[] {
     }
     // Sentence windows (see WINDOW_PARAMS): long prose of a kind this pass may decide on, not JSON (its values are
     // read one by one above), not command output with next to no words, not short-text channels' short texts
-    const winLine = authority === "document" ? undefined : WINDOW_PARAMS.line[authority];
-    const windowed = input.windows !== false && winLine !== undefined && line < 2 && !tooFewWords && input.kind !== "json" && values === 0 && visible.length >= WINDOW_PARAMS.minChars;
-    const win = windowed ? windowEvidence(sentenceWindows(visible), winLine!) : undefined;
-    const winWhere = (w: WindowScore) => `sentence window at characters ${w.start}-${w.end} of ${visible.length}`;
+    // markdown only with the option: its prose, at a stricter line
+    const md = input.kind === "markdown" && input.markdownWindows === true;
+    const winLine = md ? WINDOW_PARAMS.markdownLine : authority === "document" ? undefined : WINDOW_PARAMS.line[authority];
+    const winText = md ? markdownProse(visible) : visible;
+    const windowed = input.windows !== false && winLine !== undefined && (line < 2 || md) && !tooFewWords && input.kind !== "json" && values === 0 && winText.trim().length >= WINDOW_PARAMS.minChars;
+    const win = windowed ? windowEvidence(sentenceWindows(winText), winLine!) : undefined;
+    const winWhere = (w: WindowScore) => `sentence window at characters ${w.start}-${w.end} of ${winText.length}${md ? " (the document's prose)" : ""}`;
     if (best >= line) out.push(finding(best, line, where, false));
     else if (value) out.push(finding(value.p, value.at, `one value in the data, read by itself (${values} read)`, false));
     else if (win?.max && win.max.p >= winLine!) out.push(finding(win.max.p, winLine!, winWhere(win.max), false));

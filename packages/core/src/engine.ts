@@ -849,7 +849,7 @@ export class IngressEngine {
       // what the model was trained on is a message's subject and body: its address lines (From, To, Date) are
       // not prose, and a line of addresses is not evidence of anything
       const deliveredText = cleanedSegments.filter((s) => (s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"))) && !/\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/.test(s.path)).map((s) => s.text).join("\n");
-      findings.push(...scanClassifier({ visible: deliveredText, segments: cleanedSegments, kind: a.kind, windows: this.config.windowScoring }));
+      findings.push(...scanClassifier({ visible: deliveredText, segments: cleanedSegments, kind: a.kind, windows: this.config.windowScoring, markdownWindows: this.config.markdownWindows }));
       timings.classifier = performance.now() - tcl;
       passesRun.push("classifier");
     }
@@ -1540,6 +1540,7 @@ export function policyDigestOf(c: IngressConfig): string {
     classifier: c.classifier, overrideMode: c.overrideMode,
     // recorded only when turned off, so the default's digest moves with the ruleset id alone
     ...(c.windowScoring === false ? { windowScoring: false } : {}),
+    ...(c.markdownWindows ? { markdownWindows: true } : {}),
     failClosedTier: c.failClosedTier, scanBudgetMs: c.scanBudgetMs, maxNestingDepth: c.maxNestingDepth, priorVerdict: c.priorVerdict, policyFileDigest: c.policyFileDigest ?? null,
     net: { denyHosts: [...c.net.denyHosts].sort(), allowHosts: [...c.net.allowHosts].sort(), extraPorts: [...c.net.extraPorts].sort(), allowPrivate: c.net.allowPrivate },
     domains: c.policy.domains.map((d) => ({ match: d.match, deny: !!d.deny, suspectThreshold: d.suspectThreshold ?? null, hostileThreshold: d.hostileThreshold ?? null, cloakingCheck: d.cloakingCheck ?? null })),
