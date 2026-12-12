@@ -512,12 +512,19 @@ export class IngressEngine {
   private async guarded(url: string, kind: ContentKind, t0: number, run: () => Promise<IngressResult>): Promise<IngressResult> {
     const budget = this.config.scanBudgetMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const started = Date.now();
     try {
       const work = run();
       if (!(budget > 0)) return await work;
       const over = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ScanBudgetError(budget)), budget); });
       work.catch(() => undefined);
-      return await Promise.race([work, over]);
+      const r = await Promise.race([work, over]);
+      // Analysis that runs without yielding (most of it) keeps the timer from firing until it is done, so the
+      // budget is also checked when the work returns: a scan that ran past it fails closed, whatever it found.
+      // (Before this, a 1 ms budget on in-memory analysis came back clean.) A hard stop for analysis that never
+      // returns needs a separate process: the hooks use one (scan-supervisor.ts).
+      if (Date.now() - started > budget) throw new ScanBudgetError(budget);
+      return r;
     } catch (e) {
       const msg = sanitizeLine((e as Error).message ?? String(e), 160);
       const kindOf = e instanceof ScanBudgetError ? "policy.resource_limit" : "policy.pass_failed";
