@@ -148,6 +148,37 @@ ingress pkgcheck npm expresss --offline                       # name check only,
 
 It flags a package that is not on the registry (or a version that does not exist) as **high**, a name one or two edits away from a popular package (a built-in list of about 400 npm and 330 PyPI names, never downloaded), a package first published less than 30 days ago, npm install scripts (`preinstall`, `install`, `postinstall`; high when the package is also brand new), a PyPI release with no wheel (installing runs its build code), no linked source repository, deprecated or yanked releases, and a README the Ingress engine rates as aimed at an AI agent. Human report or `--json`; exit code 1 on any high finding. It reads only `registry.npmjs.org` and `pypi.org` (one GET per package, with the gate's own user agent) and installs nothing. In code: `pkgcheck(specs, { fetch })`.
 
+It also says who stands behind the release:
+
+- **Maintainers (npm).** The report lists how many accounts can publish the package, and which account published the version checked. A young package with a single maintainer is noted.
+- **Change of hands.**
+  - On npm, it flags a version published by someone who had never published or maintained the package before, or a package whose earlier maintainers can no longer publish it. That is review on its own. It is **high** when the same release also adds an install script, drops provenance, or comes from an account with no earlier npm activity.
+  - On PyPI, it flags a release whose attestation names a different trusted publisher than the release before.
+- **Provenance.** The report shows whether the version has a build attestation (npm provenance, PyPI PEP 740). A release without one, when the release before had it, is review.
+- **Account age.** npm does not publish when an account was created. When a package is brand new or has changed hands, pkgcheck searches the registry for the publisher's packages and reports the earliest date it finds, which is a lower bound. An account with nothing before the last 30 days is review.
+
+PyPI's public API does not say who maintains a project or who uploaded a release. The report says so in a `limit` line instead of guessing. These lookups add one registry search per npm package that is new or changed hands, and two provenance lookups per PyPI package, all to the same two hosts.
+
+## Lockfile check: is what is installed what the lockfile says?
+
+```sh
+ingress lockcheck ~/projects/app                      # lockfiles against node_modules and the Python environment
+ingress lockcheck . --verify-records                  # also hash every installed Python file against its RECORD
+ingress lockcheck . --osv                             # also look up known vulnerabilities on api.osv.dev
+ingress lockcheck . --osv-db=~/osv                    # the same from an unzipped OSV export, with no network
+```
+
+`ingress lockcheck` reads `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` (classic and berry), `pnpm-lock.yaml`, `requirements*.txt` and `poetry.lock`. It looks in the folder and up to three levels below it, never inside installed trees. It compares each with what is installed: node_modules in the npm and yarn layouts, pnpm's `node_modules/.pnpm`, and the Python environment in `.venv`, `venv` or `env`, or the one named with `--site-packages`. It reports:
+
+- an installed version that differs from the lockfile;
+- a locked package that is not installed (optional packages and other platforms' binaries are left out);
+- an installed package the lockfile never names;
+- a requirement with no exact version (info).
+
+It also compares the content hashes recorded at install time with the lockfile's. npm keeps them in `node_modules/.package-lock.json`, and pnpm in `node_modules/.pnpm/lock.yaml`. The same name and version with different contents is **high**. When pnpm installed from a different lockfile than the one in the folder, lockcheck says so.
+
+Nothing leaves the machine unless you pass `--osv`. With `--osv`, lockcheck sends one batch query for the locked versions to `api.osv.dev`, then fetches the details of at most 100 advisories. An advisory marked high or critical is **high**, any other advisory is review. Exit code 1 on any high or review finding. It reads only and changes nothing. In code: `lockcheck(dir, { osv, osvDb, fetch })`.
+
 As a Claude Code hook it reads `npm install`, `npm i`, `pnpm add`, `yarn add`, `bun add`, `pip install`, `python -m pip install`, `uv add` and `uv pip install` lines before they run: a package that does not exist is refused, any other high finding is put to you, and everything else stays quiet. See [integrations/claude-code](../integrations/claude-code/README.md#package-check-before-install-optional).
 
 ## Exfiltration check: data leaving inside an address
