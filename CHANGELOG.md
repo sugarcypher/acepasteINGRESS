@@ -5,6 +5,21 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased
+
+Not in any published version yet. No detector changed; the ruleset id stays.
+
+- **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
+  JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
+  call went ahead. Now the hook exits 2 with a plain reason (the action or prompt is blocked) or, on `PostToolUse`,
+  withholds the result in the tool's shape. This matches the action broker, the MCP server and the HTTP service.
+- **`scanBudgetMs` is enforced.** Analysis that does not yield kept the budget's timer from firing, so a scan past
+  its budget could still come back clean (a 1 ms budget gave a clean verdict). The engine now also checks the
+  budget when a scan returns and refuses one that ran past it (`policy.resource_limit`). The hooks run scans in a
+  worker process with a supervisor deadline below the hook's timeout and stop a scan that runs past it; see
+  integrations/claude-code/README.md. New: `INGRESS_HOOK_TIMEOUT_SECONDS`, `INGRESS_HOOK_SCAN_DEADLINE_MS`,
+  `INGRESS_HOOK_SUPERVISE`; library `hookFailure`, `scanDeadlines`, `supervisedGate`.
+
 ## 0.13.0 (2026-12-09, ruleset 2026.12.09-1)
 
 Minor release (pre-1.0), with one breaking change. The ruleset id changes because two detectors were added.
