@@ -9,6 +9,24 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
 
+- **Receipts and status say when the gate is out of date or the sandbox is off.** `ingress_status` (MCP) and the
+  new `GET /v1/status` (HTTP service) report the running version, the published version, the sandbox mode and
+  plain advisories. The published version is looked up only by those status calls, at most once a day, and cached
+  in the state folder (`latest-version.json`); `INGRESS_UPDATE_CHECK=off` turns the lookup off. A scan never looks
+  it up. Receipts carry `advisories` (`engine-out-of-date:<version>`, `sandbox-off`) from the cached answer, and
+  the envelope's receipt line says "(out of date: … is published)" or "(sandbox off)". The field is left out when
+  there is nothing to say, so older receipts verify unchanged. No verdict changes. Library: `checkLatestVersion`,
+  `gateAdvisories`, `engine.advisories()`, `engine.setLatestKnownVersion()`.
+- **The environment audit sweeps project folders, with `find`.** It used to read only fixed paths in the home
+  folder. Now it also walks the home folder (depth 6; Library, node_modules, .git, caches and media libraries
+  skipped) for the files agents load from a project: `.mcp.json`, `.claude/settings.json` and
+  `settings.local.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `CLAUDE.md`,
+  `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.env`, `.envrc`. Servers, hooks and base-URL
+  overrides in them are reported like the home-level ones, and instruction files go through the gate. The walk
+  uses `find`, never Spotlight: Spotlight does not index `~/Developer`, where code lives. On the author's Mac it
+  took 1.2 s and found 57 files, 12 of them under `~/Developer`. On Windows the folders are walked in-process.
+  Library: `sweepProjects`; audit options `sweep`, `sweepRoots`.
+
 - **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
   JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
   call went ahead. Now the hook exits 2 with a plain reason (the action or prompt is blocked) or, on `PostToolUse`,

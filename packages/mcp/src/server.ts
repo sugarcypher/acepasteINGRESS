@@ -44,7 +44,7 @@ import { z } from "zod";
 import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import {
-  IngressEngine, ActionBroker, Blocklist, startBlocklistRefresh, startProRulesRefresh, localPortProgram, DEFAULT_BROKER_POLICY, auditEnvironment, formatAudit, trackAudit, formatAuditChanges, reviewToolDefinitions, heldDescription, stopReason, canaryNotice, parseScanHints, CONTENT_KINDS, ASSEMBLED_LIMITS, loadInstructionFiles, macosDialogApprover, presenceApprover, denyAllApprover, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, ENGINE_VERSION, approvalKeysFromEnv, loadSigningKey, readKeyring, FileApprovalLedger,
+  IngressEngine, ActionBroker, Blocklist, startBlocklistRefresh, startProRulesRefresh, localPortProgram, DEFAULT_BROKER_POLICY, auditEnvironment, formatAudit, trackAudit, formatAuditChanges, reviewToolDefinitions, heldDescription, stopReason, canaryNotice, parseScanHints, CONTENT_KINDS, ASSEMBLED_LIMITS, loadInstructionFiles, macosDialogApprover, presenceApprover, denyAllApprover, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, ENGINE_VERSION, approvalKeysFromEnv, loadSigningKey, readKeyring, FileApprovalLedger, checkLatestVersion, readLatestCache, stateDir,
   type IngressConfig, type IngressResult, type TaintReceipt, type BrokerPolicy, type Approver, type ToolHold,
 } from "@acepaste/ingress";
 
@@ -75,6 +75,8 @@ if (env.INGRESS_SANDBOX === "off" || env.INGRESS_SANDBOX === "escalate" || env.I
 // person signed (INGRESS_APPROVAL_KEY / INGRESS_APPROVAL_PUBLIC_KEY_FILE), or their answer to this server's approver.
 Object.assign(cfg, approvalKeysFromEnv(env), { overrideMode: "strict" });
 const engine = new IngressEngine(cfg, { log, ...(env.INGRESS_APPROVAL_LEDGER ? { approvalLedger: new FileApprovalLedger(env.INGRESS_APPROVAL_LEDGER) } : {}) });
+// receipts say when this engine is behind the published version: the cached answer of the last status call (no network here)
+engine.setLatestKnownVersion(readLatestCache(stateDir(env))?.latest);
 
 // ---------- proxy configuration ----------
 /** what a downstream server's results are, when the operator knows: `{ "kind": "email", "trust": 4, "channel": "gmail" }` */
@@ -205,7 +207,7 @@ const OWN_TOOLS = [
   {
     name: "ingress_environment_audit",
     title: "Audit this machine for anything that changes what agents receive",
-    description: "Read-only. Checks the hosts file, DNS and per-domain resolvers (dnsmasq, dnscrypt-proxy, scutil), proxies and PAC files, browser search engines, browser policies and extensions that rewrite pages or results, custom-trusted certificates, network extensions, MCP server configs, hooks and global agent instruction files. With network=true it also compares name resolution with DNS-over-HTTPS and tests TLS to sites agents rely on. Changes nothing. Report findings to the person; do not act on them yourself.",
+    description: "Read-only. Checks the hosts file, DNS and per-domain resolvers (dnsmasq, dnscrypt-proxy, scutil), proxies and PAC files, browser search engines, browser policies and extensions that rewrite pages or results, custom-trusted certificates, network extensions, MCP server configs, hooks and global agent instruction files, and the same files inside project folders under the home folder (found with find, including ~/Developer). With network=true it also compares name resolution with DNS-over-HTTPS and tests TLS to sites agents rely on. Changes nothing. Report findings to the person; do not act on them yourself.",
     inputSchema: { type: "object", properties: { network: { type: "boolean" } } },
   },
   {
@@ -267,7 +269,11 @@ async function callOwn(name: string, raw: unknown) {
     const s = broker.state(runId);
     const heldTools = [...proxied.entries()].filter(([, p]) => p.hold.held).map(([exposed, p]) => ({ tool: exposed, why: p.hold.held ? p.hold.why : "" }));
     const stopped = stopReason();
-    return { content: [{ type: "text" as const, text: JSON.stringify({ runId, ...s, sideEffectsNeedApproval: s.tainted, approver: approver.name, downstream: serverStates, heldTools, stopped: stopped ?? false }) }], structuredContent: { runId, ...s, approver: approver.name, downstream: serverStates, heldTools, stopped: stopped ?? false } };
+    // the gate itself: version (one registry lookup a day at most, cached; INGRESS_UPDATE_CHECK=off skips it) and sandbox
+    const latest = await checkLatestVersion({ dir: stateDir(env), env });
+    engine.setLatestKnownVersion(latest.latest);
+    const gate = { running: ENGINE_VERSION, published: latest.latest ?? null, checkedAt: latest.checkedAt ?? null, ...(latest.error ? { checkError: latest.error } : {}), ...(latest.disabled ? { checkDisabled: true } : {}), sandbox: engine.config.sandbox, advisories: engine.advisories().map((a) => a.message) };
+    return { content: [{ type: "text" as const, text: JSON.stringify({ runId, ...s, sideEffectsNeedApproval: s.tainted, approver: approver.name, downstream: serverStates, heldTools, stopped: stopped ?? false, gate }) }], structuredContent: { runId, ...s, approver: approver.name, downstream: serverStates, heldTools, stopped: stopped ?? false, gate } };
   }
   if (name === "ingress_instructions") {
     const { root } = z.object({ root: z.string().min(1) }).parse(raw);
