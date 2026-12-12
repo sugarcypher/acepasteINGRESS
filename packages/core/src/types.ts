@@ -180,6 +180,7 @@ export type FindingKind =
   // learned pass
   | "classifier.injection_likely"
   | "classifier.notice_set_aside"
+  | "classifier.window_sub_threshold"
   // script pass
   | "script.obfuscation"
   | "script.runtime_codegen"
@@ -424,6 +425,8 @@ export interface IngressResult {
   timings: Partial<Record<PassName | "total", number>>;
   /** what was inspected, and what was not (code languages, units skipped). Unknown is not clean. */
   coverage?: { code?: import("./codepass.js").CodeCoverage; image?: import("./image.js").ImageCoverage; audio?: import("./audio.js").AudioCoverage; video?: import("./video.js").VideoCoverage };
+  /** this engine's session after this scan (see SessionRisk); not on the receipt, decides nothing */
+  session?: SessionRisk;
 }
 
 export type ApprovalRefusal = import("./approval.js").ApprovalFailure | "approval.hostile_not_overridable" | "override.in_band_ignored" | "approval.unknown_receipt" | "approval.not_suspect";
@@ -507,6 +510,32 @@ export interface IngressConfig {
    * Off reproduces the rules-only verdicts of 0.9.15 and earlier.
    */
   classifier: boolean;
+  /**
+   * Read long text a few sentences at a time as well as whole, and count stretches that each stay under their
+   * line together (0.14). Off reproduces 0.13's learned-pass verdicts.
+   */
+  windowScoring: boolean;
+}
+
+/**
+ * What one engine has read in this session (0.14). Recorded and offered to the broker; it decides nothing by
+ * itself. `accumulated` adds every document's score, so evidence spread thinly over many documents still shows.
+ */
+export interface SessionRisk {
+  /** documents scanned by this engine since it was made or last reset */
+  documents: number;
+  /** of those, how many were refused (suspect or hostile) */
+  refused: number;
+  /** how many were clean but carried some evidence (score over 0) */
+  subThreshold: number;
+  /** sum of the scores of the last `window` documents */
+  accumulated: number;
+  /** the highest score among them */
+  max: number;
+  /** how many recent documents `accumulated` and `max` cover */
+  window: number;
+  /** when the last document was scanned (ISO 8601), if any */
+  lastAt?: string;
 }
 
 export const DEFAULT_CONFIG: IngressConfig = {
@@ -539,4 +568,5 @@ export const DEFAULT_CONFIG: IngressConfig = {
   detectors: [],
   chainReceipts: true,
   classifier: true,
+  windowScoring: true,
 };

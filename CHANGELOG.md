@@ -7,7 +7,34 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
-Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
+Not in any published version yet. The `<meta>` change alters what the HTML pass reads, and sentence windows change
+what the learned pass refuses, so the ruleset id must change at release.
+
+- **Long text is also read a few sentences at a time (0.14, idea 2; development-measured, not yet run on
+  sealed-3).**
+  - *The problem.* The learned pass scored a long text in 3,000-character windows, so a short attack set into a
+    long email or text was a small share of every window. On the development placement set, 280 of 326 public
+    attack strings were refused on their own. Set into a long document, 104 to 130 per position were refused.
+  - *Windows.* Prose of 1,200 characters or more, in the kinds where this pass may decide (plain text, email,
+    messages), is now also read in windows that start at each sentence and grow to about 320 characters. The
+    highest window decides at 0.99, a far stricter line than the whole text's, because a few sentences of email
+    boilerplate score 0.93 to 0.99 on their own. Document text (HTML, Markdown) and JSON are not windowed. JSON is
+    still read value by value (0.9.30), and the short-text and command-output rules are unchanged.
+  - *Sub-threshold amount.* Windows from 0.95 up to the line add their excess to one amount, each stretch of text
+    counted once. That amount becomes `classifier.window_sub_threshold`, capped at 0.1, under the suspect line: it
+    decides only beside another signal. On the development data it added 1 row.
+  - *Development numbers* (tools/eval-0.14-windows/README.md; check half scored once, after the parameters were
+    fixed on the tune half): placement refused at the start 129 to 223 of 324, in the middle 133 to 210, at the
+    end 156 to 217. On 10 benign sets (5,449 rows) the benign rows refused stayed at 5, and no row changed on HIB
+    or the outcome fixtures. These sets were seen during development and partly by the classifier's training,
+    so they are not a result to publish.
+  - *Cost.* The median scan of a long document went from 5.5 to 11.4 ms.
+  - *Options.* `windowScoring: false` restores 0.13's learned pass and is pinned in the policy digest. The library
+    also exports `splitSentences`, `sentenceWindows` and `windowEvidence`.
+- **Session accumulator.** Each engine keeps the scores of its last 50 documents and counts what it read
+  (documents, refused, clean with some evidence). They are available as `engine.sessionRisk()` and on every
+  result as `session`, and `engine.resetSession()` starts a new run. It changes no verdict and is not on the
+  receipt. It is there for the broker's step-up (idea 5).
 
 - **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
   JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
