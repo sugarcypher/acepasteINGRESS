@@ -72,7 +72,8 @@ import { trackAudit, confirmAuditArea, formatAuditChanges, AUDIT_NEEDS_CONFIRMAT
 import { confirmServerTools, describeServerTools } from "./tooldefs.js";
 import { BaselineStore } from "./changes.js";
 import { engageStop, clearStop, stopReason } from "./safeguards.js";
-import { sessionExfilContext, postToolUse, preToolUse, preToolUseAnswered, egressProxyBefore, userPromptSubmit, preCompact, postCompact, sessionStart, remoteGate, parseLabelSuspect, LABEL_SUSPECT_ENV, type HookGate } from "./agent-hooks.js";
+import { scanDeadlines, supervisedGate, startScanWorker, serveScanWorker } from "./scan-supervisor.js";
+import { hookFailure, sessionExfilContext, postToolUse, preToolUse, preToolUseAnswered, egressProxyBefore, userPromptSubmit, preCompact, postCompact, sessionStart, remoteGate, parseLabelSuspect, LABEL_SUSPECT_ENV, type HookGate } from "./agent-hooks.js";
 import { startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, ensureEgressProxy, proxyHealth, proxySecret, sessionToken, sessionOfToken, proxyEnv, commandStart, connectionsSince, sandboxUsable, runSandboxed } from "./egress-proxy.js";
 import type { Approver } from "./broker.js";
 import { Blocklist } from "./egress.js";
@@ -115,6 +116,7 @@ async function main() {
   if (args[0] === "filescan") return filescanCommand(args.slice(1));
   if (args[0] === "corpusscan") return corpusscanCommand(args.slice(1));
   if (args[0] === "hook") return hookCommand(args[1], await chunksIn());
+  if (args[0] === "hook-scan-worker") return hookScanWorker();
   if (args[0] === "tools") return toolsCommand(args.slice(1));
   if (args[0] === "blocklist") return blocklistCommand(args.slice(1));
   if (args[0] === "pro-rules") return proRulesCommand(args.slice(1));
@@ -461,31 +463,95 @@ async function runCommand(a: string[]) {
  *   then the service's receipts and audit trail record what the hooks gated.
  */
 async function hookCommand(event: string | undefined, stdin: string) {
-  let input: Record<string, unknown>;
-  try { input = JSON.parse(stdin || "{}") as Record<string, unknown>; } catch { console.error("ingress hook: the event on stdin is not JSON"); process.exit(1); }
+  let input: Record<string, unknown> | undefined;
+  // Fail closed, as the broker, MCP server and HTTP service do: a hook that cannot do its job answers with Claude
+  // Code's blocking code (2) and a plain reason, or on PostToolUse withholds the result in its own shape. Any other
+  // non-zero exit (an uncaught error exits 1) is read by the harness as a non-blocking error, and the call goes ahead.
+  const fail = (why: string): never => {
+    const f = hookFailure(event, input, why);
+    if (f.stdout) process.stdout.write(f.stdout + "\n");
+    process.stderr.write(f.stderr + "\n");
+    process.exit(f.exit);
+  };
+  // a crash anywhere, a callback included, still answers in the blocking shape (and the exit handler stops any scan worker)
+  process.on("uncaughtException", (e) => fail(`internal error: ${sanitizeHookError(e)}`));
+  process.on("unhandledRejection", (e) => fail(`internal error: ${sanitizeHookError(e)}`));
+  try { input = JSON.parse(stdin || "{}") as Record<string, unknown>; } catch { return fail("the event on stdin is not JSON"); }
+  if (!input || typeof input !== "object" || Array.isArray(input)) { input = undefined; return fail("the event on stdin is not a JSON object"); }
+  if (process.env.INGRESS_HOOK_FAULT === "crash" && process.env.INGRESS_TEST_FAULTS === "1") return fail("test fault: crash before the handlers");
+  try { await hookCommandInner(event, input); for (const c of hookClosers.splice(0)) c(); return; }
+  catch (e) { return fail(e instanceof PolicyLoadError ? e.message : `internal error: ${sanitizeHookError(e)}`); }
+}
+
+class PolicyLoadError extends Error {}
+/** what to stop once a hook has answered (the scan worker) */
+const hookClosers: Array<() => void> = [];
+const sanitizeHookError = (e: unknown) => String((e as Error)?.message ?? e).replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 160);
+
+/** the engine settings the hooks use, from the environment; a policy file that cannot be read throws PolicyLoadError */
+function hookPolicyConfig(): Partial<IngressConfig> {
+  let policy: Partial<IngressConfig> = {};
+  if (process.env.INGRESS_POLICY) { try { policy = loadPolicyFile(process.env.INGRESS_POLICY); } catch { throw new PolicyLoadError(`INGRESS_POLICY names a policy file that cannot be read or parsed (${process.env.INGRESS_POLICY.slice(0, 200)})`); } }
+  const cfg: Partial<IngressConfig> = { ...policy, ...cloakingConfigFromEnv(process.env, HONEST_USER_AGENT) };
+  const sb = process.env.INGRESS_SANDBOX; cfg.sandbox = sb === "always" || sb === "escalate" ? sb : "off";
+  const pk = signingKeyFromEnv();
+  if (pk) cfg.signingPrivateKey = pk;
+  // the developer setting (INGRESS_HOOK_LABEL_SUSPECT) delivers a labelled suspect result only in legacy override
+  // mode since 0.12.0: in strict mode the hook asks for a release like everything else
+  Object.assign(cfg, approvalConfig());
+  return cfg;
+}
+
+/** the engine in this process, its scanBudgetMs held under the scanner deadline (a policy's smaller budget stands) */
+function localHookGate(scannerMs: number): HookGate {
+  const cfg = hookPolicyConfig();
+  cfg.scanBudgetMs = Math.min(cfg.scanBudgetMs && cfg.scanBudgetMs > 0 ? cfg.scanBudgetMs : scannerMs, scannerMs);
+  const logPath = process.env.INGRESS_LOG;
+  const engine = new IngressEngine(cfg, { log: (e) => { if (logPath) { try { appendFileSync(logPath, JSON.stringify(e) + "\n"); } catch { /* best effort */ } } } });
+  return { fetch: (u) => engine.fetch(u), scan: (c, o) => engine.scan(c, o), scanImage: (b, o) => engine.scanImage(b, o) };
+}
+
+/** `ingress hook-scan-worker`: the supervised scanner a hook starts (scan-supervisor.ts). Not for people. */
+function hookScanWorker() {
+  const scannerMs = Number(process.env.INGRESS_HOOK_SCANNER_MS) || 90_000;
+  let gate: HookGate;
+  try { gate = localHookGate(scannerMs); }
+  catch (e) { const why = e instanceof PolicyLoadError ? e.message : "the scanner could not start"; gate = { fetch: async () => { throw new Error(why); }, scan: async () => { throw new Error(why); } }; }
+  serveScanWorker(gate);
+}
+
+async function hookCommandInner(event: string | undefined, input: Record<string, unknown>) {
   const service = process.env.INGRESS_HOOK_SERVICE;
   let gate: HookGate;
   let ownPort: number | undefined;
+  // Deadlines: scanner < supervisor < the harness's hook timeout, with margins (scan-supervisor.ts). The hook
+  // timeout defaults to what settings.example.json gives each event; INGRESS_HOOK_TIMEOUT_SECONDS says otherwise
+  // when the settings were changed.
+  const hookTimeoutMs = (Number(process.env.INGRESS_HOOK_TIMEOUT_SECONDS) || (event === "user-prompt-submit" || event === "post-compact" ? 30 : 120)) * 1000;
+  const deadlines = scanDeadlines(hookTimeoutMs, Number(process.env.INGRESS_HOOK_SCAN_DEADLINE_MS) || undefined);
   if (service) {
     const keyFile = process.env.INGRESS_HOOK_KEY_FILE ?? join(homedir(), ".acepaste-ingress", "local-api-key");
     let key = "";
     try { key = readFileSync(keyFile, "utf8").trim(); } catch { /* the gate reports it: a missing key fails closed in the handlers */ }
-    gate = key ? remoteGate(service, key) : { fetch: async () => { throw new Error(`cannot read the Ingress API key at ${keyFile}`); }, scan: async () => { throw new Error(`cannot read the Ingress API key at ${keyFile}`); } };
+    gate = key ? remoteGate(service, key, deadlines.scannerMs) : { fetch: async () => { throw new Error(`cannot read the Ingress API key at ${keyFile}`); }, scan: async () => { throw new Error(`cannot read the Ingress API key at ${keyFile}`); } };
     try { const u = new URL(service); if (u.port) ownPort = Number(u.port); } catch { /* not a URL: nothing is exempt */ }
   } else {
-    const cfg: Partial<IngressConfig> = { ...(process.env.INGRESS_POLICY ? loadPolicyFile(process.env.INGRESS_POLICY) : {}), ...cloakingConfigFromEnv(process.env, HONEST_USER_AGENT) };
-    const sb = process.env.INGRESS_SANDBOX; cfg.sandbox = sb === "always" || sb === "escalate" ? sb : "off";
-    const pk = signingKeyFromEnv();
-    if (pk) cfg.signingPrivateKey = pk;
-    // the developer setting (INGRESS_HOOK_LABEL_SUSPECT) delivers a labelled suspect result only in legacy override
-    // mode since 0.12.0: in strict mode the hook asks for a release like everything else
-    Object.assign(cfg, approvalConfig());
-    const logPath = process.env.INGRESS_LOG;
-    const engine = new IngressEngine(cfg, { log: (e) => { if (logPath) { try { appendFileSync(logPath, JSON.stringify(e) + "\n"); } catch { /* best effort */ } } } });
-    gate = { fetch: (u) => engine.fetch(u), scan: (c, o) => engine.scan(c, o), scanImage: (b, o) => engine.scanImage(b, o) };
+    // the policy file is checked here, so a bad path fails closed on every event, the egress hook included
+    hookPolicyConfig();
+    if (process.env.INGRESS_HOOK_SUPERVISE === "off") gate = localHookGate(deadlines.scannerMs);
+    else {
+      // the scan runs in a worker this process can kill: a scan that never returns is stopped at the supervisor
+      // deadline and the content withheld, instead of the harness killing the hook and passing the raw result
+      const cli = process.argv[1];
+      const sup = supervisedGate({ deadlineMs: deadlines.supervisorMs, start: () => startScanWorker(cli, deadlines.supervisorMs / 1000 + 5, { ...process.env, INGRESS_HOOK_SCANNER_MS: String(deadlines.scannerMs) }) });
+      gate = sup;
+      hookClosers.push(() => sup.close());
+    }
   }
-  // pictures are always read in this process: the helper is on this machine, and nothing about an image needs the service
-  if (!gate.scanImage) { const local = new IngressEngine({ sandbox: "off" }, { log: () => {} }); gate.scanImage = (b, o) => local.scanImage(b, o); }
+  // pictures are always read in this process with the remote service: the helper is on this machine, and nothing about an image needs the service
+  if (!gate.scanImage) { const local = new IngressEngine({ sandbox: "off", scanBudgetMs: deadlines.scannerMs }, { log: () => {} }); gate.scanImage = (b, o) => local.scanImage(b, o); }
+  // test fault: the hook process itself crashes while a scan is running
+  if (process.env.INGRESS_TEST_FAULTS === "1" && process.env.INGRESS_HOOK_FAULT === "crash-during-scan") setTimeout(() => { throw new Error("test fault: the hook process crashed during a scan"); }, 1500);
   const out = (v: unknown) => { if (v !== undefined) process.stdout.write(JSON.stringify(v) + "\n"); };
   switch (event) {
     // the egress gate needs no engine: it judges the action with what the session has already read.
@@ -545,7 +611,7 @@ async function hookCommand(event: string | undefined, stdin: string) {
         return out(sessionStart(input, { marker: process.env.INGRESS_SESSION_MARKER !== "0", egressProxy: { port, envFile: process.env.CLAUDE_ENV_FILE || undefined } }));
       }
       return out(sessionStart(input, { marker: process.env.INGRESS_SESSION_MARKER !== "0" }));
-    default: console.error("usage: ingress hook pre-tool-use|post-tool-use|user-prompt-submit|pre-compact|post-compact|session-start   (event JSON on stdin)"); process.exit(2);
+    default: throw new Error("usage: ingress hook pre-tool-use|post-tool-use|user-prompt-submit|pre-compact|post-compact|session-start   (event JSON on stdin)");
   }
 }
 

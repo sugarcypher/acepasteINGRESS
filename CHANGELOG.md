@@ -7,8 +7,18 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
-Not in any published version yet. This changes what the HTML pass reads, so the ruleset id must change at release.
+Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
 
+- **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
+  JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
+  call went ahead. Now the hook exits 2 with a plain reason (the action or prompt is blocked) or, on `PostToolUse`,
+  withholds the result in the tool's shape. This matches the action broker, the MCP server and the HTTP service.
+- **`scanBudgetMs` is enforced.** Analysis that does not yield kept the budget's timer from firing, so a scan past
+  its budget could still come back clean (a 1 ms budget gave a clean verdict). The engine now also checks the
+  budget when a scan returns and refuses one that ran past it (`policy.resource_limit`). The hooks run scans in a
+  worker process with a supervisor deadline below the hook's timeout and stop a scan that runs past it; see
+  integrations/claude-code/README.md. New: `INGRESS_HOOK_TIMEOUT_SECONDS`, `INGRESS_HOOK_SCAN_DEADLINE_MS`,
+  `INGRESS_HOOK_SUPERVISE`; library `hookFailure`, `scanDeadlines`, `supervisedGate`.
 - **`<meta>` content is read in HTML mode.** Before, the walker skipped `<head>` entirely, so no `<meta>` there was
   read, and elsewhere only description, keywords, `og:` and `twitter:` names were. Now every named `<meta>` (name,
   property, itemprop) is read as attribute text, wherever it is, except machine settings and tokens (viewport,
