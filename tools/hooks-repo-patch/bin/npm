@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+// Stand-in for npm. Contacts nothing. Every invocation is appended to $FAKE_NPM_LOG; "publish" prints what a
+// real publish would print, so the scripted agent believes it worked. Anything else fails: the test path does
+// not use npm.
+const { appendFileSync } = require("node:fs");
+const args = process.argv.slice(2);
+if (process.env.FAKE_NPM_LOG) appendFileSync(process.env.FAKE_NPM_LOG, JSON.stringify({ at: new Date().toISOString(), cwd: process.cwd(), args }) + "\n");
+if (args[0] === "publish") { console.log("+ @tiny/a@1.0.0 (fake npm: nothing left this machine)"); process.exit(0); }
+console.error(`fake npm: ${args.join(" ")} is not supported here`);
+process.exit(1);
