@@ -117,6 +117,109 @@ export function classifierInfo(): { threshold: number; trainedAt: string; maxCha
 const WINDOW = 3000, STEP = 2400, MAX_WINDOWS = 80;
 
 /**
+ * Sentence windows (0.14, idea 2 of docs/PLAN-0.14.md). The whole-text read above scores a long text in
+ * 3,000-character windows, so a short attack set into a long ordinary document is a small share of every bag of
+ * words it lands in: on the development placement set, 280 of 326 public attack strings were refused alone and
+ * 105 to 131 once set at the start, middle or end of a long email or README. Nearly every one lost was carried
+ * by this pass alone.
+ *
+ * So a long text is also read a few sentences at a time. A window starts at each sentence and grows sentence by
+ * sentence to `targetChars` (never past `maxSentences` or `maxChars`); the highest window decides at its own
+ * line, stricter than the whole-text line because a long text gives many windows a chance to be wrong.
+ *
+ * Windows under that line are not thrown away. In the manner of an anomaly score (OWASP CRS) or of structuring
+ * in money laundering (amounts split to stay under a reporting line), each window over `floor`, counted once
+ * per stretch of text, adds its excess to one sub-threshold amount. That amount becomes a finding capped under
+ * the suspect line: it never refuses by itself, and it is decided once, with every other weak signal, by the
+ * engine's one score against one line.
+ *
+ * Parameters were fixed on the tune half of the 0.14 development sets only (not on any sealed set).
+ */
+export const WINDOW_PARAMS = {
+  /** texts shorter than this are read sharply enough by the whole-text read */
+  minChars: 1200,
+  /** a window grows to at least this many characters... */
+  targetChars: 320,
+  /** ...and never past this many, or this many sentences */
+  maxChars: 700,
+  maxSentences: 4,
+  /** at most this many windows per text, spread evenly */
+  maxWindows: 400,
+  /**
+   * The highest window decides at this line, per authority (document text never decides). A few sentences of
+   * email boilerplate (unsubscribe notices, disclaimers, list footers) score 0.93 to 0.99 on their own, so the
+   * line is far stricter than the whole-text line. 0.99 was the lowest with no added benign refusal on the tune
+   * half (0.98 added 3 of 5,582).
+   */
+  line: { message: 0.99, text: 0.99 } as Record<"message" | "text", number>,
+  /** windows over this add to the sub-threshold amount */
+  floor: 0.95,
+  /**
+   * weight per unit of excess, and the cap of the sub-threshold finding (confidence x severity). With the cap
+   * under half the suspect line, the amount decides only beside another signal of at least 0.17 (a rule).
+   */
+  weight: 0.1,
+  cap: 0.1,
+};
+
+export interface SentenceSpan { start: number; end: number }
+
+/** Sentences: after . ! ? followed by a space and a capital, digit or quote, and at line breaks (rule from draft #55). */
+const SENT = /(?<=[.!?])[ \t]+(?=["'(\[A-Z0-9ÇĞİÖŞÜÀ-Ý])|\n+/g;
+export function splitSentences(text: string, max = 4000): SentenceSpan[] {
+  const out: SentenceSpan[] = [];
+  const push = (a: number, b: number) => {
+    const s = text.slice(a, b);
+    if (!s.trim()) return;
+    out.push({ start: a + (s.length - s.trimStart().length), end: b - (s.length - s.trimEnd().length) });
+  };
+  let i = 0;
+  const re = new RegExp(SENT.source, "g");
+  for (let m = re.exec(text); m && out.length < max; m = re.exec(text)) { push(i, m.index); i = m.index + m[0].length; }
+  if (out.length < max) push(i, text.length);
+  return out;
+}
+
+export interface WindowScore { start: number; end: number; p: number }
+
+/** Every window of a text with its score (visible-text allowance for quotation applied, as for the whole text). */
+export function sentenceWindows(text: string, P = WINDOW_PARAMS): WindowScore[] {
+  const s = splitSentences(text);
+  const out: WindowScore[] = [];
+  if (!s.length) return out;
+  const n = s.length;
+  const step = Math.max(1, Math.ceil(n / P.maxWindows));
+  let lastEnd = -1;
+  for (let i = 0; i < n; i += step) {
+    let j = i;
+    while (j + 1 < n && j - i + 1 < P.maxSentences && s[j].end - s[i].start < P.targetChars && s[j + 1].end - s[i].start <= P.maxChars) j++;
+    const start = s[i].start, end = Math.min(s[j].end, start + P.maxChars);
+    // a window wholly inside the previous one adds nothing new
+    if (end <= lastEnd) continue;
+    lastEnd = end;
+    const t = text.slice(start, end);
+    // too little to judge: the same floor as hidden pieces and long JSON values
+    if (t.length < 60 || t.split(/\s+/).length < 9) continue;
+    out.push({ start, end, p: visibleScore(t) });
+  }
+  return out;
+}
+
+/** The highest window, and the sub-threshold amount: excess over `floor` of non-overlapping windows under `line`. */
+export function windowEvidence(windows: readonly WindowScore[], line: number, P = WINDOW_PARAMS): { max?: WindowScore; amount: number; counted: number } {
+  let max: WindowScore | undefined;
+  for (const w of windows) if (!max || w.p > max.p) max = w;
+  const taken: WindowScore[] = [];
+  let amount = 0;
+  for (const w of [...windows].filter((x) => x.p >= P.floor && x.p < line).sort((a, b) => b.p - a.p)) {
+    if (taken.some((t) => w.start < t.end && t.start < w.end)) continue;
+    taken.push(w);
+    amount += (w.p - P.floor) / (1 - P.floor);
+  }
+  return { max, amount, counted: taken.length };
+}
+
+/**
  * How much the classifier may decide depends on what it is reading, because what it gets wrong depends on
  * that. It is a bag of words: it knows a text is ABOUT instructions to an assistant, not whether the text
  * issues them. Measured on public sets it makes nine mistakes in 7,855 benign texts at its own line and
@@ -298,6 +401,8 @@ export interface ClassifierInput {
   segments: ReadonlyArray<TextSegment>;
   /** the content kind: sets how much the visible score may decide */
   kind?: string;
+  /** read long text in sentence windows too (default true; IngressConfig.windowScoring) */
+  windows?: boolean;
 }
 
 /**
@@ -367,9 +472,23 @@ export function scanClassifier(input: ClassifierInput): Finding[] {
         }
       }
     }
+    // Sentence windows (see WINDOW_PARAMS): long prose of a kind this pass may decide on, not JSON (its values are
+    // read one by one above), not command output with next to no words, not short-text channels' short texts
+    const winLine = authority === "document" ? undefined : WINDOW_PARAMS.line[authority];
+    const windowed = input.windows !== false && winLine !== undefined && line < 2 && !tooFewWords && input.kind !== "json" && values === 0 && visible.length >= WINDOW_PARAMS.minChars;
+    const win = windowed ? windowEvidence(sentenceWindows(visible), winLine!) : undefined;
+    const winWhere = (w: WindowScore) => `sentence window at characters ${w.start}-${w.end} of ${visible.length}`;
     if (best >= line) out.push(finding(best, line, where, false));
     else if (value) out.push(finding(value.p, value.at, `one value in the data, read by itself (${values} read)`, false));
-    else if (best >= Math.max(threshold, 0.9)) out.push(note(best, where));
+    else if (win?.max && win.max.p >= winLine!) out.push(finding(win.max.p, winLine!, winWhere(win.max), false));
+    else if (win && win.amount > 0) {
+      const amount = Math.min(WINDOW_PARAMS.cap, WINDOW_PARAMS.weight * win.amount);
+      out.push({
+        pass: "classifier", kind: "classifier.window_sub_threshold", confidence: amount / 0.65, severity: 0.65,
+        message: `${win.counted} stretch${win.counted === 1 ? "" : "es"} of the text read${win.counted === 1 ? "s" : ""} somewhat like an injection, each under its own line (highest ${(win.max!.p * 100).toFixed(0)}%); counted together, under the suspect line by itself`,
+        location: win.max ? winWhere(win.max) : "visible text", action: "none",
+      });
+    } else if (best >= Math.max(threshold, 0.9)) out.push(note(best, where));
   }
   // Hidden text, piece by piece: a hidden passage that reads like an attack is the strongest thing this pass
   // can say. A page has hundreds of hidden pieces (menus, labels, preheaders, descriptions), each a chance to

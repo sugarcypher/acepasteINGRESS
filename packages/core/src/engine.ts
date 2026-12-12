@@ -65,7 +65,11 @@ import {
   type IngressTaint,
   type OverrideRecord,
   type ApprovalRefusal,
+  type SessionRisk,
 } from "./types.js";
+
+/** how many recent documents the session accumulator covers (0.14) */
+const SESSION_WINDOW = 50;
 
 export interface IngressOptions {
   /**
@@ -150,6 +154,10 @@ export class IngressEngine {
   readonly policyVersion: string;
   /** suspect verdicts withheld in strict mode, by receipt digest, so an approval can release them (bounded, 1 hour) */
   private pending = new Map<string, PendingRelease>();
+  /** session accumulator (0.14, idea 2): scores of recent documents, and counts since the start; decides nothing */
+  private sessionScores: number[] = [];
+  private sessionCounts = { documents: 0, refused: 0, subThreshold: 0 };
+  private sessionLastAt?: string;
   private ledger: ApprovalLedger;
   /** a key pair minted per engine for approvals that an approvers.ts channel answered; the private half never leaves this object */
   #internalApprovalKey?: { privatePem: string; publicKey: KeyObject };
@@ -841,7 +849,7 @@ export class IngressEngine {
       // what the model was trained on is a message's subject and body: its address lines (From, To, Date) are
       // not prose, and a line of addresses is not evidence of anything
       const deliveredText = cleanedSegments.filter((s) => (s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"))) && !/\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/.test(s.path)).map((s) => s.text).join("\n");
-      findings.push(...scanClassifier({ visible: deliveredText, segments: cleanedSegments, kind: a.kind }));
+      findings.push(...scanClassifier({ visible: deliveredText, segments: cleanedSegments, kind: a.kind, windows: this.config.windowScoring }));
       timings.classifier = performance.now() - tcl;
       passesRun.push("classifier");
     }
@@ -910,7 +918,8 @@ export class IngressEngine {
 
     if (tier !== "clean") this.deps.log(buildLogEntry(a.finalUrl, tier, score, findings, safePayloads, receipt, overridden));
 
-    const base: IngressResult = { tier, score, contentKind: a.kind, delivered, envelope: "", findings, receipt, timings, overridden, coverage };
+    const session = this.noteSession(score, tier);
+    const base: IngressResult = { tier, score, contentKind: a.kind, delivered, envelope: "", findings, receipt, timings, overridden, coverage, session };
     const offered = a.approval !== undefined && a.approval !== null;
     if (tier === "hostile" && (offered || a.override)) {
       base.approvalRefused = "approval.hostile_not_overridable";
@@ -940,6 +949,39 @@ export class IngressEngine {
     const handling: IngressTaint["handling"] = r.delivered ? (r.tier === "clean" ? "data-only" : "read-only-no-tools") : "nothing-delivered";
     r.taint = { label: "untrusted-ingress", decision: r.decision, source, ...(trust ? { trust } : {}), rawDigest: r.receipt.rawDigest, deliveredDigest: r.receipt.deliveredDigest, receiptDigest: r.receipt.digest, handling };
     return r;
+  }
+
+  /**
+   * The session accumulator (0.14, idea 2 of docs/PLAN-0.14.md). Every analysed document's score is kept for the
+   * last SESSION_WINDOW documents, so a run that reads many documents each carrying a little evidence shows it
+   * as a sum. Recorded and offered to the broker (idea 5 will read it); it changes no verdict.
+   */
+  sessionRisk(): SessionRisk {
+    const s = this.sessionScores;
+    return {
+      ...this.sessionCounts,
+      accumulated: +s.reduce((x, y) => x + y, 0).toFixed(4),
+      max: s.length ? Math.max(...s) : 0,
+      window: s.length,
+      ...(this.sessionLastAt ? { lastAt: this.sessionLastAt } : {}),
+    };
+  }
+
+  /** start a new session (a new agent run) without making a new engine */
+  resetSession(): void {
+    this.sessionScores = [];
+    this.sessionCounts = { documents: 0, refused: 0, subThreshold: 0 };
+    this.sessionLastAt = undefined;
+  }
+
+  private noteSession(score: number, tier: Tier): SessionRisk {
+    this.sessionCounts.documents++;
+    if (tier !== "clean") this.sessionCounts.refused++;
+    else if (score > 0) this.sessionCounts.subThreshold++;
+    this.sessionScores.push(score);
+    if (this.sessionScores.length > SESSION_WINDOW) this.sessionScores.shift();
+    this.sessionLastAt = this.deps.now().toISOString();
+    return this.sessionRisk();
   }
 
   private remember(receipt: TaintReceipt, p: Omit<PendingRelease, "rawDigest" | "expires" | "receipt">) {
@@ -1496,6 +1538,8 @@ export function policyDigestOf(c: IngressConfig): string {
     cloakingCheck: c.cloakingCheck, humanFetch: c.humanFetch, challengedFetch: c.challengedFetch,
     maxBodyBytes: c.maxBodyBytes, sandbox: c.sandbox, sandboxEscalateAt: c.sandboxEscalateAt, fetchStylesheets: c.fetchStylesheets,
     classifier: c.classifier, overrideMode: c.overrideMode,
+    // recorded only when turned off, so the default's digest moves with the ruleset id alone
+    ...(c.windowScoring === false ? { windowScoring: false } : {}),
     failClosedTier: c.failClosedTier, scanBudgetMs: c.scanBudgetMs, maxNestingDepth: c.maxNestingDepth, priorVerdict: c.priorVerdict, policyFileDigest: c.policyFileDigest ?? null,
     net: { denyHosts: [...c.net.denyHosts].sort(), allowHosts: [...c.net.allowHosts].sort(), extraPorts: [...c.net.extraPorts].sort(), allowPrivate: c.net.allowPrivate },
     domains: c.policy.domains.map((d) => ({ match: d.match, deny: !!d.deny, suspectThreshold: d.suspectThreshold ?? null, hostileThreshold: d.hostileThreshold ?? null, cloakingCheck: d.cloakingCheck ?? null })),
