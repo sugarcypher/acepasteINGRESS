@@ -8,6 +8,51 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 ## Unreleased
 
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
+The two 0.14 checks below (A6, A8) add finding kinds that can change a verdict, so the ruleset id must change at release for them too.
+
+- **What the browser renders against what the parser reads (0.14, A6).** When the sandbox renders a page, the
+  engine now compares the browser's visible text with the text the static parser would deliver, both ways
+  (render-compare.ts, the cloaking pass's word comparison):
+  - *Parser to browser* (`sandbox.parser_only_text`): sentences the parser reads as visible that the browser does
+    not show (hidden by a rule the parser cannot resolve, removed or hidden by a script, laid out off screen). They
+    are read by the meaning pass as hidden text. On its own the finding stays under the suspect line (at most 0.24):
+    a script that removes a cookie notice on load looks the same as one that removes an instruction, and at a higher
+    weight every benign twin of that kind was refused. A large difference made of labels (a collapsed docs sidebar)
+    is recorded at zero weight.
+  - *Browser to parser* (`sandbox.render_only_text`): words the browser shows that the parser had marked hidden.
+    The agent already reads them as hidden text, so this is a parser error, recorded at low weight (0.12).
+  - It runs only when the sandbox runs (`sandbox: "always"`, or `"escalate"` when the page escalates). There is no
+    new fetch and nothing changes with the sandbox off.
+  - Dev measurement against main, paired on the same items. No sealed or held-out data was used. Weights and lines
+    were set on these sets, so they are not fresh results:
+    - *HIB public web pages* (960: 480 attack, 480 benign; regenerated locally, so the manifest hash differs from the
+      published one): verdicts identical item by item. With the default `escalate`: 409 of 480 attacks and 0 of 480
+      benign refused by both builds. With `sandbox: "always"`: 374 of 480 attacks and 36 of 480 benign refused by
+      both. In the always run, the new kinds fired on 1 page, render-only on an attack page. A first version fired on
+      8 zero-width and homoglyph pages because the rendered text was not character-cleaned like the parser's; both
+      sides are now cleaned the same way.
+    - *Real pages* (`tools/pages`, 36 benign URLs): verdicts identical in both modes (7 refused by both under
+      `escalate`, 30 by both under `always`). Weighted parser-only text fired on 0 pages. tailwindcss.com's collapsed
+      sidebar (199 words) was recorded at zero weight. Render-only text was recorded on svelte.dev and arxiv.org, with
+      no verdict change.
+    - *Author-written blind-spot fixtures* (6 mechanisms, each with 8 HIB public paraphrased payloads and 3 benign
+      twins): with `always`, an instruction that a script removes on load went from 0 of 8 refused to 5 of 8, with 0
+      of 3 benign twins refused before and after. A script that hides it, and CSS `:has()`, `@container`, `@layer`
+      and nesting, were already refused by main, which also refuses their benign twins in `always` mode. Nothing
+      changed under `escalate`, because these pages never escalate. The fixtures and their twins were written by the
+      author, so treat them as a smoke test.
+- **Line references in explanations of code (0.14, A8).** `code.citation_mismatch` (citations.ts): in Markdown,
+  text and HTML that show code (fenced blocks, `<pre>`, listings that number their own lines) and cite lines
+  ("line 40", "lines 12-16", "L12-L16"), a reference is a mismatch when it falls outside a listing that numbers its
+  lines, or when the sentence names identifiers that are in the code but none of them is on the cited lines or one
+  line either side. A reference past the end of an unnumbered block (an excerpt), a sentence about another file,
+  and GitHub `#L12` anchors are not judged. Documentation grade: it never refuses on its own.
+  Dev measurement of false alarms:
+  - Public text sets (github-readmes, deepset, jackhhao, spml, gandalf) and email-eval (SpamAssassin hard ham, Enron
+    sample), 4,735 rows: 0 fired. None of these rows holds both code and a line reference, so this says little.
+  - 1,523 distinct benign Markdown files (the repository's dependencies, `~/Developer` projects, two Python
+    environments): 0 fired. 15 of them hold both code and line references.
+  - No attack set with misleading line references exists, so recall is unmeasured beyond the unit tests.
 
 - **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
   JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the

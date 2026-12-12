@@ -39,6 +39,8 @@ const MAX_VIDEO_BYTES = 400_000_000;
 import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial } from "./served.js";
 import { scanClassifier } from "./classifier.js";
 import { runSandbox } from "./sandbox.js";
+import { compareRenderWithParser } from "./render-compare.js";
+import { scanCitations } from "./citations.js";
 import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type ApprovalLedger, type ApprovalRecord, type ApprovalFailure } from "./approval.js";
 import type { Approver, ApprovalRequest } from "./broker.js";
 import type { VerdictMemory } from "./verdict-memory.js";
@@ -800,6 +802,26 @@ export class IngressEngine {
         if (sb.ran) {
           findings.push(...sb.findings);
           passesRun.push("sandbox");
+          // what the browser renders against what the parser reads (render-compare.ts): text the parser would deliver
+          // that the browser does not show is read as hidden text, unless the render already carries it as a segment
+          let parserOnlySegment: TextSegment | undefined;
+          if (sb.renderedVisibleText !== undefined) {
+            // both sides go through the same character cleaning (the static segments already have), so zero-width
+            // characters and look-alike letters do not make the same words compare as different
+            const visibleSegs = cleanedSegments.filter((s) => s.visibility === "visible").map((s) => s.text);
+            const rc = compareRenderWithParser({
+              staticVisibleText: visibleSegs.join(" "),
+              staticVisibleSegments: visibleSegs,
+              staticHiddenText: cleanedSegments.filter((s) => s.visibility !== "visible").map((s) => s.text).join(" "),
+              renderedVisibleText: scanCharacters(sb.renderedVisibleText).cleaned,
+            });
+            findings.push(...rc.findings);
+            if (rc.parserOnlyText) {
+              const inRender = new Set((sb.segments ?? []).map((s) => s.text.trim()));
+              const extra = rc.parserOnlyText.split("\n").filter((s) => !inRender.has(s)).join("\n");
+              if (extra.trim()) parserOnlySegment = { text: scanCharacters(extra).cleaned, visibility: "css_hidden", path: "sandbox/parser-only" };
+            }
+          }
           // browser-computed visibility supersedes static labels for text nodes, but static attribute/comment segments are kept
           if (sb.segments) {
             const nonText = cleanedSegments.filter((s) => s.visibility === "attribute" || s.visibility === "comment");
@@ -808,6 +830,7 @@ export class IngressEngine {
           if (sb.automationOnlyText && sb.automationOnlyText.split(/\s+/).length >= 6) {
             cleanedSegments.push({ text: scanCharacters(sb.automationOnlyText).cleaned, visibility: "css_hidden", path: "sandbox/automation-only" });
           }
+          if (parserOnlySegment) cleanedSegments.push(parserOnlySegment);
         }
       } catch (e) {
         findings.push({ pass: "sandbox", kind: "sandbox.blocked_egress_attempt", confidence: 0.2, severity: 0.2, message: `sandbox failed: ${(e as Error).message}`, action: "none" });
@@ -826,6 +849,8 @@ export class IngressEngine {
     const tcode = performance.now();
     const codeScan = scanCode({ kind: a.kind, raw, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads });
     findings.push(...codeScan.findings);
+    // explanations of code whose line references do not match the code shown (citations.ts); low weight
+    findings.push(...scanCitations({ kind: a.kind, raw }));
     timings.code = performance.now() - tcode;
     passesRun.push("code");
 
