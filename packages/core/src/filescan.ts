@@ -29,6 +29,7 @@ import { extractOffice } from "./office.js";
 import { extractPdf } from "./pdf.js";
 import { redactSecrets } from "./secrets.js";
 import type { VisionRunner } from "./image.js";
+import { checkPycFiles, isPythonAlarm, parsePycHeader, scanPythonSource, type PycCheck, type PyFinding } from "./python.js";
 import type { ContentKind, Finding, IngressResult, TextSegment, Tier } from "./types.js";
 
 /** what a document reader returns: the text, split by who can see it */
@@ -42,7 +43,7 @@ export interface DocExtract {
   pages?: number;
 }
 
-export type FileKind = "pdf" | "docx" | "xlsx" | "pptx" | "image" | "audio" | "video" | "captions" | "html" | "markdown" | "json" | "text" | "unsupported";
+export type FileKind = "pdf" | "docx" | "xlsx" | "pptx" | "image" | "audio" | "video" | "captions" | "html" | "markdown" | "json" | "text" | "pyc" | "unsupported";
 
 export interface FileScanResult {
   file: string;
@@ -71,6 +72,8 @@ export interface FileScanResult {
   engineVersion?: string;
   /** the engine's full result, for --json and library callers */
   result?: IngressResult;
+  /** Python files (python.ts): the source rules' alarms for a .py, the integrity check for a .pyc */
+  python?: { findings?: PyFinding[]; pyc?: PycCheck };
 }
 
 export interface FileScanOptions {
@@ -87,6 +90,8 @@ export interface FileScanOptions {
   transcriber?: AudioRunner | false;
   /** keep the engine's full result on the report */
   keepResult?: boolean;
+  /** .pyc: compile the .py with a local Python of the same version to compare code (default true; false compares headers only) */
+  pythonCompile?: boolean;
 }
 
 export const FILESCAN_DEFAULT_MAX_BYTES = 50_000_000;
@@ -119,6 +124,7 @@ export function detectFileKind(path: string, bytes: Uint8Array): FileKind {
   if (img !== "unknown" && img !== "pdf") return "image";
   if (VIDEO_EXT.has(ext) || (!AUDIO_EXT.has(ext) && detectVideoFormat(bytes) !== "unknown" && !/M4A/.test(Buffer.from(bytes.subarray(8, 12)).toString("latin1")))) return "video";
   if (AUDIO_EXT.has(ext) || detectAudioFormat(bytes) !== "unknown") return "audio";
+  if ((ext === ".pyc" || ext === ".pyo") && parsePycHeader(bytes)) return "pyc";
   // text: no NUL bytes in the first 8 KB
   const sample = bytes.subarray(0, 8192);
   if (sample.includes(0)) return "unsupported";
@@ -167,6 +173,16 @@ export async function filescan(path: string, opts: FileScanOptions = {}): Promis
   const kind = detectFileKind(path, bytes);
   base.kind = kind;
   const url = `file:${basename(path)}`;
+  if (kind === "pyc") {
+    // compiled Python has no text to gate: the question is whether it is compiled from the .py beside it
+    const [c] = await checkPycFiles([path], { compile: opts.pythonCompile });
+    const tier: Tier = c.severity === "high" ? "hostile" : c.severity === "review" ? "suspect" : "clean";
+    return {
+      ...base, status: "scanned", tier, score: tier === "hostile" ? 1 : tier === "suspect" ? 0.5 : 0,
+      reasons: tier === "clean" ? [] : [{ kind: `python.pyc-${c.status}`, weight: tier === "hostile" ? 1 : 0.5, message: c.how }],
+      notes: [c.how], complete: c.status !== "header-match", python: { pyc: c },
+    };
+  }
   let result: IngressResult;
   let visible: string | undefined;
   let complete = true;
@@ -210,6 +226,17 @@ export async function filescan(path: string, opts: FileScanOptions = {}): Promis
     .sort((a, b) => b.weight - a.weight)
     .slice(0, 8);
   const out: FileScanResult = { ...base, status: "scanned", tier: result.tier, score: result.score, reasons, notes, complete, rawDigest: result.receipt.rawDigest, engineVersion: result.receipt.engineVersion, ...(opts.keepResult ? { result } : {}) };
+  // Python source: the engine read its text (comments, strings) for instructions; the source rules ask what the
+  // code does. A high rule (decoded data run as code, a reverse shell, ...) holds the file for a person to look at:
+  // at least suspect, never hostile on its own. The engine's verdict and receipt are unchanged.
+  if (kind === "text" && /\.pyw?$/i.test(path)) {
+    const py = scanPythonSource(new TextDecoder("utf-8", { fatal: false }).decode(bytes), path).filter(isPythonAlarm);
+    if (py.length) {
+      out.python = { findings: py };
+      out.reasons = [...py.map((f) => ({ kind: f.id, weight: f.severity === "high" ? 0.5 : 0.2, message: `line ${f.line}: ${f.title}` })), ...out.reasons].slice(0, 8);
+      if (py.some((f) => f.severity === "high") && out.tier === "clean") { out.tier = "suspect"; out.score = Math.max(out.score, 0.5); }
+    }
+  }
 
   if (opts.cleanOutDir) {
     // what a person sees, gated again on its own: written only when that text is clean by itself

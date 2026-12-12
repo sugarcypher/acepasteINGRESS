@@ -17,7 +17,11 @@
  *  - MCP server configs committed to the repo that pipe downloads into a shell, run unpinned packages or hold
  *    literal credentials
  *
- * Hard rules: local only. It reads files and runs `git` on your machine; it makes no network connection,
+ *  - Python source that acts like malware (decoded data run as code, reverse shells, ...), and committed .pyc
+ *    files that do not match their .py (python.ts)
+ *
+ * Hard rules: local only. It reads files and runs `git` on your machine (and, for a committed .pyc, a local Python
+ * of the same version to compile the .py and compare; nothing from the files is run); it makes no network connection,
  * and the engine it uses is handed a fetch and a resolver that refuse. Symbolic links are never followed.
  * Evidence is cut short, credentials are redacted (secrets.ts) and invisible characters are shown as
  * ⟨U+XXXX⟩ so the report itself cannot reorder your terminal.
@@ -28,12 +32,13 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { INSTRUCTION_FILE_PATTERNS } from "./instructions.js";
+import { checkPycFiles, isPythonAlarm, scanPythonSource } from "./python.js";
 import { redactSecrets } from "./secrets.js";
 import { classifyStyle } from "./visibility.js";
 import { ENGINE_VERSION, type Tier } from "./types.js";
 
 export type RepoScanSeverity = "high" | "review" | "info";
-export type RepoScanCheck = "unicode" | "hidden-markdown" | "agent-instructions" | "lifecycle-script" | "mcp-config" | "code-comment";
+export type RepoScanCheck = "unicode" | "hidden-markdown" | "agent-instructions" | "lifecycle-script" | "mcp-config" | "code-comment" | "python";
 export type RepoFileRole = "agent-instructions" | "readme" | "docs" | "mcp-config" | "package-json" | "source" | "text";
 
 export interface RepoScanFinding {
@@ -81,6 +86,8 @@ export interface RepoScanOptions {
   /** default 64 MB across all files */
   maxTotalBytes?: number;
   gate?: RepoScanGate;
+  /** compiled Python in the repo: compile the .py with a local Python of the same version to compare code (default true) */
+  pythonCompile?: boolean;
 }
 
 export const REPOSCAN_DEFAULT_MAX_FILES = 5000;
@@ -555,8 +562,11 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
     return v;
   };
 
+  const pycs: string[] = [];
   for (const rel of files) {
     if (scanned >= maxFiles) { skipped.overCap++; continue; }
+    // compiled Python committed to the repo (or left in it): checked against its .py after the loop
+    if (/\.py[co]$/i.test(rel)) { pycs.push(rel); continue; }
     if (BINARY_EXT.test(rel)) { skipped.binary++; continue; }
     const abs = join(root, rel);
     let st;
@@ -616,6 +626,8 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
     } else if (role === "package-json") findings.push(...packageJsonFindings(rel, text));
     else if (role === "mcp-config") findings.push(...mcpConfigFindings(rel, text));
     else if (role === "source") {
+      if (/\.pyw?$/i.test(rel)) for (const f of scanPythonSource(text, rel).filter(isPythonAlarm))
+        findings.push({ id: f.id, check: "python", severity: f.severity, title: f.title, file: rel, line: f.line, evidence: excerpt(f.evidence), fix: "Read what this code does before an agent runs or installs it. Remove it unless the behaviour is intended and documented." });
       const style = C_LIKE.test(rel) ? "c" : "hash";
       for (const c of extractComments(text, style)) {
         if (words(c.text) < 8) continue;
@@ -628,6 +640,14 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
     }
   }
 
+  if (pycs.length) {
+    for (const c of await checkPycFiles(pycs.map((r) => join(root, r)), { compile: o.pythonCompile })) {
+      if (c.severity !== "high" && c.severity !== "review") continue;
+      const rel = relative(root, c.pyc).split(sep).join("/");
+      findings.push({ id: `python.pyc-${c.status}`, check: "python", severity: c.severity, title: c.status === "orphan-sourceless" ? "compiled Python with no source: Python imports it, and nobody can review it" : "compiled Python that does not match its source", file: rel, line: 1, evidence: excerpt(c.how), fix: "Delete the .pyc (Python rebuilds it from the .py), and find out how a different one got here." });
+    }
+  }
+  notes.push("compiled Python: .pyc files the repository lists are checked against their .py; __pycache__ is usually git-ignored and not listed (ingress pycheck <dir> checks every one)");
   if (skipped.overCap) notes.push(`${skipped.overCap} file(s) not scanned: over the cap of ${maxFiles} files or ${Math.round(maxTotal / 1048576)} MB in total (--max-files raises the first)`);
   if (skipped.tooLarge) notes.push(`${skipped.tooLarge} file(s) over ${maxFileBytes} bytes not scanned`);
   notes.push("node_modules, dist and binary files are skipped; dependencies are not scanned");
