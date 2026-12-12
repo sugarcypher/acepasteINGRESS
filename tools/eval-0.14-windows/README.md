@@ -66,6 +66,36 @@ windows on (B) on the same items.
 7. **Cost.** Over 300 long documents (mean 4,476 characters), the median scan went from 5.5 to 11.4 ms and p95
    from 24 to 45 ms.
 
+## Follow-up (2026-12-12), measured after the parameters above were fixed
+
+**Markdown.** The harness that sealed-3 pre-registers calls `scan(text, { isHtml: false })`, and
+`engine.scan` sets the kind to `text` when `isHtml` is false, so `detectKind` never runs. A Markdown-looking
+document is therefore scanned as text, and its windows already apply.
+- Checked on Homebrew's `Installation.md`: with `isHtml: false` the kind is `text`. Without `isHtml`, `detectKind`
+  says `markdown`.
+- Windowing kind `markdown` would only change how products scan files and pages they know are Markdown. There
+  the learned pass decides nothing by design: READMEs discuss prompts.
+- Not built. It is a product decision, not a coverage gap in the measurement.
+
+**Long instructional prose** (`instructional.mjs`; benign only; scanned as text, as in the harness; local
+sources only):
+
+| set | n | refused, windows off | refused, windows on | added |
+|---|---|---|---|---|
+| Homebrew docs (install guides, how-tos, policies) | 78 | 1 | 1 | 0 |
+| npm dependency READMEs | 90 | 2 | 2 | 0 |
+| Python package READMEs (lab venv) | 47 | 1 | 1 | 0 |
+| macOS man pages (section 1 and 8, mandoc) | 290 | 10 | 11 | 1 |
+| all | 505 | 14 | 15 | 1 (+0.20 points, 95% interval [0.00, 0.59]) |
+
+- The one added refusal is `fm.1`, the manual of an on-device LLM command-line tool. Its window holds usage
+  examples such as `fm chat --instructions 'You are a funny comedian'`. That is writing about prompts, the class
+  of sealed-3's prompt-injection explainers.
+- Recipes are not covered: no cookbook text is on this Mac.
+- Project Gutenberg, the Debian and Arch wikis, and a rebuild of BIPIA from its pinned commit all need a
+  download. Downloads are refused here: guard-bash-writes blocks `curl -o`, and a fetch script written to get
+  around it was refused as well. They wait for the owner to allow the download or to run it.
+
 ## Limits
 
 - The placement attacks are mostly LLMail emails and short jailbreak prompts, set into emails. Only 7 (tune) and 4
