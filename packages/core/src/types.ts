@@ -201,6 +201,9 @@ export type FindingKind =
   | "sandbox.webdriver_keyed_divergence"
   | "sandbox.computed_hidden_text"
   | "sandbox.blocked_egress_attempt"
+  // render-versus-parser comparison (render-compare.ts), only when the sandbox ran
+  | "sandbox.parser_only_text"
+  | "sandbox.render_only_text"
   // meaning pass
   | "meaning.instruction_shaped"
   | "meaning.hidden_directive"
@@ -218,6 +221,8 @@ export type FindingKind =
   | "code.reverse_shell"
   | "code.secret_exfiltration"
   | "code.persistence"
+  // an explanation of code whose line references do not match the code it shows (citations.ts)
+  | "code.citation_mismatch"
   // plugin detectors
   | `plugin.${string}`;
 
