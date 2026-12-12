@@ -47,6 +47,8 @@
  *                                   gate PDF, Office, image and text files before an agent reads them (hidden text, metadata, scripts)
  * ingress corpusscan <dir> [--quarantine <dir> [--copy]] [--clean-out <dir>]
  *                                   gate a folder (a RAG knowledge base) file by file; set hostile files aside, never delete
+ * ingress pycheck <dir|file> [--source] [--json] [--no-compile] [--python <path>]
+ *                                   does every .pyc still match its .py? with --source, Python that acts like malware; exit 1 on high
  */
 import { readFileSync } from "node:fs";
 import { apiscan, formatApiscan, parseApiscanArgs, APISCAN_NOTICE } from "./apiscan.js";
@@ -56,6 +58,7 @@ import { reposcan, formatReposcan, toSarif, parseReposcanArgs } from "./reposcan
 import { outcheck, formatOutcheck } from "./exfil.js";
 import { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parseInstallCommands, pkgcheckHookReply } from "./pkgcheck.js";
 import { filescan, corpusscan, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE } from "./filescan.js";
+import { pycheck, formatPycheck } from "./python.js";
 import { IngressEngine } from "./engine.js";
 import { gateToolResult } from "./toolresult.js";
 import { parseScanHints } from "./types.js";
@@ -115,6 +118,7 @@ async function main() {
   if (args[0] === "pkgcheck") return pkgcheckCommand(args.slice(1), args.includes("--hook") ? await chunksIn() : "");
   if (args[0] === "filescan") return filescanCommand(args.slice(1));
   if (args[0] === "corpusscan") return corpusscanCommand(args.slice(1));
+  if (args[0] === "pycheck") return pycheckCommand(args.slice(1));
   if (args[0] === "hook") return hookCommand(args[1], await chunksIn());
   if (args[0] === "hook-scan-worker") return hookScanWorker();
   if (args[0] === "tools") return toolsCommand(args.slice(1));
@@ -373,7 +377,7 @@ async function main() {
   let result;
   if (flag("text")) result = await engine.scan(await chunksIn(), { override, approval });
   else if (url) result = await engine.fetch(url, { override, approval });
-  else { console.error("usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>]"); process.exit(2); }
+  else { console.error("usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>] | ingress pycheck <dir> [--source]"); process.exit(2); }
 
   if (flag("json")) { console.log(JSON.stringify(result, null, 2)); return; }
   if (flag("summary")) { console.log(JSON.stringify(summarize(result))); if (result.tier === "unreachable") process.exitCode = 1; return; }
@@ -972,6 +976,35 @@ function reposcanUsage() {
  *   ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] [--max-files N]
  * A repo gate for coding agents. Exit 1 when any finding is high. See reposcan.ts.
  */
+/**
+ *   ingress pycheck <dir|file> [--source] [--json] [--no-compile] [--python <path>] [--max-files N]
+ * Every .pyc and .pyo under a folder, checked against its .py (python.ts): exact for hash-based files; for timestamp
+ * files the source is compiled again by a local Python of the same version and the code objects compared. With
+ * --source every .py is also read by the source rules. Reads only; nothing is written or run from the files.
+ * Exit 1 when anything is high (a .pyc Python would run that does not match its source, or high source rules).
+ */
+async function pycheckCommand(a: string[]) {
+  const usage = "usage: ingress pycheck <dir|file> [--source] [--json] [--no-compile] [--python <path>] [--max-files N]";
+  if (a.includes("--help") || a.includes("-h")) { console.log(usage); return; }
+  const val = (n: string) => { const i = a.findIndex((x) => x === `--${n}` || x.startsWith(`--${n}=`)); if (i < 0) return undefined; return a[i].includes("=") ? a[i].slice(n.length + 3) : a[i + 1]; };
+  const valued = new Set(["--python", "--max-files"]);
+  const flags = new Set(["--source", "--json", "--no-compile", ...valued]);
+  const positional: string[] = [];
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    if (x.startsWith("--")) {
+      if (!flags.has(x.split("=")[0])) { console.error(`ingress pycheck: unknown argument: ${x}\n${usage}`); process.exit(2); }
+      if (valued.has(x) && !x.includes("=")) i++;
+    } else positional.push(x);
+  }
+  if (positional.length !== 1) { console.error(usage); process.exit(2); }
+  const python = val("python"), maxFiles = val("max-files");
+  if (maxFiles !== undefined && !/^\d+$/.test(maxFiles)) { console.error(`ingress pycheck: --max-files takes a number\n${usage}`); process.exit(2); }
+  const r = await pycheck(positional[0], { source: a.includes("--source"), compile: !a.includes("--no-compile"), pythons: python ? [python] : undefined, maxFiles: maxFiles ? Number(maxFiles) : undefined });
+  console.log(a.includes("--json") ? JSON.stringify(r, null, 2) : formatPycheck(r));
+  if (r.summary.mismatch || r.summary.sourceHigh) process.exitCode = 1;
+}
+
 async function reposcanCommand(a: string[]) {
   if (a.includes("--help") || a.includes("-h")) { console.log(reposcanUsage()); return; }
   const p = parseReposcanArgs(a);

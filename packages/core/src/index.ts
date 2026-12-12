@@ -127,6 +127,8 @@ export { reposcan, formatReposcan, toSarif, parseReposcanArgs, listRepoFiles, cl
 export type { RepoScanFinding, RepoScanReport, RepoScanOptions, RepoScanGate, RepoScanSeverity, RepoScanCheck, RepoFileRole } from "./reposcan.js";
 export { filescan, corpusscan, detectFileKind, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE, FILESCAN_DEFAULT_MAX_BYTES } from "./filescan.js";
 export type { FileScanResult, FileScanOptions, CorpusScanOptions, CorpusScanReport, QuarantineEntry, FileKind, DocExtract, FileScanArgs } from "./filescan.js";
+export { scanPythonSource, maskPython, isPythonAlarm, parsePycHeader, pythonVersionForMagic, pycSourceHash, siphash, sourceForPyc, checkPycFiles, listPythonFiles, pycheck, formatPycheck } from "./python.js";
+export type { PyFinding, PySeverity, PycHeader, PycCheck, PycStatus, PycCheckOptions, PyRunner, PyCheckReport, MaskedPython } from "./python.js";
 export { extractPdf } from "./pdf.js";
 export { extractOffice, extractDocx, extractXlsx, extractPptx } from "./office.js";
 export { readZip, isZip } from "./zipread.js";

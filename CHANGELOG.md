@@ -9,6 +9,35 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
 
+- **Python source and compiled Python (`ingress pycheck`, also in `filescan` and `reposcan`; PLAN-0.14 advisory A5).**
+  - *Compiled Python.* Every `.pyc` is checked against its `.py`.
+    - A hash-based `.pyc` is checked exactly: the SipHash of the source, as CPython computes it, against the header.
+    - When a timestamp `.pyc` header matches its source, Python runs that file without looking again. The `.py` is
+      then compiled by a local Python with the same magic number, and the two code objects are compared. No code
+      from either file runs, and reading the `.pyc` happens in a separate, isolated process.
+    - Without such an interpreter the result is "could not be compared", never a match.
+    - Flagged: a `.pyc` Python would run that is not compiled from its `.py` (high); a hash mismatch Python would
+      ignore (review); a `.pyc` with no `.py` beside it, which Python imports (review). Left-over files in
+      `__pycache__` and stale headers are notes.
+  - *Source rules.* These flag combinations, never a lone import. High: decoded data run as code, downloaded code
+    run, a reverse shell, a ctypes shellcode loader, credential files read and sent, an encoded blob run as code.
+    Review: a shell command built from input from the network, a web request or the user; unpickling network bytes;
+    a `setup.py` that reaches the network. Imports of ctypes, marshal and pickle are notes only.
+  - *In filescan,* a `.pyc` gets a verdict from its check. A `.py` with a high rule is held as suspect at least; the
+    engine's own verdict and receipt are unchanged. *In reposcan,* findings appear under the new check `python`.
+    Committed `.pyc` files are checked, and `__pycache__` is usually git-ignored, so pycheck is the way to check
+    every one.
+  - *Measured* on benign code, not a held-out set. Source rules: Python 3.14 standard library, 1,871 files, 0 high
+    and 1 review (a logging test that unpickles socket data); Python 3.9 standard library, 1,446 files, 0 high and 1
+    review (pydoc: a variable name shared with an input elsewhere in the file); a 14,301-file site-packages (torch,
+    transformers and others), 0 and 0. `.pyc` check: 14,300 in that site-packages and 281 in the 3.14 standard
+    library, all verified by recompiling. The torch install alone is 2,475, in 8 seconds. Attack fixtures are the
+    author's own (test/python.test.ts), with a `.pyc` rewritten under its original header caught by a real
+    interpreter.
+  - *Limits.* The rules read one file at a time, with assignments by name inside that file. The SipHash variant
+    (2-4 before 3.11, 1-3 from 3.11) was checked on 3.9 and 3.14 only. No content verdict changed, so the ruleset
+    id needs no change for this item.
+
 - **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
   JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
   call went ahead. Now the hook exits 2 with a plain reason (the action or prompt is blocked) or, on `PostToolUse`,
