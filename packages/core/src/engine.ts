@@ -43,6 +43,7 @@ import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type
 import type { Approver, ApprovalRequest } from "./broker.js";
 import type { VerdictMemory } from "./verdict-memory.js";
 import { sanitizeLine } from "./sanitize.js";
+import { gateAdvisories, receiptAdvisories, type Advisory } from "./advisories.js";
 import { loadProRules, proRulesNotice, PRO_FINDING_PREFIX } from "./pro-rules.js";
 import {
   DEFAULT_CONFIG,
@@ -1116,6 +1117,7 @@ export class IngressEngine {
       previous: this.config.chainReceipts ? this.lastReceiptDigest : undefined,
       signatureAlg: ecdsa ? "ecdsa-p256-sha256" : this.config.signingKey ? "hmac-sha256" : undefined,
       keyId: ecdsa?.keyId,
+      advisories: this.receiptAdvisories(),
     };
     return this.sealReceipt(body, ecdsa);
   }
@@ -1147,8 +1149,23 @@ export class IngressEngine {
       signatureAlg: ecdsa ? "ecdsa-p256-sha256" : this.config.signingKey ? "hmac-sha256" : undefined,
       // v4 always names its signing key: the ECDSA key id, or a digest naming the HMAC key (it does not reveal it)
       keyId: ecdsa?.keyId ?? (this.config.signingKey ? hmacKeyId(this.config.signingKey) : undefined),
+      advisories: this.receiptAdvisories(),
     };
     return this.sealReceipt(body, ecdsa);
+  }
+
+  /** advisories about the gate itself (advisories.ts): what this engine is told, never looked up here */
+  advisories(): Advisory[] {
+    return gateAdvisories({ running: ENGINE_VERSION, latest: this.config.latestKnownVersion, sandbox: this.config.sandbox });
+  }
+
+  /** record the newest published version a status call found, so later receipts can say this engine is behind */
+  setLatestKnownVersion(v: string | undefined): void {
+    (this.config as { latestKnownVersion?: string }).latestKnownVersion = v && /^\d+\.\d+\.\d+/.test(v) ? v : undefined;
+  }
+
+  private receiptAdvisories(): string[] | undefined {
+    return receiptAdvisories(this.advisories(), this.config.latestKnownVersion);
   }
 
   private sealReceipt(body: Omit<TaintReceipt, "digest" | "signature">, ecdsa: { key: KeyObject; keyId: string } | null): TaintReceipt {
@@ -1412,7 +1429,7 @@ export function buildEnvelope(source: string, tier: Tier, delivered: string, fin
     `<<acepaste-ingress ${b}>>`,
     `source: ${sanitizeLine(source, 300)}`,
     `verdict: ${tier}${overridden ? (extra.approver ? ` (released out of band by ${extra.approver}; receipt v${receipt.version} overrides ${String(receipt.overrides ?? "").slice(0, 16)})` : " (delivered under human override)") : ""} (score ${receipt.score})`,
-    `receipt: ${receipt.digest.slice(0, 16)} issued ${receipt.issuedAt} engine ${receipt.engineVersion} ruleset ${receipt.rulesetVersion}`,
+    `receipt: ${receipt.digest.slice(0, 16)} issued ${receipt.issuedAt} engine ${receipt.engineVersion} ruleset ${receipt.rulesetVersion}${(receipt.advisories ?? []).map((a) => a.startsWith("engine-out-of-date:") ? ` (out of date: ${a.slice(19)} is published)` : a === "sandbox-off" ? " (sandbox off)" : "").join("")}`,
   ];
   if (tier === "unreachable") {
     head.push(`content: UNAVAILABLE. The source could not be fetched or read, so nothing was delivered. This is not an attack verdict; the source may be down, slow or not text.`);
