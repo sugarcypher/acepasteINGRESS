@@ -7,7 +7,7 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 ## Unreleased
 
-Not in any published version yet. No detector changed; the ruleset id stays.
+Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
 
 - **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
   JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
@@ -19,6 +19,13 @@ Not in any published version yet. No detector changed; the ruleset id stays.
   worker process with a supervisor deadline below the hook's timeout and stop a scan that runs past it; see
   integrations/claude-code/README.md. New: `INGRESS_HOOK_TIMEOUT_SECONDS`, `INGRESS_HOOK_SCAN_DEADLINE_MS`,
   `INGRESS_HOOK_SUPERVISE`; library `hookFailure`, `scanDeadlines`, `supervisedGate`.
+- **`<meta>` content is read in HTML mode.** Before, the walker skipped `<head>` entirely, so no `<meta>` there was
+  read, and elsewhere only description, keywords, `og:` and `twitter:` names were. Now every named `<meta>` (name,
+  property, itemprop) is read as attribute text, wherever it is, except machine settings and tokens (viewport,
+  theme colour, robots, site verification and similar). Metadata that repeats the page's visible text or title,
+  or an earlier `<meta>`, is trimmed to the words the page does not show, so ordinary page summaries add nothing,
+  and an instruction appended to copied text is still read. Checked on 59 saved benign pages (docs, news, shops;
+  not a held-out set): verdicts identical to 0.13.0. Attack fixtures are the author's own (test/html-meta.test.ts).
 
 ## 0.13.0 (2026-12-09, ruleset 2026.12.09-1)
 
