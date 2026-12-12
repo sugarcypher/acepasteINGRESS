@@ -1,8 +1,8 @@
 # Changelog
 
-Every change bumps the version of all three packages together: the patch for fixes, the minor for new features
-(0.10.0). The ruleset id changes only when a detector's
-behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
+Changes collect under "Unreleased" until a release. Each release bumps the version of all three packages together:
+the patch for a release of fixes only, the minor for one with new features (0.10.0). The ruleset id changes, at
+release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
 ## Unreleased
