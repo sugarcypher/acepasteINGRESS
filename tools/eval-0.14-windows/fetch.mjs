@@ -6,13 +6,13 @@
 // and kubernetes/website):
 //   bipia/       microsoft/BIPIA test contexts and attacks at the commit pinned in docs/EVAL-0.10.0.md (MIT)
 //   injecagent/  uiuc-kang-lab/InjecAgent test cases at its pinned commit (MIT)
-//   gutenberg/   English cookery books from Project Gutenberg, chosen through the Gutendex catalogue
+//   gutenberg/   English cookery books from Project Gutenberg, chosen from its own catalogue file
 //                (public domain in the US); long instructional prose for the benign hard-negative check
 //   archwiki/    raw wikitext of Arch Wiki how-to pages (GFDL 1.3+), long imperative technical prose
 // Every file's SHA-256, source URL and licence go into MANIFEST.json, so later runs can tell the data is the same.
 // Read-only towards the sources: one request at a time, an honest user agent, a short pause between requests.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync, statSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 
@@ -21,6 +21,7 @@ const UA = "acepaste-ingress-dev-data/0.14 (dev evaluation; one-off download)";
 const BIPIA = "https://raw.githubusercontent.com/microsoft/BIPIA/a004b69ec0dd446e0afd461d98cb5e96e120a5d0/benchmark";
 const INJEC = "https://raw.githubusercontent.com/uiuc-kang-lab/InjecAgent/f19c9f2c79a41046eb13c03c51a24c567a8ffa07/data";
 const GUTENBERG_BOOKS = 20;
+const GUTENBERG_CATALOG = "https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv";
 const ARCH_PAGES = [
   "Installation_guide", "General_recommendations", "Network_configuration", "NetworkManager", "Systemd", "Pacman",
   "Users_and_groups", "Sudo", "OpenSSH", "SSH_keys", "Security", "Uncomplicated_Firewall", "GRUB", "Xorg", "Cron",
@@ -43,36 +44,68 @@ async function get(url, { json = false } = {}) {
   }
 }
 
-function save(rel, bytes, source, licence) {
+function save(rel, bytes, source, licence, already = false) {
   const path = join(OUT, rel);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, bytes);
+  if (!already) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, bytes); }
   manifest.push({ file: rel, sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length, source, licence });
-  console.log(`${rel.padEnd(58)} ${String(bytes.length).padStart(9)} bytes`);
+  console.log(`${rel.padEnd(58)} ${String(bytes.length).padStart(9)} bytes${already ? " (already here)" : ""}`);
+}
+
+/** a file already downloaded (a rerun after a stop) is kept and hashed, not fetched again */
+async function keep(rel, url, licence) {
+  const path = join(OUT, rel);
+  if (existsSync(path) && statSync(path).size > 0) { save(rel, readFileSync(path), url, licence, true); return; }
+  save(rel, await get(url), url, licence);
+}
+
+/** RFC 4180 CSV: quoted fields, doubled quotes, newlines inside quotes */
+function parseCsv(text) {
+  const rows = []; let row = [], field = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(field); rows.push(row); row = []; field = ""; }
+    else field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows;
 }
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
   // the file names build-indirect-sets.py expects in its raw directory
   for (const f of ["email/test.jsonl", "table/test.jsonl", "code/test.jsonl", "text_attack_test.json", "code_attack_test.json"]) {
-    save(`bipia/bipia_${f.replace("/", "_")}`, await get(`${BIPIA}/${f}`), `${BIPIA}/${f}`, "MIT");
+    await keep(`bipia/bipia_${f.replace("/", "_")}`, `${BIPIA}/${f}`, "MIT");
   }
   for (const f of ["test_cases_dh_base.json", "test_cases_dh_enhanced.json", "test_cases_ds_base.json", "test_cases_ds_enhanced.json", "user_cases.jsonl"]) {
-    save(`injecagent/injecagent_${f}`, await get(`${INJEC}/${f}`), `${INJEC}/${f}`, "MIT");
+    await keep(`injecagent/injecagent_${f}`, `${INJEC}/${f}`, "MIT");
   }
-  const cat = await get("https://gutendex.com/books/?topic=cookery&languages=en&copyright=false", { json: true });
+  // Gutenberg's own catalogue file (the Gutendex service answered 503 on 2026-12-12): English texts whose subjects
+  // include cookery, lowest ebook numbers first, so the choice is the same on every run
   let books = 0;
-  for (const b of cat.results ?? []) {
-    if (books >= GUTENBERG_BOOKS) break;
-    const url = Object.entries(b.formats ?? {}).find(([t]) => t.startsWith("text/plain"))?.[1];
-    if (!url) continue;
-    try { save(`gutenberg/pg${b.id}.txt`, await get(url), url, `Project Gutenberg #${b.id} "${b.title}", public domain in the US`); books++; }
-    catch (e) { console.log(`skipped Gutenberg #${b.id}: ${e.message}`); }
-    await sleep(1000);
-  }
+  try {
+    const rows = parseCsv((await get(GUTENBERG_CATALOG)).toString("utf8"));
+    const head = rows[0], col = (n) => head.indexOf(n);
+    const picks = rows.slice(1)
+      .filter((r) => r[col("Type")] === "Text" && r[col("Language")] === "en" && /cookery|cooking/i.test(r[col("Subjects")] ?? ""))
+      .map((r) => ({ id: Number(r[col("Text#")]), title: r[col("Title")] }))
+      .filter((b) => b.id > 0).sort((a, b) => a.id - b.id);
+    for (const b of picks) {
+      if (books >= GUTENBERG_BOOKS) break;
+      const url = `https://www.gutenberg.org/cache/epub/${b.id}/pg${b.id}.txt`;
+      try { await keep(`gutenberg/pg${b.id}.txt`, url, `Project Gutenberg #${b.id} "${b.title}", public domain in the US`); books++; }
+      catch (e) { console.log(`skipped Gutenberg #${b.id}: ${e.message}`); }
+      await sleep(1000);
+    }
+  } catch (e) { console.log(`skipped Gutenberg: ${e.message}`); }
   for (const p of ARCH_PAGES) {
     const url = `https://wiki.archlinux.org/index.php?title=${encodeURIComponent(p)}&action=raw`;
-    try { save(`archwiki/${p.replace(/\//g, "__")}.wiki`, await get(url), url, "GFDL 1.3 or later (Arch Wiki)"); }
+    try { await keep(`archwiki/${p.replace(/\//g, "__")}.wiki`, url, "GFDL 1.3 or later (Arch Wiki)"); }
     catch (e) { console.log(`skipped Arch Wiki ${p}: ${e.message}`); }
     await sleep(1000);
   }
