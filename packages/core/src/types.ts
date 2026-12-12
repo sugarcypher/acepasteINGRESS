@@ -517,7 +517,8 @@ export interface IngressConfig {
   windowScoring: boolean;
   /**
    * Also window the prose of markdown documents (code fences and link lists left out) at a stricter line
-   * (0.14, an option). Off by default: elsewhere the learned pass decides nothing on document text.
+   * (0.14). On by default since its development check (tools/eval-0.14-windows/README.md); off restores 0.13,
+   * where the learned pass decides nothing on markdown.
    */
   markdownWindows: boolean;
 }
@@ -574,5 +575,5 @@ export const DEFAULT_CONFIG: IngressConfig = {
   chainReceipts: true,
   classifier: true,
   windowScoring: true,
-  markdownWindows: false,
+  markdownWindows: true,
 };

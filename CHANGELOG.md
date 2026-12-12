@@ -29,8 +29,16 @@ what the learned pass refuses, so the ruleset id must change at release.
     or the outcome fixtures. These sets were seen during development and partly by the classifier's training,
     so they are not a result to publish.
   - *Cost.* The median scan of a long document went from 5.5 to 11.4 ms.
-  - *Options.* `windowScoring: false` restores 0.13's learned pass and is pinned in the policy digest. The library
-    also exports `splitSentences`, `sentenceWindows` and `windowEvidence`.
+  - *Markdown.* Documents scanned as Markdown (a `.md` file, a `text/markdown` page) have their prose windowed too:
+    fenced code and link-list entries are left out, and links keep their text. A window decides at 0.99. The
+    whole-text read still decides nothing on Markdown, because READMEs discuss prompts.
+    - Measured on development Markdown: 1,264 distinct local `.md` files, github-readmes and HIB's public
+      README items, with attacks set into long docs. The line was fixed on the tune half, and the rule for
+      turning it on was set before the check half was scored once.
+    - Check half: 0 of 652 benign documents added a refusal. Attacks refused went from 398 to 655 of 1,282.
+  - *Options.* `windowScoring: false` restores 0.13's learned pass. `markdownWindows: false` turns off only the
+    Markdown windows. Both are pinned in the policy digest. The library also exports `splitSentences`,
+    `sentenceWindows`, `windowEvidence` and `markdownProse`.
 - **Session accumulator.** Each engine keeps the scores of its last 50 documents and counts what it read
   (documents, refused, clean with some evidence). They are available as `engine.sessionRisk()` and on every
   result as `session`, and `engine.resetSession()` starts a new run. It changes no verdict and is not on the

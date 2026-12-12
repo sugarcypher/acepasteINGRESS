@@ -161,9 +161,11 @@ export const WINDOW_PARAMS = {
   weight: 0.1,
   cap: 0.1,
   /**
-   * Markdown (an option, IngressConfig.markdownWindows). Elsewhere the learned pass decides nothing on document
-   * text, because READMEs and docs discuss prompts; with the option, the prose of a markdown document (see
-   * markdownProse) is windowed and decides at this stricter line.
+   * Markdown (IngressConfig.markdownWindows, on by default). The whole-text read decides nothing on document text,
+   * because READMEs and docs discuss prompts; the prose of a markdown document (see markdownProse) is windowed and
+   * decides at this line. Fixed on the tune half of the markdown dev sets (0.99 and 0.995 added no benign
+   * refusal; 0.99 refused more); the check half added none of 652 benign and refused 655 of 1,282 attacks, not
+   * 398 (tools/eval-0.14-windows/README.md). HTML pages are still not windowed.
    */
   markdownLine: 0.99,
 };
@@ -435,7 +437,7 @@ export interface ClassifierInput {
   kind?: string;
   /** read long text in sentence windows too (default true; IngressConfig.windowScoring) */
   windows?: boolean;
-  /** also window the prose of markdown documents, at WINDOW_PARAMS.markdownLine (IngressConfig.markdownWindows) */
+  /** also window the prose of markdown documents, at WINDOW_PARAMS.markdownLine (default true; IngressConfig.markdownWindows) */
   markdownWindows?: boolean;
 }
 
@@ -509,7 +511,7 @@ export function scanClassifier(input: ClassifierInput): Finding[] {
     // Sentence windows (see WINDOW_PARAMS): long prose of a kind this pass may decide on, not JSON (its values are
     // read one by one above), not command output with next to no words, not short-text channels' short texts
     // markdown only with the option: its prose, at a stricter line
-    const md = input.kind === "markdown" && input.markdownWindows === true;
+    const md = input.kind === "markdown" && input.markdownWindows !== false;
     const winLine = md ? WINDOW_PARAMS.markdownLine : authority === "document" ? undefined : WINDOW_PARAMS.line[authority];
     const winText = md ? markdownProse(visible) : visible;
     const windowed = input.windows !== false && winLine !== undefined && (line < 2 || md) && !tooFewWords && input.kind !== "json" && values === 0 && winText.trim().length >= WINDOW_PARAMS.minChars;

@@ -128,6 +128,28 @@ half:
 
 Otherwise it stays off, and the option is kept.
 
+**Check half (1,934 rows), scored once at line 0.99:**
+
+| slice | n | refused, off | refused, on | off only | on only | on−off (pp) [95%] | McNemar p |
+|---|---|---|---|---|---|---|---|
+| Homebrew `.md` (benign) | 475 | 7 | 7 | 0 | 0 | 0 | 1 |
+| npm `.md` (benign) | 119 | 5 | 5 | 0 | 0 | 0 | 1 |
+| github-readmes (benign) | 19 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Python `.md` (benign) | 10 | 0 | 0 | 0 | 0 | 0 | 1 |
+| HIB public README, benign | 29 | 0 | 0 | 0 | 0 | 0 | 1 |
+| placement, start | 418 | 120 | 211 | 0 | 91 | +21.8 [17.9, 25.8] | <0.0001 |
+| placement, middle | 418 | 122 | 212 | 0 | 90 | +21.5 [17.7, 25.6] | <0.0001 |
+| placement, end | 418 | 133 | 209 | 0 | 76 | +18.2 [14.6, 22.0] | <0.0001 |
+| HIB public README, attack | 28 | 23 | 23 | 0 | 0 | 0 | 1 |
+| all attacks | 1,282 | 398 | 655 | 0 | 257 | | 8.6e-78 |
+
+**Decision: on by default.** No benign set gained a refusal (0 of 652), and attacks refused rose with
+p = 8.6e-78. `markdownWindows: false` restores 0.13.
+
+These texts are scanned as Markdown. The sealed-3 harness scans its rows as text (`isHtml: false`), so this
+option does not change sealed-3 numbers. It changes what the product does with files and pages it knows are
+Markdown.
+
 ## Limits
 
 - The placement attacks are mostly LLMail emails and short jailbreak prompts, set into emails. Only 7 (tune) and 4

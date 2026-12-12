@@ -1540,7 +1540,7 @@ export function policyDigestOf(c: IngressConfig): string {
     classifier: c.classifier, overrideMode: c.overrideMode,
     // recorded only when turned off, so the default's digest moves with the ruleset id alone
     ...(c.windowScoring === false ? { windowScoring: false } : {}),
-    ...(c.markdownWindows ? { markdownWindows: true } : {}),
+    ...(c.markdownWindows === false ? { markdownWindows: false } : {}),
     failClosedTier: c.failClosedTier, scanBudgetMs: c.scanBudgetMs, maxNestingDepth: c.maxNestingDepth, priorVerdict: c.priorVerdict, policyFileDigest: c.policyFileDigest ?? null,
     net: { denyHosts: [...c.net.denyHosts].sort(), allowHosts: [...c.net.allowHosts].sort(), extraPorts: [...c.net.extraPorts].sort(), allowPrivate: c.net.allowPrivate },
     domains: c.policy.domains.map((d) => ({ match: d.match, deny: !!d.deny, suspectThreshold: d.suspectThreshold ?? null, hostileThreshold: d.hostileThreshold ?? null, cloakingCheck: d.cloakingCheck ?? null })),
