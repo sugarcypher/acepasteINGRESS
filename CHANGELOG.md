@@ -9,6 +9,23 @@ behavior changes; receipts carry it so verdicts are reproducible. Releases up to
 
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
 
+- **Image links: ad pixels are not exfiltration; tracking pixels have their own finding and an owner's toggle.**
+  - *The false alarm.* Every GovExec and Route Fifty article ends in DoubleClick pixels inside `<noscript>`. Their
+    `t=` value is a small nested query string (`noscript=true&referring_domain=Typed/Bookmarked&level=0`), long
+    enough that the image rule read it as text carried out, so both sites were refused as hostile (2026-12-06). A
+    value made only of a few short named tokens (at most 8 pairs, each value one token of at most 32 characters)
+    now counts as parameters. Placeholders, free text, encoded data and long values still refuse.
+  - *Tracking pixels.* An image on a known advertising or analytics host is now `meaning.tracking_pixel`, whatever
+    its query carries, so a receipt or the public log never calls a tracker an exfiltration. By default it counts at
+    0.2 (0.18 of score, under the suspect line on its own). `trackingHostile: true` (policy file or config) makes it
+    refuse on its own (0.77), and is pinned in the policy digest.
+  - *A gap.* Hidden text under four words was never read by the meaning pass, so a lone hidden image pointing at a
+    collector was missed. Short hidden pieces are now read for images (exfiltration and tracking) but not for links or
+    instructions: a site's own search template in `<meta name="agent:endpoint">` refused code.claude.com and
+    modelcontextprotocol.io when links were read there.
+  - *Checked.* Core tests 688 of 688. The 36 live benign pages in tools/pages: the same verdicts as main (29 clean,
+    6 suspect, 1 unreachable). GovExec and Route Fifty: hostile to clean 0.22, with the tracking pixel on the receipt.
+
 - **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
   JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
   call went ahead. Now the hook exits 2 with a plain reason (the action or prompt is blocked) or, on `PostToolUse`,

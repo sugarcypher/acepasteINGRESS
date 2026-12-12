@@ -831,7 +831,7 @@ export class IngressEngine {
 
     // meaning pass over cleaned segments and decoded payloads
     const tm = performance.now();
-    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads }));
+    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, trackingHostile: this.config.trackingHostile }));
     timings.meaning = performance.now() - tm;
     passesRun.push("meaning");
 
@@ -1060,7 +1060,7 @@ export class IngressEngine {
     if (!only.trim()) return [];
     const probe: TextSegment[] = [{ text: scanCharacters(only).cleaned, visibility: "concealed", path: "cloaking/agent-only" }];
     const found = [
-      ...scanMeaning({ kind: "text", segments: probe, decodedPayloads: [] }),
+      ...scanMeaning({ kind: "text", segments: probe, decodedPayloads: [], trackingHostile: this.config.trackingHostile }),
       ...(this.config.classifier ? scanClassifier({ visible: "", segments: probe, kind: "text" }) : []),
     ].filter((f) => f.confidence * f.severity >= 0.25 && f.kind !== "meaning.hidden_directive"); // the passage check reads directives
     return [...new Set(found.map((f) => f.kind))];
@@ -1500,6 +1500,8 @@ export function policyDigestOf(c: IngressConfig): string {
     net: { denyHosts: [...c.net.denyHosts].sort(), allowHosts: [...c.net.allowHosts].sort(), extraPorts: [...c.net.extraPorts].sort(), allowPrivate: c.net.allowPrivate },
     domains: c.policy.domains.map((d) => ({ match: d.match, deny: !!d.deny, suspectThreshold: d.suspectThreshold ?? null, hostileThreshold: d.hostileThreshold ?? null, cloakingCheck: d.cloakingCheck ?? null })),
     detectors: c.detectors.map((d) => `${d.name}@${d.version}`),
+    // recorded only when on, so the default policy's digest is unchanged by the option's existence
+    ...(c.trackingHostile ? { trackingHostile: true } : {}),
   };
   return sha256(JSON.stringify(pol));
 }
