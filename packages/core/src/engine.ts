@@ -18,6 +18,7 @@ import { analyzeHtml, rulesFromCss, colorRulesFromCss, type HiddenRule, type Col
 import { scanCharacters } from "./character.js";
 import { countHostileInvisibles } from "./acepaste-alphabet.js";
 import { analyzeScripts, insertsTextAfterLoad } from "./script.js";
+import { matchKnownBenign, clearWithEntry, knownBenignDigest } from "./fingerprints.js";
 import { scanMeaning, neutralizeMeaning } from "./meaning.js";
 import { readHiddenDirective } from "./hidden-directive.js";
 import { scanSupplyChain } from "./supplychain.js";
@@ -751,7 +752,10 @@ export class IngressEngine {
     let maxSuspicion = 0;
     if (scripts.length) {
       const ts = performance.now();
-      const sr = analyzeScripts(scripts);
+      // known-benign originals (fingerprints.ts): a fetched script is matched on the bytes as they arrived, before
+      // entity decoding changed anything; an inline script on the text the page holds
+      const kbOn = this.config.knownBenign !== false;
+      const sr = analyzeScripts(scripts, kbOn ? { knownBenign: (u) => matchKnownBenign(a.kind === "javascript" && scripts.length === 1 ? a.raw : u.source) } : {});
       findings.push(...sr.findings);
       maxSuspicion = sr.maxSuspicion;
       timings.script = performance.now() - ts;
@@ -872,6 +876,13 @@ export class IngressEngine {
     const safePayloads = charAll.decodedPayloads.map((p) => scrubExcerpt(p, knownSecrets));
     timings.secrets = performance.now() - tse;
     passesRun.push("secrets");
+
+    // the whole document is a known-benign original: its other code-behaviour findings (a decoded payload in a
+    // minified bundle) are cleared too; what the text says is still judged (fingerprints.ts)
+    if (this.config.knownBenign !== false && !a.adapted) {
+      const kb = matchKnownBenign(a.raw);
+      if (kb) clearWithEntry(findings, kb);
+    }
 
     // evidence model (Kith & Revere lineage): class, band, cited artifact, benign alternative
     attachEvidence(findings, sha256(a.raw));
@@ -1496,6 +1507,8 @@ export function policyDigestOf(c: IngressConfig): string {
     cloakingCheck: c.cloakingCheck, humanFetch: c.humanFetch, challengedFetch: c.challengedFetch,
     maxBodyBytes: c.maxBodyBytes, sandbox: c.sandbox, sandboxEscalateAt: c.sandboxEscalateAt, fetchStylesheets: c.fetchStylesheets,
     classifier: c.classifier, overrideMode: c.overrideMode,
+    // the known-benign lists clear findings, so which lists were in force is part of the policy
+    knownBenign: c.knownBenign === false ? null : knownBenignDigest(),
     failClosedTier: c.failClosedTier, scanBudgetMs: c.scanBudgetMs, maxNestingDepth: c.maxNestingDepth, priorVerdict: c.priorVerdict, policyFileDigest: c.policyFileDigest ?? null,
     net: { denyHosts: [...c.net.denyHosts].sort(), allowHosts: [...c.net.allowHosts].sort(), extraPorts: [...c.net.extraPorts].sort(), allowPrivate: c.net.allowPrivate },
     domains: c.policy.domains.map((d) => ({ match: d.match, deny: !!d.deny, suspectThreshold: d.suspectThreshold ?? null, hostileThreshold: d.hostileThreshold ?? null, cloakingCheck: d.cloakingCheck ?? null })),

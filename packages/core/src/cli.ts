@@ -57,6 +57,7 @@ import { outcheck, formatOutcheck } from "./exfil.js";
 import { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parseInstallCommands, pkgcheckHookReply } from "./pkgcheck.js";
 import { filescan, corpusscan, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE } from "./filescan.js";
 import { IngressEngine } from "./engine.js";
+import { identifyFile, formatIdentity, matchKnownBenign, describeEntry, releaseIndex, advisoryTable } from "./fingerprints.js";
 import { gateToolResult } from "./toolresult.js";
 import { parseScanHints } from "./types.js";
 import { FileVerdictMemory } from "./verdict-memory.js";
@@ -114,6 +115,7 @@ async function main() {
   if (args[0] === "outcheck") return outcheckCommand(args.slice(1), await chunksIn());
   if (args[0] === "pkgcheck") return pkgcheckCommand(args.slice(1), args.includes("--hook") ? await chunksIn() : "");
   if (args[0] === "filescan") return filescanCommand(args.slice(1));
+  if (args[0] === "fingerprint") return fingerprintCommand(args.slice(1));
   if (args[0] === "corpusscan") return corpusscanCommand(args.slice(1));
   if (args[0] === "hook") return hookCommand(args[1], await chunksIn());
   if (args[0] === "hook-scan-worker") return hookScanWorker();
@@ -1072,6 +1074,33 @@ async function pkgcheckCommand(a: string[], stdin: string) {
   }
   console.log(p.json ? JSON.stringify({ reports, notes }, null, 2) : formatPkgcheck(reports, notes));
   if (reports.some((r) => r.summary.high)) process.exitCode = 1;
+}
+
+/**
+ *   ingress fingerprint <file...> [--json]
+ * Which published npm releases a file is byte-for-byte part of (fingerprints.ts; no network), whether a security fix
+ * lies between them, whether it claims a package it does not match, and whether it is on the known-benign list.
+ * Exit 1 when any file is high (a changed copy of an indexed release).
+ */
+async function fingerprintCommand(a: string[]) {
+  const files = a.filter((x) => !x.startsWith("--"));
+  if (!files.length) { console.error("usage: ingress fingerprint <file...> [--json]"); process.exit(2); }
+  const out = [];
+  for (const f of files) {
+    let bytes: Buffer;
+    try { bytes = readFileSync(f); } catch (e) { console.error(`ingress fingerprint: cannot read ${f}: ${(e as Error).message}`); process.exitCode = 2; continue; }
+    const id = identifyFile(bytes, { path: f });
+    const kb = matchKnownBenign(bytes.toString("utf8"));
+    out.push({ file: f, ...id, knownBenign: kb ? { entry: describeEntry(kb), clears: kb.clears } : undefined });
+    if (id.severity === "high") process.exitCode = 1;
+  }
+  if (a.includes("--json")) { console.log(JSON.stringify(out, null, 2)); return; }
+  for (const r of out) {
+    console.log(formatIdentity(r.file, r));
+    if (r.knownBenign) console.log(`         known benign: ${r.knownBenign.entry}; clears ${r.knownBenign.clears.join(", ")}`);
+  }
+  const idx = releaseIndex();
+  console.log(`\nindex: ${idx.releases.length} releases (${[...new Set(idx.releases.map((x) => x.name))].join(", ")}), built ${idx.generatedAt.slice(0, 10) || "never"}; advisories as of ${advisoryTable().generatedAt.slice(0, 10) || "never"}`);
 }
 
 /**
