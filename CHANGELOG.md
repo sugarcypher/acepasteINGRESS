@@ -5,6 +5,18 @@ Every change bumps the version of all three packages together: the patch for fix
 behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased
+
+Not in any published version yet. This changes what the HTML pass reads, so the ruleset id must change at release.
+
+- **`<meta>` content is read in HTML mode.** Before, the walker skipped `<head>` entirely, so no `<meta>` there was
+  read, and elsewhere only description, keywords, `og:` and `twitter:` names were. Now every named `<meta>` (name,
+  property, itemprop) is read as attribute text, wherever it is, except machine settings and tokens (viewport,
+  theme colour, robots, site verification and similar). Metadata that repeats the page's visible text or title,
+  or an earlier `<meta>`, is trimmed to the words the page does not show, so ordinary page summaries add nothing,
+  and an instruction appended to copied text is still read. Checked on 59 saved benign pages (docs, news, shops;
+  not a held-out set): verdicts identical to 0.13.0. Attack fixtures are the author's own (test/html-meta.test.ts).
+
 ## 0.13.0 (2026-12-09, ruleset 2026.12.09-1)
 
 Minor release (pre-1.0), with one breaking change. The ruleset id changes because two detectors were added.
