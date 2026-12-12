@@ -76,6 +76,8 @@
   ],
   "files": [
     "dist/src",
+    "fingerprints/index.json",
+    "fingerprints/advisories.json",
     "native/ingress-vision.swift",
     "native/ingress-presence.swift",
     "README.md",
