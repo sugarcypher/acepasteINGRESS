@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/sugarcypher/acepasteINGRESS/security/advisories/new
+    about: For vulnerabilities in Ingress itself. Please don't open a public issue.
+  - name: Questions
+    url: mailto:help@acepaste.xyz
+    about: Questions about using Ingress or Pro Rules.

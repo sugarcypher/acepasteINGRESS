@@ -20,6 +20,21 @@ from (`ingress provenance <path>`). A file macOS recorded as downloaded is gated
 
 Anything these hooks gate fails closed: if the gate cannot run, the content is withheld with the reason.
 
+The hooks themselves fail closed too, the same way the action broker, the MCP server and the HTTP service do. A
+hook that cannot do its job (a policy file in `INGRESS_POLICY` that cannot be read, an event that is not JSON, an
+internal error) exits with Claude Code's blocking code 2 and a plain reason: the action or the prompt is blocked,
+and on `PostToolUse` the result is replaced with a withheld notice in the tool's own shape. The reason never
+carries the content.
+
+Scans in the hooks have deadlines, in order: the engine's `scanBudgetMs` (the scanner deadline) is shorter than
+the supervisor deadline, which is shorter than the hook's `timeout` in your settings. The scan runs in a worker
+process the hook can stop; a scan still running at the supervisor deadline is stopped, with anything it started,
+and the content is withheld. A scan that finishes after its `scanBudgetMs` is refused whatever it found. Set
+`INGRESS_HOOK_TIMEOUT_SECONDS` if you changed a hook's `timeout` (defaults: 120 seconds, 30 for
+`user-prompt-submit` and `post-compact`); `INGRESS_HOOK_SCAN_DEADLINE_MS` sets the supervisor deadline lower;
+`INGRESS_HOOK_SUPERVISE=off` scans in the hook's own process (the budget is still checked when the scan returns,
+but a scan that never returns is not stopped).
+
 ## The egress gate
 
 Claude Code already asks before commands run, so this hook does not add a question to every action. It adds
