@@ -46,14 +46,14 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.12.2: the 0.12.0 security release, the optional Pro Rules subscription from 0.12.1, and a safer key-file write (detection unchanged from 0.11.1; see [CHANGELOG.md](CHANGELOG.md) for breaking changes in 0.12.0).
+Node.js 20 or newer. The current release is 0.14.0: Layer A, sentence windows, published-file fingerprints, Python and lockfile checks, `ingress selftest`, `ingress ui`, and the fixes listed under [New in 0.14.0](#new-in-0140).
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients). Three steps:
 
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.13.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.14.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -68,7 +68,7 @@ Node.js 20 or newer. The current release is 0.12.2: the 0.12.0 security release,
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.13.0
+     -- npx -y @acepaste/ingress-mcp@0.14.0
    ```
 
    **Claude Desktop, Cursor and others**: add this to the client's MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, opened from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has an `mcpServers` block, add the `acepaste-ingress` entry inside it rather than a second block.
@@ -78,7 +78,7 @@ Node.js 20 or newer. The current release is 0.12.2: the 0.12.0 security release,
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.13.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.14.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
@@ -96,11 +96,11 @@ Your agent then reads the web through `ingress_fetch` and `ingress_scan`. If the
 **Upgrading.** A pinned version (`@acepaste/ingress-mcp@0.9.30`) keeps running that version, even with `npx -y`. To upgrade, change the version in each MCP config, then restart the client. On macOS, for Claude Desktop and Claude Code:
 
 ```bash
-perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.13.0#g' \
+perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.14.0#g' \
   "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$HOME/.claude.json"
 ```
 
-Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.13.0` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
+Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.14.0` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
 
 **From a terminal (CLI and library):**
 
@@ -146,6 +146,15 @@ The passes behind this (acquire, policy, visibility, character, script, supply c
 - **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so an edited entry, or one deleted from the middle, shows. Deleting the newest receipts (the tail) shows only against an anchor (since 0.13.0): `ingress anchor` writes the chain head (digest, count, time; signed when a key is set) for you to keep off the machine, and `ingress --verify-chain --anchor=anchor.json` reports a run that is shorter than it or diverges from it. Receipts issued after your newest off-machine anchor can still be deleted without a trace, and an anchor kept on the same machine proves nothing ([docs/REFERENCE.md](docs/REFERENCE.md#anchoring-the-chain-head)). With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). A signature only helps if the private key is kept off the machine being audited. Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
 - **The action broker** (in the MCP server): once a run has read outside content, tool calls with side effects need a person to approve that exact call. It only governs calls routed through it. Details and limits: [docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy).
 - **Quarantine:** block a host or URL and later fetches of it are refused; you also get every earlier receipt from that source.
+
+### New in 0.14.0
+
+- **Layer A** (on by default): an instruction aimed at the reader's own reply, a request meant for an assistant that sits inside data it has nothing to do with, and a code block aimed at the model's own output are refused as suspect in emails, messages, tool results and plain text. Alone they never make content hostile.
+- **Sentence windows**: long text is also read a few sentences at a time, so a short attack inside a long email is not diluted.
+- **Published-file fingerprints** (`ingress fingerprint`), **Python checks** (`ingress pycheck`), **lockfile checks** (`ingress lockcheck`), **`ingress selftest`** and **`ingress ui`**, a local status page.
+- **Fixes**: scripts in `<head>` are read; sandbox "always" refuses as much as "escalate"; ad pixels are not exfiltration.
+
+Details: [CHANGELOG.md](CHANGELOG.md#0140-2026-12-13-ruleset-20261213-1).
 
 ### New in 0.13.0
 

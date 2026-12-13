@@ -39,7 +39,7 @@ Install in three steps:
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.13.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.14.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -54,7 +54,7 @@ Install in three steps:
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.13.0
+     -- npx -y @acepaste/ingress-mcp@0.14.0
    ```
 
    **Claude Desktop, Cursor and others:** add this to the MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has `mcpServers`, add the entry inside it.
@@ -64,7 +64,7 @@ Install in three steps:
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.13.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.14.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
