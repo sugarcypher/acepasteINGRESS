@@ -63,6 +63,38 @@ large latency on a shared machine, so it ships off.
   passage. Not ported: worker threads and a shared Chromium, the insertion-render trigger and overlay/concealed
   render segments (need the sandbox rework), CLI exit-code changes.
 
+**Encoder cost (perf/0.13-latency; latency effect expected, not yet measured: holdout and latency runs pending)**
+
+- **Gate** (`encoder.gate`, on by default when the encoder is on; `gate: false` / `INGRESS_ENCODER_GATE=off` reads
+  every item as before): the encoder reads an item only when the cheaper stages leave it in a borderline band. It is
+  skipped when they already refuse the item (score at or over its suspect line), and for clean text shorter than
+  `minChars`. Defaults `low: 0`, `minChars: 32`, `high`: the item's suspect line; chosen on the dev split only (an ungated
+  encoder-on run of 7f7439c over 5,720 dev rows replayed under each setting: attacks refused 1,682/3,598 and benign
+  refused 29/2,122 unchanged, 23% fewer items read by the encoder (5,181 → 3,975); confirmed by a gated run on the PINT dev sets, 285/586
+  attacks and 6/1,316 benign refused either way). Optional `maxCleanChars` (off) also skips long clean text; its dev
+  replay is in docs/ENCODER.md. Because an already
+  refused item is no longer read, the encoder can no longer lift a suspect item to hostile beside other evidence;
+  refused/not-refused is unchanged for those items.
+- **Windowing**: reading stops at the first window over the threshold (`earlyExit`, default on); `maxScanTokens`
+  caps the tokens read per text (head and tail kept). A timeout is now its own finding, `encoder.timeout`, with the
+  windows read of the windows planned, and the receipt's `detection.encoderGate.timedOut`; it is still suspect (the
+  fail-closed rule), no longer reported as a generic `encoder.failed`. A window over the threshold read before the
+  timeout still counts.
+- **Content-hash cache**: encoder results kept in a bounded LRU (`cacheSize`, default 1024 texts; 0 turns it off),
+  keyed by the text's SHA-256 with the model pin, threshold, windowing, early exit and ruleset version.
+- **Warm model**: the session is loaded once at `ready()` (as before) and now warmed with one tiny run; inference is
+  serialized per engine so concurrent MCP/HTTP scans queue instead of oversubscribing threads (`intraOpThreads`).
+  Batching windows across scans was not done (padding would change int8 numerics near the threshold).
+- **Layer A**: a single combined prefilter answers text with no trigger in one pass; each pattern runs only when its
+  own prefilter matches; quote stripping runs a replacement only when its marker is present. Text with nothing to
+  read (an image, audio or video without extracted text) skips it. Same findings (encoder-off dev differential:
+  identical verdicts and scores to 7f7439c).
+- **Harness**: `tools/bench` prints p50/p95 per stage, the encoder gate decisions and timeouts, and accepts
+  `--encoder-gate off|on`, `--encoder-gate-low`, `--encoder-gate-min-chars`, `--encoder-cache`.
+- New: `detection.encoderGate` on receipts (only when the encoder is loaded), finding kind `encoder.timeout`,
+  env `INGRESS_ENCODER_GATE*` (including `INGRESS_ENCODER_GATE_MAX_CLEAN_CHARS`), `INGRESS_ENCODER_CACHE`, `INGRESS_ENCODER_MAX_SCAN_TOKENS`, `INGRESS_ENCODER_THREADS`.
+- Future work, not done: a smaller encoder model (needs a new model, pin and threshold chosen on dev).
+
 **Fixed**
 
 - The private key file is written atomically (temp file, fsync, rename) (#45).

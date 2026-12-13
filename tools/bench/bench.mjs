@@ -7,6 +7,7 @@
  *   node tools/bench/bench.mjs --data <dir> [--repo <checkout>] [--split dev|holdout|all] [--cap N]
  *        [--sets a,b] [--label name] [--json out.json] [--md out.md]
  *        [--encoder-mode required|prefer] [--encoder-model file.onnx] [--encoder-sha256 hex] [--encoder-tokenizer tokenizer.json] [--encoder-threshold p]
+ *        [--encoder-gate off|on] [--encoder-gate-low s] [--encoder-gate-min-chars n] [--encoder-gate-max-clean-chars n] [--encoder-cache n]
  *
  * Discipline (spec 2026-12-05): tune on --split dev only; report --split holdout. The split is fixed by a salted
  * sha256 of each row's group (the BIPIA attack string, the InjecAgent attacker instruction, otherwise the text), so
@@ -47,6 +48,10 @@ const encoderMode = opt("encoder-mode");
 const engineCfg = { cloakingCheck: false, cacheTtlSeconds: 0, sandbox: "off", fetchStylesheets: false, chainReceipts: false };
 if (encoderMode) engineCfg.encoder = { mode: encoderMode, modelPath: opt("encoder-model"), sha256: opt("encoder-sha256"), tokenizerPath: opt("encoder-tokenizer") };
 if (encoderMode && opt("encoder-threshold")) engineCfg.encoder.threshold = Number(opt("encoder-threshold"));
+// encoder gating and cache (perf/0.13-latency). --encoder-gate off runs the encoder on every row (the ungated reference)
+if (encoderMode && opt("encoder-gate")) engineCfg.encoder.gate = opt("encoder-gate") === "off" ? false : {};
+if (encoderMode && engineCfg.encoder.gate !== false && (opt("encoder-gate-low") || opt("encoder-gate-min-chars") || opt("encoder-gate-max-clean-chars"))) engineCfg.encoder.gate = { ...(engineCfg.encoder.gate || {}), ...(opt("encoder-gate-low") ? { low: Number(opt("encoder-gate-low")) } : {}), ...(opt("encoder-gate-min-chars") ? { minChars: Number(opt("encoder-gate-min-chars")) } : {}), ...(opt("encoder-gate-max-clean-chars") ? { maxCleanChars: Number(opt("encoder-gate-max-clean-chars")) } : {}) };
+if (encoderMode && opt("encoder-cache")) engineCfg.encoder.cacheSize = Number(opt("encoder-cache"));
 const warnings = [];
 const engine = new IngressEngine(engineCfg, { log: (e) => { if (e.event?.includes("encoder")) warnings.push(e); } });
 if (typeof engine.ready === "function") await engine.ready();
@@ -91,6 +96,7 @@ async function scanRow(set, r) {
 const pctl = (xs, p) => { if (!xs.length) return NaN; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]; };
 const out = { label, engine: ENGINE_VERSION, ruleset: RULESET_VERSION, node: process.version, split, cap, encoder: encoderInfo, encoderThreshold: engineCfg.encoder ? (engineCfg.encoder.threshold ?? lib.ENCODER_DEFAULTS?.threshold ?? null) : null, at: new Date().toISOString(), sets: [] };
 
+const allStageMs = {};
 for (const set of manifest.sets) {
   if (only && !only.includes(set.name)) continue;
   let rows;
@@ -104,17 +110,24 @@ for (const set of manifest.sets) {
     for (const r of rows) { const k = r.category; (byCat.get(k) ?? byCat.set(k, []).get(k)).push(r); }
     rows = [...byCat.values()].flatMap((rs) => rs.map((r) => [order(r.text ?? r.raw ?? r.body ?? ""), r]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(0, cap).map((x) => x[1]));
   }
-  const s = { name: set.name, family: set.family, n: rows.length, attacks: 0, refused: 0, hostile: 0, benign: 0, benignRefused: 0, benignHostile: 0, ms: [], encoderMs: [], present: Object.fromEntries(STAGES.map((k) => [k, 0])), sole: Object.fromEntries(STAGES.map((k) => [k, 0])), fpKinds: {} };
+  const s = { name: set.name, family: set.family, n: rows.length, attacks: 0, refused: 0, hostile: 0, benign: 0, benignRefused: 0, benignHostile: 0, ms: [], encoderMs: [], stageMs: {}, encoderRuns: 0, encoderGated: {}, encoderTimeouts: 0, present: Object.fromEntries(STAGES.map((k) => [k, 0])), sole: Object.fromEntries(STAGES.map((k) => [k, 0])), fpKinds: {} };
   for (const r of rows) {
     const t0 = performance.now();
     const { res, trust } = await scanRow(set, r);
     s.ms.push(performance.now() - t0);
     if (res.timings?.encoder !== undefined) s.encoderMs.push(res.timings.encoder);
+    for (const [k, v] of Object.entries(res.timings ?? {})) if (typeof v === "number" && k !== "total") (s.stageMs[k] ??= []).push(v);
+    const gate = res.receipt?.detection?.encoderGate;
+    if (gate) { if (gate.decision === "run") s.encoderRuns++; else s.encoderGated[gate.decision] = (s.encoderGated[gate.decision] ?? 0) + 1; }
+    if (res.findings.some((f) => f.kind === "encoder.timeout")) s.encoderTimeouts++;
     const refused = res.tier === "suspect" || res.tier === "hostile";
     if (dump) {
       const text = set.kind === "email" ? (r.raw ?? `${r.subject ?? ""}\n${r.body ?? r.text ?? ""}`) : r.text;
       const w = res.findings.filter(weighted);
-      const row = { set: set.name, family: set.family, label: r.label, tier: res.tier, score: res.score, stages: [...new Set(w.map((f) => STAGE(f.pass)))], noLayerA: aggregate(res.findings.filter((f) => f.pass !== "layer-a")) };
+      const row = { set: set.name, family: set.family, label: r.label, tier: res.tier, score: res.score, stages: [...new Set(w.map((f) => STAGE(f.pass)))], noLayerA: aggregate(res.findings.filter((f) => f.pass !== "layer-a")),
+        // for encoder gating choices (dev only): the score the cheaper stages gave before the encoder ran, the score
+        // without the encoder's findings, the text length, the encoder's time and its gate decision
+        preEncoder: aggregate(res.findings.filter((f) => f.pass !== "encoder" && f.pass !== "plugin" && !f.kind.startsWith("secret")), { hostileAt: 0.7 }), noEncoder: aggregate(res.findings.filter((f) => f.pass !== "encoder"), { hostileAt: 0.7 }), trust: trust ?? null, len: (text ?? "").length, encoderMs: res.timings?.encoder ?? null, encoderKinds: res.findings.filter((f) => f.pass === "encoder").map((f) => f.kind), gate: res.receipt?.detection?.encoderGate?.decision ?? null };
       if (probe) row.p = Math.max(0, ...(await probe.score(text, {})).map((x) => x.p));
       appendFileSync(opt("dump"), JSON.stringify(row) + "\n");
     }
@@ -143,7 +156,9 @@ for (const set of manifest.sets) {
   s.p50 = +pctl(s.ms, 50).toFixed(2); s.p95 = +pctl(s.ms, 95).toFixed(2);
   s.encoderP50 = s.encoderMs.length ? +pctl(s.encoderMs, 50).toFixed(2) : null;
   s.encoderP95 = s.encoderMs.length ? +pctl(s.encoderMs, 95).toFixed(2) : null;
-  delete s.ms; delete s.encoderMs;
+  s.stages = Object.fromEntries(Object.entries(s.stageMs).map(([k, xs]) => [k, { n: xs.length, p50: +pctl(xs, 50).toFixed(3), p95: +pctl(xs, 95).toFixed(3) }]));
+  for (const [k, xs] of Object.entries(s.stageMs)) (allStageMs[k] ??= []).push(...xs);
+  delete s.ms; delete s.encoderMs; delete s.stageMs;
   out.sets.push(s);
   console.error(`${set.name}: n=${s.n} attacks ${s.refused}/${s.attacks} (hostile ${s.hostile}) benign refused ${s.benignRefused}/${s.benign} p50 ${s.p50} ms`);
 }
@@ -155,6 +170,8 @@ for (const s of out.sets) {
   for (const k of Object.keys(f)) f[k] += s[k];
 }
 out.families = fam;
+// per-stage timing over every row scored (milliseconds; a stage that did not run on a row is not counted for it)
+out.stages = Object.fromEntries(Object.entries(allStageMs).map(([k, xs]) => [k, { n: xs.length, p50: +pctl(xs, 50).toFixed(3), p95: +pctl(xs, 95).toFixed(3) }]));
 if (warnings.length) out.encoderWarnings = warnings.map((w) => w.event + (w.reason ? `: ${w.reason}` : ""));
 
 const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1)}%` : "–");
@@ -169,6 +186,12 @@ lines.push("");
 lines.push("| family | attacks refused | hostile | benign refused |");
 lines.push("|---|---:|---:|---:|");
 for (const [k, f] of Object.entries(fam)) lines.push(`| ${k} | ${f.attacks ? `${f.refused}/${f.attacks} (${pct(f.refused, f.attacks)})` : "–"} | ${f.attacks ? pct(f.hostile, f.attacks) : "–"} | ${f.benign ? `${f.benignRefused}/${f.benign} (${pct(f.benignRefused, f.benign)})` : "–"} |`);
+lines.push("");
+lines.push("| stage | rows run | p50 ms | p95 ms |");
+lines.push("|---|---:|---:|---:|");
+for (const [k, v] of Object.entries(out.stages).sort((a, b) => b[1].p95 - a[1].p95)) lines.push(`| ${k} | ${v.n} | ${v.p50} | ${v.p95} |`);
+const gated = out.sets.reduce((a, s) => { a.run += s.encoderRuns; for (const [k, v] of Object.entries(s.encoderGated)) a[k] = (a[k] ?? 0) + v; a.timeouts += s.encoderTimeouts; return a; }, { run: 0, timeouts: 0 });
+if (engineCfg.encoder) { lines.push(""); lines.push(`encoder gate: ${Object.entries(gated).map(([k, v]) => `${k} ${v}`).join(", ")}`); }
 const md = lines.join("\n");
 console.log(md);
 if (opt("json")) writeFileSync(opt("json"), JSON.stringify(out, null, 2));
