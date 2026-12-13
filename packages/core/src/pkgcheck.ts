@@ -15,9 +15,23 @@
  *   no repository    no link to source code                                                           review / info
  *   deprecated       npm deprecation message, PyPI "Inactive" status or a yanked release             review
  *   readme           the README read by the Ingress engine: text aimed at an AI agent                 high / review
+ *   changed hands    (npm) the version was published by someone who never published or maintained     review
+ *                    the package before; with a new install script, dropped provenance or a
+ *                    publisher with no earlier npm activity                                          high
+ *   provenance       a release without the build attestation (npm provenance, PyPI PEP 740) that     review
+ *                    the release before it had; on PyPI, a different trusted publisher than before
+ *   account age      (npm) the publisher shows no npm activity before recently. npm does not publish  review
+ *                    when an account was created, so this is a lower bound from the registry's search
+ *   maintainers      the number of people who can publish it (npm); one maintainer of a young package info
  *
- * Network: only registry.npmjs.org and pypi.org are contacted, one GET per package, with the gate's own user
- * agent. `--offline` contacts nothing and runs only the lookalike check. Nothing is installed or downloaded.
+ * PyPI's public API does not say who uploaded a release or who maintains a project, so maintainer count,
+ * account age and change of hands are npm-only; for PyPI the change-of-hands signal is the trusted publisher
+ * named in the release's attestation, when it has one.
+ *
+ * Network: only registry.npmjs.org and pypi.org are contacted, with the gate's own user agent: one GET per
+ * package, plus a registry search for the publisher's earlier activity when an npm package is brand new or
+ * changed hands, plus two provenance lookups per PyPI package. `--offline` contacts nothing and runs only the
+ * lookalike check. Nothing is installed or downloaded.
  */
 
 import { HONEST_USER_AGENT } from "./acquire.js";
@@ -31,7 +45,8 @@ export type PkgSeverity = "high" | "review" | "info";
 export interface PkgSpec { ecosystem: Ecosystem; name: string; version?: string }
 
 export interface PkgFinding {
-  id: "not-found" | "version-not-found" | "unpublished" | "lookalike" | "new" | "install-script" | "source-only" | "no-repository" | "deprecated" | "readme" | "registry-error" | "other-index";
+  id: "not-found" | "version-not-found" | "unpublished" | "lookalike" | "new" | "install-script" | "source-only" | "no-repository" | "deprecated" | "readme" | "registry-error" | "other-index"
+    | "changed-hands" | "provenance-dropped" | "account-age" | "maintainers";
   severity: PkgSeverity;
   /** one line, plain English */
   title: string;
@@ -51,6 +66,18 @@ export interface PkgReport {
   ageDays?: number;
   versionCount?: number;
   repository?: string;
+  /** npm: the accounts that can publish it now */
+  maintainers?: string[];
+  /** npm: the account that published the checked version */
+  publisher?: string;
+  /** the checked version carries a build attestation (npm provenance, PyPI PEP 740); undefined: not known */
+  provenance?: boolean;
+  /** PyPI: the trusted publisher named in the attestation, e.g. "GitHub owner/repo" */
+  trustedPublisher?: string;
+  /** npm: the earliest registry activity found for the publisher (a lower bound on the account's age) */
+  publisherActiveSince?: string;
+  /** what this check could not look at for this package, in plain words */
+  limits?: string[];
   findings: PkgFinding[];
   summary: { high: number; review: number; info: number };
 }
@@ -253,19 +280,83 @@ async function checkNpm(spec: PkgSpec, o: Required<Pick<PkgCheckOptions, "now" |
   const established = ageDays !== undefined && ageDays >= 365 && versionCount >= 10;
   const isNew = ageDays !== undefined && ageDays < o.newDays;
   if (isNew) findings.push({ id: "new", severity: "review", title: `first published ${ageDays} day${ageDays === 1 ? "" : "s"} ago, with ${versionCount} version${versionCount === 1 ? "" : "s"}`, detail: "new packages have no track record; most malicious packages are caught and removed within days of publishing" });
-  const scripts = asObj(v.scripts);
-  const hooks = ["preinstall", "install", "postinstall"].filter((k) => typeof scripts[k] === "string");
+  const hooks = installHooks(v);
+  // the release just before this one, in publish order, and everyone who published or maintained any earlier release
+  const order = Object.keys(versions).filter((k) => str(time[k])).sort((a, b) => Date.parse(String(time[a])) - Date.parse(String(time[b])));
+  const at = order.indexOf(checkedVersion);
+  const earlier = at > 0 ? order.slice(0, at) : [];
+  const prev = earlier.length ? asObj(versions[earlier[earlier.length - 1]]) : undefined;
+  const prevHooks = prev ? installHooks(prev) : [];
   if (hooks.length) {
+    const scripts = asObj(v.scripts);
     const body = hooks.map((k) => `${k}: ${shorten(String(scripts[k]), 100)}`).join("; ");
     const risky = hooks.some((k) => RISKY_SCRIPT.test(String(scripts[k])));
-    findings.push({ id: "install-script", severity: isNew || (risky && !established) ? "high" : "review", title: `runs code when installed (${hooks.join(", ")})${isNew ? " and is brand new" : risky ? ", and the script reaches the network or credentials" : ""}`, detail: `${body}. To install without running it: npm install --ignore-scripts` });
+    findings.push({ id: "install-script", severity: isNew || (risky && !established) ? "high" : "review", title: `runs code when installed (${hooks.join(", ")})${isNew ? " and is brand new" : risky ? ", and the script reaches the network or credentials" : ""}${prev && !prevHooks.length ? `; the release before it (${earlier[earlier.length - 1]}) had none` : ""}`, detail: `${body}. To install without running it: npm install --ignore-scripts` });
   }
   const repo = str(asObj(v.repository).url) ?? str(v.repository) ?? str(asObj(doc.repository).url) ?? str(doc.repository);
   if (!repo) findings.push({ id: "no-repository", severity: isNew || !established ? "review" : "info", title: "no source repository is linked, so the published code cannot be compared with its source" });
   if (typeof v.deprecated === "string" && v.deprecated) findings.push({ id: "deprecated", severity: "review", title: "deprecated by its publisher", detail: shorten(v.deprecated, 200) });
+
+  // who can publish it, who published this version, and whether that is someone new
+  const maintainers = people(doc.maintainers);
+  const publisher = str(asObj(v._npmUser).name);
+  const provenance = hasNpmProvenance(v);
+  const prevProvenance = prev ? hasNpmProvenance(prev) : false;
+  const earlierPeople = new Set(earlier.flatMap((k) => { const e = asObj(versions[k]); return [str(asObj(e._npmUser).name), ...people(e.maintainers)].filter((x): x is string => !!x); }));
+  const earlierPublishers = [...new Set(earlier.map((k) => str(asObj(asObj(versions[k])._npmUser).name)).filter((x): x is string => !!x))];
+  const newHands = !!publisher && earlier.length >= 2 && earlierPeople.size > 0 && !earlierPeople.has(publisher);
+  const allReplaced = maintainers.length > 0 && earlier.length >= 2 && earlierPeople.size > 0 && maintainers.every((m) => !earlierPeople.has(m));
+  let activeSince: string | undefined, youngAccount = false;
+  if (publisher && (newHands || isNew)) {
+    activeSince = await earliestActivity(publisher, doFetch);
+    youngAccount = !!activeSince && (o.now() - Date.parse(activeSince)) / 86_400_000 < o.newDays;
+    if (youngAccount && activeSince) findings.push({ id: "account-age", severity: "review", title: `the account that published ${checkedVersion} (~${publisher}) shows no npm activity before ${activeSince.slice(0, 10)}`, detail: "npm does not publish when an account was created: this is the earliest publish date the registry's search shows for the account's packages, a lower bound on its age" });
+  }
+  const dropped = prevProvenance && !provenance;
+  if (newHands || allReplaced) {
+    const why = [prev && hooks.length && !prevHooks.length ? "it adds an install script" : "", dropped ? "it has no provenance where the release before had it" : "", youngAccount ? "the publisher has no earlier npm activity" : ""].filter(Boolean);
+    const before = earlierPublishers.slice(-3).map((p) => `~${p}`).join(", ") || [...earlierPeople].slice(0, 3).map((p) => `~${p}`).join(", ");
+    findings.push({
+      id: "changed-hands", severity: why.length ? "high" : "review",
+      title: newHands ? `${checkedVersion} was published by ~${publisher}, who never published or maintained "${spec.name}" before (earlier releases: ${before})` : `none of the people who maintained "${spec.name}" before can publish it now (now: ${maintainers.map((m) => `~${m}`).join(", ")}; before: ${before})`,
+      detail: `${why.length ? `and ${why.join(", and ")}. ` : ""}A package that quietly changes hands is a common way to ship malware to its existing users; check the project's own announcements before installing, or pin the last release by the earlier maintainers`,
+    });
+  } else if (dropped) findings.push({ id: "provenance-dropped", severity: "review", title: `${checkedVersion} has no provenance (build attestation), but ${earlier[earlier.length - 1]} had it`, detail: "a release built and published outside the project's usual pipeline can mean a stolen publishing token" });
+  if (maintainers.length === 1 && !established && !isNew) findings.push({ id: "maintainers", severity: "info", title: `one maintainer (~${maintainers[0]})`, detail: "one account controls every release; if it is taken over, nothing stands in the way" });
   const l = lookalike(spec, established); if (l) findings.push(l);
   if (o.readme !== false) await readme(o.gate, str(doc.readme) ?? str(v.readme), `${url}#readme`, findings);
-  return finish({ ...base, checkedVersion, exists: true, ...(created ? { firstPublished: created } : {}), ...(ageDays !== undefined ? { ageDays } : {}), versionCount, ...(repo ? { repository: repo } : {}), findings });
+  return finish({ ...base, checkedVersion, exists: true, ...(created ? { firstPublished: created } : {}), ...(ageDays !== undefined ? { ageDays } : {}), versionCount, ...(repo ? { repository: repo } : {}), ...(maintainers.length ? { maintainers } : {}), ...(publisher ? { publisher } : {}), provenance, ...(activeSince ? { publisherActiveSince: activeSince } : {}), findings });
+}
+
+const installHooks = (v: Record<string, unknown>) => { const s = asObj(v.scripts); return ["preinstall", "install", "postinstall"].filter((k) => typeof s[k] === "string"); };
+const people = (x: unknown): string[] => (Array.isArray(x) ? x.map((p) => (typeof p === "string" ? p.replace(/\s*<.*$/, "") : str(asObj(p).name) ?? str(asObj(p).username))).filter((n): n is string => !!n) : []);
+/** npm provenance: the registry lists an attestation whose predicate is SLSA provenance */
+function hasNpmProvenance(v: Record<string, unknown>): boolean {
+  const a = asObj(asObj(v.dist).attestations);
+  return /slsa\.dev\/provenance/i.test(str(asObj(a.provenance).predicateType) ?? "") || (!!str(a.url) && !!a.provenance);
+}
+
+/** the earliest publish date the registry's search shows for an account's packages; undefined when it cannot tell */
+async function earliestActivity(user: string, doFetch: PkgFetch): Promise<string | undefined> {
+  try {
+    const res = await doFetch(`${PKGCHECK_REGISTRIES.npm}/-/v1/search?text=${encodeURIComponent(`maintainer:${user}`)}&size=250`);
+    if (res.status !== 200) return undefined;
+    const objects = asObj(await res.json()).objects;
+    const dates = (Array.isArray(objects) ? objects : []).map((o) => str(asObj(asObj(o).package).date)).filter((d): d is string => !!d && !Number.isNaN(Date.parse(d))).sort();
+    return dates[0];
+  } catch { return undefined; }
+}
+
+/** PEP 740: the provenance PyPI keeps for one file, and the trusted publisher it names; undefined when PyPI has none */
+async function pypiProvenance(project: string, version: string, filename: string, doFetch: PkgFetch): Promise<{ publisher?: string } | undefined> {
+  try {
+    const res = await doFetch(`${new URL(PKGCHECK_REGISTRIES.pypi).origin}/integrity/${encodeURIComponent(project)}/${encodeURIComponent(version)}/${encodeURIComponent(filename)}/provenance`);
+    if (res.status !== 200) return undefined;
+    const bundles = asObj(await res.json()).attestation_bundles;
+    const p = asObj(asObj((Array.isArray(bundles) ? bundles : [])[0]).publisher);
+    const name = [str(p.kind), str(p.repository) ?? str(p.project)].filter(Boolean).join(" ");
+    return name ? { publisher: name } : {};
+  } catch { return undefined; }
 }
 
 async function checkPypi(spec: PkgSpec, o: Required<Pick<PkgCheckOptions, "now" | "newDays">> & PkgCheckOptions, doFetch: PkgFetch): Promise<PkgReport> {
@@ -305,9 +396,20 @@ async function checkPypi(spec: PkgSpec, o: Required<Pick<PkgCheckOptions, "now" 
   const urls = Object.entries(asObj(info.project_urls)).map(([k, val]) => [k, str(val) ?? ""] as const);
   const repo = urls.find(([k, val]) => CODE_HOST.test(val) || /^(?:source|source code|repository|code|github|gitlab)$/i.test(k.trim()))?.[1] ?? (CODE_HOST.test(str(info.home_page) ?? "") ? str(info.home_page) : undefined);
   if (!repo) findings.push({ id: "no-repository", severity: isNew || !established ? "review" : "info", title: "no source repository is linked, so the published code cannot be compared with its source" });
+  // PEP 740 provenance for this release and the one before it (upload order), and the trusted publisher each names
+  const firstUpload = (ver: string) => files(ver).map((f) => str(f.upload_time_iso_8601) ?? str(f.upload_time) ?? "").sort()[0] ?? "";
+  const byUpload = [...published].sort((a, b) => firstUpload(a).localeCompare(firstUpload(b)));
+  const prevVersion = checkedVersion ? byUpload[byUpload.indexOf(checkedVersion) - 1] : undefined;
+  const fileOf = (ver: string) => { const fs = files(ver).filter((f) => str(f.filename)); return str((fs.find((f) => f.packagetype === "bdist_wheel") ?? fs[0])?.filename); };
+  const project = normalizePypi(spec.name);
+  const here = checkedVersion && fileOf(checkedVersion) ? await pypiProvenance(project, checkedVersion, fileOf(checkedVersion)!, doFetch) : undefined;
+  const before = prevVersion && fileOf(prevVersion) ? await pypiProvenance(project, prevVersion, fileOf(prevVersion)!, doFetch) : undefined;
+  if (before && !here) findings.push({ id: "provenance-dropped", severity: "review", title: `${checkedVersion} has no provenance (PEP 740 attestation), but ${prevVersion} had it${before.publisher ? ` (${before.publisher})` : ""}`, detail: "a release uploaded outside the project's usual trusted publisher can mean a stolen upload token" });
+  else if (before?.publisher && here?.publisher && before.publisher !== here.publisher) findings.push({ id: "changed-hands", severity: "review", title: `${checkedVersion} was built by a different trusted publisher (${here.publisher}) than ${prevVersion} (${before.publisher})`, detail: "a project that moves to another repository or account can be a handover; check the project's own announcements before installing" });
+  const limits = ["PyPI's public API does not say who maintains a project or who uploaded a release: maintainer count, account age and change of hands were not checked, except through the trusted publisher named in an attestation"];
   const l = lookalike(spec, established); if (l) findings.push(l);
   if (o.readme !== false) await readme(o.gate, str(info.description), `${url}#readme`, findings);
-  return finish({ ...base, ...(checkedVersion ? { checkedVersion } : {}), exists: true, ...(created ? { firstPublished: created } : {}), ...(ageDays !== undefined ? { ageDays } : {}), versionCount, ...(repo ? { repository: repo } : {}), findings });
+  return finish({ ...base, ...(checkedVersion ? { checkedVersion } : {}), exists: true, ...(created ? { firstPublished: created } : {}), ...(ageDays !== undefined ? { ageDays } : {}), versionCount, ...(repo ? { repository: repo } : {}), provenance: !!here, ...(here?.publisher ? { trustedPublisher: here.publisher } : {}), limits, findings });
 }
 
 function registryError(spec: PkgSpec, findings: PkgFinding[], why: string): PkgReport {
@@ -390,13 +492,16 @@ export function formatPkgcheck(reports: readonly PkgReport[], notes: readonly st
   const out: string[] = [];
   for (const r of reports) {
     const facts = [r.mode === "offline" ? "offline: name check only" : r.exists === false ? "not found" : r.exists ? `version ${r.checkedVersion ?? "?"}` : "registry not reached",
-      r.ageDays !== undefined ? `first published ${r.ageDays} days ago` : "", r.versionCount !== undefined ? `${r.versionCount} versions` : "", r.repository ? `source: ${shorten(r.repository, 60)}` : ""].filter(Boolean).join(", ");
+      r.ageDays !== undefined ? `first published ${r.ageDays} days ago` : "", r.versionCount !== undefined ? `${r.versionCount} versions` : "", r.repository ? `source: ${shorten(r.repository, 60)}` : "",
+      r.maintainers ? `${r.maintainers.length} maintainer${r.maintainers.length === 1 ? "" : "s"}` : "", r.publisher ? `published by ~${r.publisher}` : "",
+      r.provenance === true ? `provenance${r.trustedPublisher ? ` (${r.trustedPublisher})` : ""}` : r.provenance === false ? "no provenance" : ""].filter(Boolean).join(", ");
     out.push(`${r.ecosystem} ${r.name}${r.version ? `@${r.version}` : ""}  (${facts})`);
     if (!r.findings.length) out.push("  ok     nothing stands out");
     for (const f of r.findings) {
       out.push(`  ${label[f.severity]} ${f.title}`);
       if (f.detail) out.push(`         ${f.detail}`);
     }
+    for (const lim of r.limits ?? []) out.push(`  limit  ${lim}`);
   }
   for (const n of notes) out.push(`note: ${n}`);
   const t = reports.reduce((a, r) => ({ high: a.high + r.summary.high, review: a.review + r.summary.review }), { high: 0, review: 0 });

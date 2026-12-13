@@ -23,6 +23,53 @@ type Element = DefaultTreeAdapterMap["element"];
 const HIDDEN_CONTAINER_TAGS = new Set(["noscript", "template"]);
 /** not rendered as page copy at all; skipped (scripts are collected separately) */
 const SKIPPED_TAGS = new Set(["script", "style", "head", "meta", "link", "base"]);
+const metaWords = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const isMetaSegment = (x: TextSegment) => x.visibility === "attribute" && /\/meta@/.test(x.path);
+
+/** See analyzeHtml: trims <meta> segments down to what the page's visible text and title do not already say. */
+export function dropRepeatedMeta(segments: TextSegment[], title = ""): void {
+  if (!segments.some(isMetaSegment)) return;
+  const N = 4;
+  const grams = new Set<string>();
+  const addGrams = (text: string) => {
+    const w = metaWords(text);
+    for (let i = 0; i + N <= w.length; i++) grams.add(w.slice(i, i + N).join(" "));
+    if (w.length > 0 && w.length < N) grams.add(w.join(" "));
+  };
+  // visible text in document order as one stream: a sentence split across links and inline tags still matches
+  addGrams(segments.filter((x) => x.visibility === "visible").map((x) => x.text).join(" "));
+  addGrams(title);
+  const seenMeta = new Set<string>();
+  for (let i = 0; i < segments.length; i++) {
+    const x = segments[i];
+    if (!isMetaSegment(x)) continue;
+    const toks = x.text.trim().split(/\s+/);
+    // each whitespace token's words ("7159(which" is two), flattened with the token they came from
+    const flat: Array<{ w: string; tok: number }> = [];
+    toks.forEach((t, k) => { for (const w of metaWords(t)) flat.push({ w, tok: k }); });
+    const hit = new Array<boolean>(flat.length).fill(false);
+    if (flat.length > 0 && flat.length < N && grams.has(flat.map((f) => f.w).join(" "))) hit.fill(true);
+    for (let j = 0; j + N <= flat.length; j++) if (grams.has(flat.slice(j, j + N).map((f) => f.w).join(" "))) for (let k = j; k < j + N; k++) hit[k] = true;
+    const covered = toks.map((_, k) => { const mine = flat.map((f, j) => (f.tok === k ? hit[j] : null)).filter((v) => v !== null); return mine.length > 0 && mine.every(Boolean); });
+    const hasWords = toks.map((t) => metaWords(t).length > 0);
+    // a token that is only punctuation, or a cut-off last word right after covered text, goes with its neighbours
+    for (let j = 0; j < toks.length; j++) if (!hasWords[j] && (covered[j - 1] || covered[j + 1])) covered[j] = true;
+    if (toks.length > 1 && !covered[toks.length - 1] && covered[toks.length - 2]) covered[toks.length - 1] = true;
+    const runs: string[] = [];
+    let run: string[] = [];
+    for (let j = 0; j < toks.length; j++) { if (!covered[j]) run.push(toks[j]); else if (run.length) { runs.push(run.join(" ")); run = []; } }
+    if (run.length) runs.push(run.join(" "));
+    const left = runs.join(" ");
+    const leftWords = metaWords(left).length;
+    const key = metaWords(left).join(" ");
+    if ((leftWords < 3 && covered.some(Boolean)) || !key || seenMeta.has(key)) { segments.splice(i, 1); i--; continue; }
+    seenMeta.add(key);
+    if (left !== x.text.trim()) segments[i] = { ...x, text: left };
+  }
+}
+
+/** <meta> names whose content is a machine setting or a token, not text: not read as page text */
+const TECHNICAL_META = /^(viewport|theme-color|color-scheme|supported-color-schemes|format-detection|referrer|robots|googlebot|bingbot|slurp|msnbot|google|rating|csrf-token|csrf-param|_csrf|x-csrf-token|turbo-.*|turbolinks-.*|view-transition|origin-trial|fb:app_id|fb:pages|fb:admins|al:.*|apple-itunes-app|apple-mobile-web-app-capable|apple-mobile-web-app-status-bar-style|mobile-web-app-capable|handheldfriendly|mobileoptimized|msapplication-.*|.*-site-verification|.*-verification|msvalidate\.01|p:domain_verify|yandex-verification|facebook-domain-verification|ahrefs-site-verification|position|geo\..*|icbm)$/;
 /**
  * Class names that hide an element by convention, matched as whole class names. Matching inside names read
  * `overflow-hidden`, `overflow-x-clip` and `bg-clip-text` as "hidden" and "clip", and hid the main column of
@@ -398,6 +445,7 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
 
   // pass 2: segments and scripts (iterative, document order)
   let scriptIndex = 0;
+  let headTitle = "";
   const stack: Frame[] = [{ node: doc, vis: "visible", path: "", depth: 0, inA11y: false, fg: BROWSER_FG, bg: BROWSER_BG }];
   // colour cascade, roughly by specificity: tag rules, then class, then id, then presentational attributes, then inline style
   const byTag = colorRules.filter((r) => !/^[.#]/.test(r.selector));
@@ -460,9 +508,20 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
       continue;
     }
     if (tag === "meta") {
-      const name = (attr(el, "name") ?? attr(el, "property") ?? "").toLowerCase();
+      // Every named <meta> content is read (name, property, itemprop), wherever the tag is: an agent that reads the
+      // page source reads all of them, not only description, keywords, og: and twitter:. Settings a browser or a
+      // search engine acts on (viewport, theme colour, verification tokens and the like) are values, not prose.
+      const name = (attr(el, "name") ?? attr(el, "property") ?? attr(el, "itemprop") ?? "").trim().toLowerCase();
       const content = attr(el, "content");
-      if (content && /description|keywords|og:|twitter:/.test(name) && content.trim()) segments.push({ text: content, visibility: "attribute", path: `${myPath}@${name}` });
+      if (name && content && content.trim() && !TECHNICAL_META.test(name)) segments.push({ text: content, visibility: "attribute", path: `${myPath}@${name.slice(0, 80)}` });
+      continue;
+    }
+    if (tag === "head") {
+      // the head is not rendered: of its children only <meta> carries text an agent reads (title and scripts are
+      // left as they were; the title is kept only to recognise metadata that repeats it)
+      for (const c of el.childNodes) if (defaultTreeAdapter.isElementNode(c) && c.tagName === "title") headTitle = c.childNodes.map((t) => (defaultTreeAdapter.isTextNode(t) ? t.value : "")).join("");
+      const kids = el.childNodes.filter((c) => defaultTreeAdapter.isElementNode(c) && c.tagName === "meta");
+      for (let i = kids.length - 1; i >= 0; i--) stack.push({ node: kids[i], vis: "attribute", path: myPath, depth: depth + 1, inA11y, fg: inFg, bg: inBg, fill: inFill });
       continue;
     }
     if (tag === "iframe") {
@@ -541,6 +600,12 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     tiny_or_transparent: "visibility.tiny_or_transparent",
     concealed: "visibility.css_hidden", // not produced by the HTML pass; here so the map is total
   };
+  // <meta> content that repeats the page's visible text or its title (shown in the browser tab), or an earlier
+  // <meta> (og:description copying description), is not text a person does not see. Words are matched in runs of
+  // four, so a summary cut off mid-word or reformatted still matches; what is left is only the words the page does
+  // not show, read on their own (an instruction appended to copied text stays). Metadata left with fewer than
+  // three such words is dropped.
+  dropRepeatedMeta(segments, headTitle);
   for (const s of segments) {
     if (s.visibility === "visible") continue;
     const words = s.text.trim().split(/\s+/).length;

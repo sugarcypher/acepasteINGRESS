@@ -1,0 +1,130 @@
+# Publishes @acepaste/ingress, -http and -mcp to npm with provenance, and writes SHA256SUMS
+# for the exact tarballs it publishes. Run by hand from the Actions tab; nothing triggers it
+# automatically. It is an alternative to publishing from a terminal (docs/RELEASING.md).
+#
+# Authentication is npm trusted publishing (OIDC): GitHub gives this job a short-lived identity
+# token and npm exchanges it for a one-time publish credential. There is no NPM_TOKEN secret.
+# Before the first real run, the owner adds a trusted publisher on npmjs.com for EACH of the three
+# packages (package → Settings → Trusted publishing → GitHub Actions):
+#   organization/user: sugarcypher   repository: acepasteINGRESS   workflow: npm-publish.yml
+# Trusted publishing needs npm CLI 11.5.1 or newer (installed below). Provenance is attached
+# automatically for a trusted publish.
+#
+# dry_run defaults to true: it builds, tests, packs, hashes and runs `npm publish --dry-run`.
+name: Publish to npm (manual, with provenance)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: pack, hash and check only. Uncheck to publish for real."
+        type: boolean
+        default: true
+      release_tag:
+        description: "Optional GitHub release tag (e.g. v0.12.3) to attach the tarballs and SHA256SUMS to. Leave empty to skip."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # required: the OIDC token npm trusted publishing (and provenance) relies on
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Run this workflow from main (selected: ${GITHUB_REF})." >&2
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: npm new enough for trusted publishing (>= 11.5.1)
+        run: |
+          npm install -g npm@11
+          v=$(npm --version)
+          echo "npm $v"
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$v" \
+            || { echo "npm $v is older than 11.5.1, which trusted publishing needs." >&2; exit 1; }
+
+      - name: Install, build, test
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+      - name: Check the three package versions match
+        id: version
+        run: |
+          core=$(node -p "require('./packages/core/package.json').version")
+          http=$(node -p "require('./packages/http/package.json').version")
+          mcp=$(node -p "require('./packages/mcp/package.json').version")
+          echo "core=$core http=$http mcp=$mcp"
+          if [ "$core" != "$http" ] || [ "$core" != "$mcp" ]; then
+            echo "Package versions differ; bump them together (tools/release/bump-version.mjs)." >&2
+            exit 1
+          fi
+          echo "version=$core" >> "$GITHUB_OUTPUT"
+
+      - name: Pack tarballs and write SHA256SUMS
+        run: |
+          mkdir -p release-assets
+          for p in core http mcp; do
+            npm pack -w "packages/$p" --pack-destination release-assets
+          done
+          cd release-assets
+          sha256sum *.tgz > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ingress-${{ steps.version.outputs.version }}-tarballs
+          path: release-assets/
+          if-no-files-found: error
+
+      - name: Publish (core, then http, then mcp)
+        # no NODE_AUTH_TOKEN: npm authenticates with the job's OIDC token (trusted publishing)
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          flags="--provenance --access public --tag latest"
+          if [ "$DRY_RUN" = "true" ]; then flags="$flags --dry-run"; fi
+          v="${{ steps.version.outputs.version }}"
+          # Publish the exact tarballs hashed above, so SHA256SUMS matches what npm serves.
+          for name in acepaste-ingress acepaste-ingress-http acepaste-ingress-mcp; do
+            npm publish "release-assets/${name}-${v}.tgz" $flags
+          done
+
+  attach:
+    needs: publish
+    if: ${{ !inputs.dry_run && inputs.release_tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to upload assets to an existing GitHub release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ingress-*-tarballs
+          path: release-assets
+          merge-multiple: true
+      - name: Attach tarballs and SHA256SUMS to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          cd release-assets
+          sha256sum -c SHA256SUMS
+          gh release upload "$TAG" *.tgz SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber

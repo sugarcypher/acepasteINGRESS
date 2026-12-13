@@ -2,30 +2,32 @@
 
 # @acepaste/ingress
 
-**Checks what your AI agent reads for hidden instructions before it reads it.** A local gate in front of your agent's web fetch: it compares what a person would see with what the model would receive, refuses or holds pages that hide instructions from people, and keeps a hash-chained receipt for every decision (signed when you configure a key). Runs locally, no telemetry. It catches many hidden injections, not all: see [Results and limits](https://github.com/sugarcypher/acepasteINGRESS/blob/main/README.md#results-and-limits).
+**Checks what your AI agent reads for hidden instructions before it reads it.** A local gate in front of your agent's web fetch: it compares what a person would see with what the model would receive, refuses or holds pages that hide instructions from people, and keeps a hash-chained receipt for every decision (signed when you configure a key). Runs on your machine or your own server, no telemetry. It catches many hidden injections, not all: see [Results and limits](https://github.com/sugarcypher/acepasteINGRESS/blob/main/README.md#results-and-limits).
 
 ![Ingress refusing a page with white-on-white instructions, then passing a clean page](https://raw.githubusercontent.com/sugarcypher/acepasteINGRESS/main/docs/demo/ingress-demo.gif)
 
 **What it is, in plain words:** prompt injection is when someone plants instructions in what an AI agent reads (a web page, a file, an MCP tool description) and hopes the agent treats them as orders. The worst versions are hidden from people: white-on-white text, off-screen text, HTML comments, invisible Unicode. Ingress is built to catch what people can't see; plainly visible injections mostly get through, and it misses some hidden techniques too. Use it alongside model-side defenses and least-privilege tools. For people who build or run AI agents and MCP tools.
 
-- **Checks web pages for hidden instructions:** invisible Unicode, CSS-hidden or same-colour text, payloads in attributes, comments, SVG or `srcdoc`, and pages that show bots something different. `ingress https://example.com`
-- **Shows you what your agent sees:** `ingress show` writes one HTML page with what a person sees beside what the agent receives, hidden text highlighted. `ingress show https://example.com --open`
+- **Checks web pages for hidden instructions:** invisible Unicode, CSS-hidden or same-colour text, payloads in attributes, comments, SVG or `srcdoc`, and pages that serve agents different content by user agent (not cloaking by IP address, TLS fingerprint, timing or JavaScript). `ingress https://acepaste.xyz/ingress/try/hidden.html`
+- **Shows you what your agent sees:** `ingress show` writes one HTML page with what a person sees beside what the agent receives, hidden text highlighted. `ingress show https://acepaste.xyz/ingress/try/hidden.html --open`
 - **Checks files and knowledge bases:** `ingress filescan` finds hidden text in PDFs, Word, Excel, PowerPoint and images; `ingress corpusscan` checks a whole RAG folder and moves hostile files aside. `ingress corpusscan ./docs --quarantine ./held`
 - **Checks your MCP servers:** `ingress mcpscan` finds poisoned tool descriptions, look-alike tool names and tools that changed since you pinned them. `ingress mcpscan --connect`
 - **Gates repos for coding agents:** `ingress reposcan` and a GitHub Action flag Trojan Source Unicode, instructions hidden in markdown, poisoned AGENTS.md files and risky install scripts. `ingress reposcan --diff origin/main`
 - **Catches data leaving in links and images:** `ingress outcheck` reads a model's reply for data hidden in image URLs, links and subdomains before it is rendered; the action broker does the same for tool calls. `ingress outcheck --safe < reply.md`
 - **Checks packages before install:** `ingress pkgcheck` catches made-up package names, lookalikes of popular ones and brand-new packages with install scripts. `ingress pkgcheck npm left-pad`
 - **Checks your own APIs:** `ingress apiscan` looks for exposed files, open CORS, missing auth, leaked keys and responses an agent would obey, with safe read-only requests. `ingress apiscan https://api.example.com`
-- **Keeps a receipt for every verdict, and asks a person before risky actions:** hash-chained receipts, signed with ECDSA P-256 when a key is set, record what your agent read and what Ingress decided; once outside content is read, side-effecting tool calls need human approval.
+- **Keeps a receipt for every verdict, and asks a person before risky actions:** hash-chained receipts, signed with ECDSA P-256 when a key is set, record what your agent read and what Ingress decided (deleting the newest receipts shows only against an anchor from `ingress anchor` that you keep off the machine; receipts after your newest anchor are not covered); once outside content is read, side-effecting tool calls routed through the broker need human approval.
 - **Quarantines sources:** block a host and see everything it already delivered.
-- **Runs on your machine:** MCP server, CLI and library, or HTTP service. No telemetry ([PRIVACY.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/PRIVACY.md)).
+- **Runs on your machine:** MCP server, CLI and library, or an HTTP service you host yourself. No telemetry, but not offline: it contacts the sites you fetch, refreshes public blocklists daily, and `pkgcheck` looks up npm and PyPI ([PRIVACY.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/PRIVACY.md) lists every contact).
 
 Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`.
 
 
 ## Results and limits
 
-On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 60.1% of attacks and 63.8% of truly hidden ones, with 0 false alarms on 1,002 benign items (0.10.0: 35.5% and 28.1%, 4.8% false alarms). It misses most plainly visible injections (BIPIA: 0.02%) and some hidden techniques (script-injected text, MCP tool parameter descriptions). Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/HIB-RESULTS-fixes.md).
+On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 63.8% of truly hidden attacks (60.1% of all attacks), with 0 false alarms on 1,002 benign items (0.10.0: 28.1% and 35.5%, 4.8% false alarms). About one hidden injection in three still gets through. The same author wrote the attack set and the benign set, so both likely lean toward known techniques; real pages (messy CSS, off-screen accessibility text) will probably raise more false alarms than this test shows. Those numbers were measured with the 0.11.1 / 0.12.x rules; the two rules added in 0.13.0 (download-and-run instructions, LLM API endpoint overrides) were tested only on fixtures written by the author and on dev data (benign false alarms unchanged: 12 of 2,880 dev rows), and are not in them.
+
+It misses most plainly visible injections (BIPIA: 0.02%): there is no model in the scan, which keeps it deterministic and private, but it does not judge meaning. It also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Ingress and its action broker only cover calls routed through them; if your agent also has a raw fetch or a shell, it can go around them. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/HIB-RESULTS-fixes.md).
 
 ---
 
@@ -34,13 +36,13 @@ The AcePaste Ingress engine: a security gate between internet content and AI ing
 ```ts
 import { IngressEngine } from "@acepaste/ingress";
 const ingress = new IngressEngine({ signingKey: process.env.INGRESS_SIGNING_KEY });
-const r = await ingress.fetch("https://example.com/doc");   // or ingress.scan(text)
+const r = await ingress.fetch("https://acepaste.xyz/ingress/try/clean.html");   // or ingress.scan(text)
 model.push(r.envelope);   // clean text in a provenance envelope, or a refusal with the reason
 ```
 
 Verdicts: `clean` (delivered with a receipt, signed when a key is set), `suspect` (refused, human-overridable), `hostile` (refused, not overridable). Passes: acquire, policy, visibility, character (the production AcePaste invisible alphabet), script and supply-chain (underlight lineage), sandbox (optional headless Chromium), meaning, plugins.
 
-CLI: `npx @acepaste/ingress https://example.com` or `ingress --text < page.html`.
+CLI: `npx @acepaste/ingress https://acepaste.xyz/ingress/try/hidden.html` or `ingress --text < page.html`.
 
 ## MCP scan
 
@@ -49,7 +51,8 @@ in your AI apps' config files (Claude Desktop, Claude Code, Cursor, Windsurf, VS
 Without `--connect` it reads only the configs: download-and-run launch commands, unpinned `npx`/`uvx` packages,
 credentials written into the file (names only) and plain-http servers. With `--connect` it starts each server
 (this runs the server's code), lists its tools, prompts and resources, and shuts it down; no tool is ever called.
-Every description is scanned for hidden instructions, invisible characters, orders aimed at the model, orders about
+A started server does not get your environment: `${VAR}` references in its config's `env` are left empty (the scan
+notes which), unless you list the names in `INGRESS_MCPSCAN_PASS_ENV` (`INGRESS_*` names are never passed). Every description is scanned for hidden instructions, invisible characters, orders aimed at the model, orders about
 another server's tools, and look-alike tool names. Each server's tool list is pinned by fingerprint in the Ingress
 state directory; later scans show tools added, removed or changed, with the old and new text. `ingress mcpscan pin
 --connect` accepts the current tools. Exit code 1 when any finding is high. In code: `mcpscan(options)`.
@@ -73,6 +76,28 @@ highlights, the bots-versus-browsers comparison and the receipt digest. No scrip
 from the page is escaped. `ingress show --term <url|file>` prints the same in the terminal with hidden spans in red
 brackets. In code: `show()`, `renderShowHtml()`, `renderShowTerm()`.
 
+## The local page
+
+`ingress ui [--port=N] [--no-open] [--policy=file]` opens a page in your browser with four screens.
+- **Status:** whether the local service, the stop switch and the egress proxy are running, which version is
+  installed, which engine issued the latest verdict, and counts for the last 7 days.
+- **Verdicts:** recent verdicts, each with its reasons.
+- **Held:** suspect verdicts withheld from the agent, each with the `ingress approve` command that releases it.
+- **Settings:** the stricter policy settings, such as `trackingHostile`.
+
+It reads the files the local service and hooks write (`~/.acepaste-ingress/receipts.jsonl` and `attacks.jsonl`).
+It listens on 127.0.0.1 only. The link it prints works once, in one browser.
+
+From the page you can only tighten protection:
+- stop every agent action;
+- refuse a host;
+- move a setting to its stricter value.
+
+Loosening has no button on the page:
+- resume with `ingress resume`, typed in a terminal;
+- release a held item with `ingress approve`, which needs the approval key;
+- turn a setting off by editing the policy file.
+
 ## Repo scan
 
 `ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif <file>|-]` checks a repository before a coding
@@ -94,7 +119,7 @@ agent. `--command "<install line>"` and `--hook` (a Claude Code PreToolUse event
 `pnpm add`, `yarn add`, `pip install` and `uv add` lines. Contacts only registry.npmjs.org and pypi.org;
 `--offline` contacts nothing. Exit code 1 on a high finding. In code: `pkgcheck(specs, options)`.
 
-## Exfiltration guard
+## Exfiltration check
 
 `ingress outcheck [--session <id>] [--safe] [--json] < reply` reads a model's reply for data hidden in image and
 link addresses, HTML and CSS URLs, and subdomains (encoded runs, credentials, the session marker, text from earlier

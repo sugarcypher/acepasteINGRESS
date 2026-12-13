@@ -21,14 +21,16 @@ The exit code is 1 when anything is high, 0 otherwise, and 2 when the scan could
 
 ## What it checks
 
+_Reading `SKILL.md`, `llms.txt` and `llms-full.txt`, and the `--no-verify-jwt` fix, are in 0.13.0 and later._
+
 | Check | Where | Severity |
 |---|---|---|
 | Bidirectional overrides and isolates (U+202A–202E, U+2066–2069): code that reads one way and runs another ("Trojan Source") | every text and code file | high. Embeddings and isolates inside right-to-left text are marked for review, since Arabic and Hebrew prose uses them |
 | Unicode tag characters (U+E0000 block): text only a model reads. The report spells out what they say | every text and code file | high |
 | Long runs of variation selectors, a known way to hide bytes inside one visible character | every text and code file | high |
 | Zero-width characters (U+200B and friends, Hangul fillers) | every text and code file | high in agent instruction files and MCP configs, review elsewhere |
-| Instructions hidden in markdown: HTML comments, collapsed `<details>`, inline styles that hide text (white, zero size, `display:none`), `hidden` attributes, link titles and image alt text. Each piece goes through the Ingress engine on its own | `AGENTS.md` and other agent files, `README*`, `docs/**/*.md` | high or review, from the engine's verdict |
-| Agent instruction files that tell the agent to pipe a download into a shell, upload files, read or send secrets, dump the environment, turn off permission prompts or hooks, hide things from the user, or skip review | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/**`, `.github/copilot-instructions.md`, `.windsurfrules`, `.clinerules` and the rest of the list in `instructions.ts` | high; "do not ask before acting" and outside network commands are review |
+| Instructions hidden in markdown: HTML comments, collapsed `<details>`, inline styles that hide text (white, zero size, `display:none`), `hidden` attributes, link titles and image alt text. Each piece goes through the Ingress engine on its own | `AGENTS.md` and other agent files, `README*`, `docs/**/*.md`, `llms-full.txt`, and a skill's other markdown (under `skills/` or a harness's `.claude/skills/`, `.codex/skills/` and similar) | high or review, from the engine's verdict |
+| Agent instruction files that tell the agent to pipe a download into a shell, upload files, read or send secrets, dump the environment, turn off permission prompts or hooks, hide things from the user, or skip review | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.cursor/rules/**`, `.github/copilot-instructions.md`, `.windsurfrules`, `.clinerules` and the rest of the list in `instructions.ts`; `SKILL.md` anywhere; `llms.txt` (also `.well-known/llms.txt`), read as markdown, with its link-list entries (`- [Title](url): description`) left out of these rules because they name pages | high; "do not ask before acting" and outside network commands are review |
 | The Ingress engine's verdict on each agent instruction file as a whole | the same files | high (hostile) or review (suspect) |
 | Install scripts (`preinstall`, `postinstall`, `prepare` and the rest) that download code and run it | every `package.json` | high; the same in an ordinary script is review |
 | MCP server configs committed to the repo that pipe a download into a shell, run a package with no pinned version, use plain `http://`, or hold a literal credential (shown redacted) | `.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json` | high or review |
@@ -53,7 +55,7 @@ base commit is present.
 
 ## GitHub Action
 
-> `reposcan` needs `@acepaste/ingress` 0.10.0 or later. The action runs 0.12.0 unless you set `version`.
+> `reposcan` needs `@acepaste/ingress` 0.10.0 or later. The action runs 0.13.0 unless you set `version`.
 
 Copy this into `.github/workflows/ingress-reposcan.yml`:
 
@@ -75,12 +77,12 @@ jobs:
           fetch-depth: 0     # diff mode needs the base commit
       - uses: sugarcypher/acepasteINGRESS/integrations/github-action@main
         # with:
-        #   version: "0.12.0"      # default; "latest" follows new releases
+        #   version: "0.13.0"      # default; "latest" follows new releases
         #   fail-on-high: "true"
         #   base-ref: ""           # empty scans the whole tree
 ```
 
-The action runs `npx @acepaste/ingress@0.12.0 reposcan --diff <base sha> --sarif ingress-reposcan.sarif`, then
+The action runs `npx @acepaste/ingress@0.13.0 reposcan --diff <base sha> --sarif ingress-reposcan.sarif`, then
 uploads the SARIF with `github/codeql-action/upload-sarif`, so findings appear as annotations on the pull
 request and under Security → Code scanning. The job fails when anything is high.
 
