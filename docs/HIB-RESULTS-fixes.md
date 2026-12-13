@@ -27,6 +27,10 @@ Cells: rate (k/n; Wilson 95% interval, %). "Truly hidden" is the report's *hidde
 whose payload a person cannot see (`human_visible` not `yes` or `obfuscated`), so it drops the visible control and
 the on-screen obfuscations (zero-width, homoglyph, bidi).
 
+In plain words: about one truly hidden injection in three still gets through. The attack set and the benign set
+have the same author, so both likely lean toward known techniques; real pages (messy CSS, off-screen accessibility
+text) will probably raise more false alarms than 0 of 1,002.
+
 Three held-out-v2 benign items (`v00958`-`v00960`, `js_injected` controls) timed out on 0.10.0 (`unreachable`);
 they are counted as not flagged, which if anything flatters the 0.10.0 false-positive rate.
 

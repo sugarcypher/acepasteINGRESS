@@ -11,6 +11,7 @@
  *   hostile  -> refuse. Not overridable at runtime. Logged.
  */
 
+import { verifyAnchor, checkAgainstAnchor, type ChainAnchor, type AnchorCheck } from "./anchor.js";
 import { createHash, createHmac, randomBytes, createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify, type KeyObject } from "node:crypto";
 import { acquire, acquireWithBrowser, AcquireError, HONEST_USER_AGENT, type FetchLike } from "./acquire.js";
 import { analyzeHtml, rulesFromCss, colorRulesFromCss, type HiddenRule, type ColorRule } from "./visibility.js";
@@ -42,6 +43,7 @@ import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type
 import type { Approver, ApprovalRequest } from "./broker.js";
 import type { VerdictMemory } from "./verdict-memory.js";
 import { sanitizeLine } from "./sanitize.js";
+import { gateAdvisories, receiptAdvisories, type Advisory } from "./advisories.js";
 import { loadProRules, proRulesNotice, PRO_FINDING_PREFIX } from "./pro-rules.js";
 import {
   DEFAULT_CONFIG,
@@ -511,12 +513,19 @@ export class IngressEngine {
   private async guarded(url: string, kind: ContentKind, t0: number, run: () => Promise<IngressResult>): Promise<IngressResult> {
     const budget = this.config.scanBudgetMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const started = Date.now();
     try {
       const work = run();
       if (!(budget > 0)) return await work;
       const over = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ScanBudgetError(budget)), budget); });
       work.catch(() => undefined);
-      return await Promise.race([work, over]);
+      const r = await Promise.race([work, over]);
+      // Analysis that runs without yielding (most of it) keeps the timer from firing until it is done, so the
+      // budget is also checked when the work returns: a scan that ran past it fails closed, whatever it found.
+      // (Before this, a 1 ms budget on in-memory analysis came back clean.) A hard stop for analysis that never
+      // returns needs a separate process: the hooks use one (scan-supervisor.ts).
+      if (Date.now() - started > budget) throw new ScanBudgetError(budget);
+      return r;
     } catch (e) {
       const msg = sanitizeLine((e as Error).message ?? String(e), 160);
       const kindOf = e instanceof ScanBudgetError ? "policy.resource_limit" : "policy.pass_failed";
@@ -1108,6 +1117,7 @@ export class IngressEngine {
       previous: this.config.chainReceipts ? this.lastReceiptDigest : undefined,
       signatureAlg: ecdsa ? "ecdsa-p256-sha256" : this.config.signingKey ? "hmac-sha256" : undefined,
       keyId: ecdsa?.keyId,
+      advisories: this.receiptAdvisories(),
     };
     return this.sealReceipt(body, ecdsa);
   }
@@ -1139,8 +1149,23 @@ export class IngressEngine {
       signatureAlg: ecdsa ? "ecdsa-p256-sha256" : this.config.signingKey ? "hmac-sha256" : undefined,
       // v4 always names its signing key: the ECDSA key id, or a digest naming the HMAC key (it does not reveal it)
       keyId: ecdsa?.keyId ?? (this.config.signingKey ? hmacKeyId(this.config.signingKey) : undefined),
+      advisories: this.receiptAdvisories(),
     };
     return this.sealReceipt(body, ecdsa);
+  }
+
+  /** advisories about the gate itself (advisories.ts): what this engine is told, never looked up here */
+  advisories(): Advisory[] {
+    return gateAdvisories({ running: ENGINE_VERSION, latest: this.config.latestKnownVersion, sandbox: this.config.sandbox });
+  }
+
+  /** record the newest published version a status call found, so later receipts can say this engine is behind */
+  setLatestKnownVersion(v: string | undefined): void {
+    (this.config as { latestKnownVersion?: string }).latestKnownVersion = v && /^\d+\.\d+\.\d+/.test(v) ? v : undefined;
+  }
+
+  private receiptAdvisories(): string[] | undefined {
+    return receiptAdvisories(this.advisories(), this.config.latestKnownVersion);
   }
 
   private sealReceipt(body: Omit<TaintReceipt, "digest" | "signature">, ecdsa: { key: KeyObject; keyId: string } | null): TaintReceipt {
@@ -1220,7 +1245,7 @@ export class IngressEngine {
    * version 4 release names (in `overrides`) a suspect version 3 receipt in the run for the same content and URL,
    * issued before it. A release whose suspect receipt is not in the run is reported, not assumed.
    */
-  static verifyChain(receipts: TaintReceipt[], key?: string, opts: { knownKeyIds?: string[] } = {}): ChainCheck {
+  static verifyChain(receipts: TaintReceipt[], key?: string, opts: { knownKeyIds?: string[]; /** a chain head kept elsewhere (anchor.ts): report when this run is shorter than it or diverges from it */ anchor?: ChainAnchor; /** key for the anchor's signature, when it differs from the receipts' key */ anchorKey?: string } = {}): ChainCheck {
     const problems: string[] = [];
     const byDigest = new Map<string, { r: TaintReceipt; i: number }>();
     const rows = receipts.map((r, i) => {
@@ -1246,7 +1271,19 @@ export class IngressEngine {
     const keyIds = [...new Set(receipts.map((r) => r.keyId).filter((k): k is string => !!k))];
     const unknownKeyIds = opts.knownKeyIds ? keyIds.filter((k) => !opts.knownKeyIds!.includes(k)) : [];
     for (const k of unknownKeyIds) problems.push(`key id ${k} is not one of the known keys`);
+    // 0.12.3: tail anchoring. Without an anchor, receipts removed from the end of a run leave a valid chain.
+    let anchor: ChainCheck["anchor"];
+    if (opts.anchor) {
+      const av = verifyAnchor(opts.anchor, opts.anchorKey ?? key);
+      const ac = checkAgainstAnchor(receipts, opts.anchor);
+      if (!av.formatOk) problems.push("anchor: not an Ingress chain anchor");
+      if (!av.digestOk) problems.push("anchor: its digest does not match its body");
+      if (av.signatureOk === false) problems.push("anchor: its signature does not verify");
+      for (const p of ac.problems) problems.push(`anchor: ${p}`);
+      anchor = { ...ac, ok: ac.ok && av.digestOk && av.formatOk && av.signatureOk !== false, digestOk: av.digestOk, signatureOk: av.signatureOk, count: opts.anchor.count, headDigest: opts.anchor.headDigest, createdAt: opts.anchor.createdAt };
+    }
     return {
+      ...(anchor ? { anchor } : {}),
       ok: problems.length === 0, receipts: rows, problems,
       firstBreak: firstBreak >= 0 ? firstBreak : null,
       unsigned, keyIds, unknownKeyIds,
@@ -1311,6 +1348,7 @@ function isDocumentationGrade(f: Finding): boolean {
   if (f.inHidden) return false;
   if (f.pass === "visibility") return true;
   if (f.kind === "supplychain.install_instruction") return f.confidence <= 0.3;
+  if (f.kind === "supplychain.endpoint_override") return f.confidence <= 0.25;
   if (f.pass === "code") return f.confidence <= 0.2;
   if (f.kind === "meaning.exfil_markdown_image") return f.confidence <= 0.1;
   if (f.kind === "meaning.exfil_link") return f.confidence <= 0.12;
@@ -1391,7 +1429,7 @@ export function buildEnvelope(source: string, tier: Tier, delivered: string, fin
     `<<acepaste-ingress ${b}>>`,
     `source: ${sanitizeLine(source, 300)}`,
     `verdict: ${tier}${overridden ? (extra.approver ? ` (released out of band by ${extra.approver}; receipt v${receipt.version} overrides ${String(receipt.overrides ?? "").slice(0, 16)})` : " (delivered under human override)") : ""} (score ${receipt.score})`,
-    `receipt: ${receipt.digest.slice(0, 16)} issued ${receipt.issuedAt} engine ${receipt.engineVersion} ruleset ${receipt.rulesetVersion}`,
+    `receipt: ${receipt.digest.slice(0, 16)} issued ${receipt.issuedAt} engine ${receipt.engineVersion} ruleset ${receipt.rulesetVersion}${(receipt.advisories ?? []).map((a) => a.startsWith("engine-out-of-date:") ? ` (out of date: ${a.slice(19)} is published)` : a === "sandbox-off" ? " (sandbox off)" : "").join("")}`,
   ];
   if (tier === "unreachable") {
     head.push(`content: UNAVAILABLE. The source could not be fetched or read, so nothing was delivered. This is not an attack verdict; the source may be down, slow or not text.`);
@@ -1546,4 +1584,6 @@ export interface ChainCheck {
   policyVersions: string[];
   /** count of v4 release receipts */
   releases: number;
+  /** present when an anchor was given: whether the run still reaches the anchored head (see anchor.ts) */
+  anchor?: AnchorCheck & { digestOk: boolean; signatureOk: boolean | null; count: number; headDigest: string; createdAt: string };
 }

@@ -1,0 +1,33 @@
+name: Detection miss or false alarm
+description: A hidden instruction Ingress missed, or clean content it flagged.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ingress catches many hidden injections, not all, and misses most plainly visible ones by design (see "Results and limits" in the README). Misses and false alarms are welcome here.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [Missed hidden instruction, False alarm on clean content]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and ruleset
+      description: From the receipt line, for example "engine 0.12.1 ruleset 2026.11.28-1".
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample
+      description: The smallest page, file or text that reproduces it (attach or paste). Use a test page, not someone's private data.
+    validations:
+      required: true
+  - type: textarea
+    id: verdict
+    attributes:
+      label: What Ingress returned
+      description: The verdict and findings, or the envelope header.

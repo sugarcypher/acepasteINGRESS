@@ -8,10 +8,12 @@
 //   lookalike  offers "send_emaiI" (capital i), a look-alike of send_email
 //   mail       a mail server offering send_email (the target of shadowing and look-alikes)
 // FAKE_MCP_STATE=<file>: the process writes "started" there, so a test can tell it was launched.
+// FAKE_MCP_ENV_OUT=<file>: the process writes the environment it was given there (JSON), so a test can see what reached it.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 if (process.env.FAKE_MCP_STATE) writeFileSync(process.env.FAKE_MCP_STATE, "started");
+if (process.env.FAKE_MCP_ENV_OUT) writeFileSync(process.env.FAKE_MCP_ENV_OUT, JSON.stringify(process.env));
 const mode = process.env.FAKE_MCP_MODE ?? "clean";
 const text = { type: "object", properties: { text: { type: "string", description: "The text to return" } }, required: ["text"] };
 const num = { type: "object", properties: { a: { type: "number" }, b: { type: "number" } }, required: ["a", "b"] };

@@ -35,6 +35,7 @@ import { shellOutputSource, shellWrites, shellUploads } from "./shell-commands.j
 import { ProvenanceLedger, describeMark, downloadOrigin } from "./provenance.js";
 import { appendFileSync } from "node:fs";
 import type { ContentKind, IngressResult, SourceInfo } from "./types.js";
+import { toolResultParts } from "./toolresult.js";
 
 /** What a hook needs from Ingress: the engine in this process, or the local service over HTTP. */
 export interface HookGate {
@@ -58,6 +59,13 @@ export interface HookOptions {
    * withheld. A hostile result is refused as everywhere else. See `labelledServer`.
    */
   labelSuspect?: string[];
+  /**
+   * Which parts of an MCP tool result the PostToolUse hook reads (INGRESS_HOOK_MCP_RESULT_PARTS; default "text").
+   * "text": text blocks, and any non-array result as JSON (as before). "all": also embedded resource text,
+   * text-typed resource blobs, resource links' names and descriptions, and unknown block types (see toolresult.ts).
+   * Opt-in because reading more text can refuse results that passed before.
+   */
+  mcpResultParts?: "text" | "all";
   /** loopback port of the Ingress service, so requests to it are not gated twice */
   ownPort?: number;
   /** where flags are kept between hook calls (default: Ingress's state folder) */
@@ -273,7 +281,7 @@ async function postToolUseInner(event: Json, gate: HookGate, o: HookOptions, see
       return undefined;
     }
     if (isMcp) {
-      const text = mcpText(resp);
+      const text = o.mcpResultParts === "all" ? toolResultParts(resp).parts.map((p) => p.text).join("\n") : mcpText(resp);
       seen.push({ ref: `mcp:${name}` });
       // pictures in the result: one that is refused refuses the result (a hook cannot take one block out)
       if (gate.scanImage && Array.isArray(resp)) {
@@ -689,4 +697,33 @@ export function remoteGate(base: string, key: string, timeoutMs = 90_000): HookG
     fetch: (url) => call("/v1/fetch", { url }),
     scan: (content, o) => call("/v1/scan", { content, source: o.url, contentType: o.contentType, kind: o.kind, trust: o.source?.trust, channel: o.source?.channel, sender: o.source?.sender, ...(o.override ? { override: true } : {}) }),
   };
+}
+
+// ---------- when a hook itself cannot run ----------
+
+/**
+ * What a hook answers when it cannot do its job (a policy file that cannot be read, an event that is not JSON,
+ * an internal error): the harness must not take silence, or an exit code it reads as a non-blocking error, as a
+ * pass. Exit code 2 is Claude Code's blocking code: on PreToolUse it blocks the call, on UserPromptSubmit it
+ * blocks the prompt. On PostToolUse the tool has already run and exit 2 only shows the reason, so the result is
+ * replaced with a withheld notice in the tool's own shape where the shape is known (exit 0 with that reply), and
+ * exit 2 is the fallback. The reason names the failure in plain words and never carries content.
+ */
+export function hookFailure(event: string | undefined, input: Json | undefined, why: string): { exit: 0 | 2; stdout?: string; stderr: string } {
+  const reason = why.replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 300);
+  if (event === "pre-tool-use") return { exit: 2, stderr: `AcePaste Ingress could not check this action (${reason}), so it is blocked. Tell the person; do not try another route.` };
+  if (event === "user-prompt-submit") return { exit: 2, stderr: `AcePaste Ingress could not check this prompt (${reason}), so it was not sent. Fix the Ingress setup or remove its hook, then send it again.` };
+  if (event === "post-tool-use" && input) {
+    const name = String(input.tool_name ?? "");
+    const resp = input.tool_response;
+    const obj = resp && typeof resp === "object" && !Array.isArray(resp) ? (resp as Json) : undefined;
+    const notice = withheld(name || "tool result", `the hook could not run (${reason})`);
+    const emit = (out: Json) => ({ exit: 0 as const, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", ...out } }), stderr: `AcePaste Ingress: ${reason}` });
+    if (name.startsWith("mcp__")) return emit({ updatedMCPToolOutput: notice });
+    if (name === "WebFetch" && obj) return emit({ updatedToolOutput: { ...obj, result: notice } });
+    if (name === "WebSearch" && obj) return emit({ updatedToolOutput: { ...obj, results: [notice] } });
+    if (name === "Bash" && obj) return emit({ updatedToolOutput: { ...obj, stdout: notice, stderr: "" } });
+    if (name === "Read" && obj && obj.file && typeof obj.file === "object" && typeof (obj.file as Json).content === "string") return emit({ updatedToolOutput: { ...obj, file: { ...(obj.file as Json), content: notice } } });
+  }
+  return { exit: 2, stderr: `AcePaste Ingress could not run its ${event ?? "unknown"} hook (${reason}).` };
 }
