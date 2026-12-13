@@ -77,9 +77,22 @@ export type PassName =
   | "channel"
   // the learned pass: resemblance to known attacks (classifier.ts)
   | "classifier"
+  // 0.13: the optional encoder (a local ONNX model) and the opt-in remote detector (encoder.ts)
+  | "encoder"
+  // 0.13: heuristics for text that addresses the model from inside data (layer-a.ts)
+  | "layer-a"
   | "plugin";
 
 export type FindingKind =
+  // 0.13: the encoder pass (encoder.ts). Learned, like the classifier: alone it can make content suspect, never hostile
+  | "encoder.injection_likely"
+  | "encoder.remote_injection_likely"
+  // the encoder or the remote detector could not read this item (an error or a timeout): suspect, never hostile
+  | "encoder.failed"
+  // 0.13: Layer A (layer-a.ts); alone never refuses
+  | "layer-a.output_directive"
+  | "layer-a.role_marker"
+  | "layer-a.capability_request"
   // policy
   | "policy.denied_source"
   | "policy.redirect_chain"
@@ -252,6 +265,8 @@ export interface Finding {
   artifactDigest?: string;
   /** the benign explanation a reviewer should rule out before acting */
   altExplanation?: string;
+  /** 0.13: the stretch of the delivered text that triggered it: character range and the sha256 of that stretch */
+  span?: { start: number; end: number; sha256: string };
 }
 
 export interface AcquireResult {
@@ -390,6 +405,8 @@ export interface TaintReceipt {
   /** v4 only: who released it, why, and the approval it was released under */
   override?: OverrideRecord;
   findings: Array<Pick<Finding, "pass" | "kind" | "confidence" | "severity" | "action" | "evidenceClass" | "band" | "artifactDigest">>;
+  /** 0.13: which stages carried the verdict, the encoder's state and pin, where content was sent, and the spans that triggered */
+  detection?: DetectionRecord;
   /** how `signature` was made: a shared-secret HMAC (only the key holder can verify) or ECDSA P-256 (anyone with the public key can verify, nobody without the private key can forge) */
   signatureAlg?: "hmac-sha256" | "ecdsa-p256-sha256";
   /** first 16 hex characters of sha256 over the signer's public key (ECDSA only) */
@@ -406,6 +423,23 @@ export interface TaintReceipt {
   digest: string;
   /** HMAC-SHA256 over the canonical receipt body, when a signing key was configured */
   signature?: string;
+}
+
+/**
+ * 0.13: what a receipt says about detection. Receipt version stays "3": `version` names the receipt kind (3 verdict,
+ * 4 out-of-band release), and this is an added optional field covered by the digest. Older receipts verify unchanged.
+ */
+export interface DetectionRecord {
+  /** the stages with a weighted finding: rules, layer-a, ngram, encoder */
+  stages: Array<"rules" | "layer-a" | "ngram" | "encoder">;
+  /** the encoder: off, ok (pinned model loaded) or unavailable (prefer mode, could not load), with the pin */
+  encoder: { status: "off" | "ok" | "unavailable"; modelSha256?: string; modelName?: string; reason?: string };
+  /** the n-gram classifier's model version */
+  ngram?: { trainedAt: string };
+  /** set when content left the machine for the opt-in remote detector: the endpoint's host */
+  contentLeftMachine?: { host: string };
+  /** the stretches that triggered learned or Layer A findings: sha256 of the stretch and a short redacted excerpt */
+  spans?: Array<{ stage: "layer-a" | "ngram" | "encoder"; start: number; end: number; sha256: string; excerpt: string }>;
 }
 
 export interface IngressResult {
@@ -525,6 +559,13 @@ export interface IngressConfig {
    */
   classifier: boolean;
   /**
+   * 0.13: the optional encoder pass (a local ONNX model, pinned by sha256) and the opt-in remote detector.
+   * Unset: off. See encoder.ts for required / prefer and what a fault does.
+   */
+  encoder?: import("./encoder.js").EncoderConfig;
+  /** 0.13: run the Layer A heuristics (layer-a.ts). Alone they never refuse. Default on. */
+  layerA: boolean;
+  /**
    * Treat a pixel on a known advertising or analytics host as hostile (0.14, the owner's toggle, 2026-12-12). Off: it
    * is recorded as `meaning.tracking_pixel` at 0.2, counted in the score but under the suspect line alone. On: it
    * refuses the page on its own. Pinned in the policy digest when on.
@@ -562,5 +603,6 @@ export const DEFAULT_CONFIG: IngressConfig = {
   detectors: [],
   chainReceipts: true,
   classifier: true,
+  layerA: true,
   trackingHostile: false,
 };

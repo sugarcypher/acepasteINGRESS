@@ -66,6 +66,7 @@ import { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parseInstallCommands, pkgc
 import { filescan, corpusscan, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE } from "./filescan.js";
 import { pycheck, formatPycheck } from "./python.js";
 import { IngressEngine } from "./engine.js";
+import { encoderConfigFromEnv, EncoderConfigError } from "./encoder.js";
 import { runSelftest, formatSelftest, parseSelftestArgs, SELFTEST_USAGE } from "./selftest.js";
 import { gateToolResult } from "./toolresult.js";
 import { parseScanHints } from "./types.js";
@@ -381,7 +382,16 @@ async function main() {
   if (pk) cfg.signingPrivateKey = pk;
   Object.assign(cfg, approvalConfig());
   // per-host verdict memory (drift findings), in the state folder; INGRESS_VERDICT_MEMORY=0 turns it off
-  const engine = new IngressEngine(cfg, process.env.INGRESS_VERDICT_MEMORY === "0" ? {} : { verdictMemory: new FileVerdictMemory(join(stateDir(), "verdicts.json")) });
+  { const enc = encoderConfigFromEnv(process.env); if (enc) cfg.encoder = enc; }
+  let engine: IngressEngine;
+  try {
+    engine = new IngressEngine(cfg, process.env.INGRESS_VERDICT_MEMORY === "0" ? {} : { verdictMemory: new FileVerdictMemory(join(stateDir(), "verdicts.json")) });
+    // 0.13: a required encoder whose pin is missing or wrong refuses to run, before any verdict
+    await engine.ready();
+  } catch (e) {
+    if (e instanceof EncoderConfigError) { console.error(`ingress: refusing to start: ${e.message} (${e.code}). Fix the pin, or set INGRESS_ENCODER_MODE=prefer to fall back to the n-gram classifier.`); process.exit(2); }
+    throw e;
+  }
   const override = flag("override");
   const approval = approvalArg();
   if (override && engine.config.overrideMode === "strict") console.error("note: --override is ignored in strict mode (the default since 0.12.0). Release a suspect verdict with an approval: ingress approve --receipt-file <receipt.json> --reason ... --approver ..., then rerun with --approval=<file>. Set INGRESS_OVERRIDE_MODE=legacy to restore the in-band override.");

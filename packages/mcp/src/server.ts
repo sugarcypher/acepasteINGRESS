@@ -47,7 +47,7 @@ import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
-  IngressEngine, ActionBroker, Blocklist, startBlocklistRefresh, startProRulesRefresh, localPortProgram, DEFAULT_BROKER_POLICY, auditEnvironment, formatAudit, trackAudit, formatAuditChanges, reviewToolDefinitions, heldDescription, stopReason, canaryNotice, parseScanHints, CONTENT_KINDS, ASSEMBLED_LIMITS, loadInstructionFiles, macosDialogApprover, presenceApprover, denyAllApprover, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, ENGINE_VERSION, approvalKeysFromEnv, loadSigningKey, readKeyring, FileApprovalLedger, checkLatestVersion, readLatestCache, stateDir, runSelftest, formatSelftest,
+  IngressEngine, ActionBroker, Blocklist, startBlocklistRefresh, startProRulesRefresh, localPortProgram, DEFAULT_BROKER_POLICY, auditEnvironment, formatAudit, trackAudit, formatAuditChanges, reviewToolDefinitions, heldDescription, stopReason, canaryNotice, parseScanHints, CONTENT_KINDS, ASSEMBLED_LIMITS, loadInstructionFiles, macosDialogApprover, presenceApprover, denyAllApprover, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, ENGINE_VERSION, approvalKeysFromEnv, loadSigningKey, readKeyring, FileApprovalLedger, checkLatestVersion, readLatestCache, stateDir, runSelftest, formatSelftest, encoderConfigFromEnv, EncoderConfigError,
   type IngressConfig, type IngressResult, type TaintReceipt, type BrokerPolicy, type Approver, type ToolHold,
 } from "@acepaste/ingress";
 
@@ -77,7 +77,15 @@ if (env.INGRESS_SANDBOX === "off" || env.INGRESS_SANDBOX === "escalate" || env.I
 // whatever INGRESS_OVERRIDE_MODE says. A suspect verdict is released only by an out-of-band approval: a record the
 // person signed (INGRESS_APPROVAL_KEY / INGRESS_APPROVAL_PUBLIC_KEY_FILE), or their answer to this server's approver.
 Object.assign(cfg, approvalKeysFromEnv(env), { overrideMode: "strict" });
+{ const enc = encoderConfigFromEnv(env); if (enc) cfg.encoder = enc; }
 const engine = new IngressEngine(cfg, { log, ...(env.INGRESS_APPROVAL_LEDGER ? { approvalLedger: new FileApprovalLedger(env.INGRESS_APPROVAL_LEDGER) } : {}) });
+// 0.13: the optional encoder (INGRESS_ENCODER_MODEL / INGRESS_ENCODER_SHA256 / INGRESS_ENCODER_MODE). In required mode
+// a missing or mismatched model pin refuses to start, like a loose signing key; prefer mode warns once and falls back.
+try { await engine.ready(); } catch (e) {
+  if (e instanceof EncoderConfigError) { process.stderr.write(`ingress: refusing to start: ${e.message} (${e.code}). Fix the pin, or set INGRESS_ENCODER_MODE=prefer to fall back to the n-gram classifier.\n`); process.exit(2); }
+  throw e;
+}
+
 // receipts say when this engine is behind the published version: the cached answer of the last status call (no network here)
 engine.setLatestKnownVersion(readLatestCache(stateDir(env))?.latest);
 

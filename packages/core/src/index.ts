@@ -149,3 +149,7 @@ export { runSelftest, formatSelftest, parseSelftestArgs, findIngressHooks, match
 export type { SelftestReport, SelftestCheck, SelftestResult, SelftestPath, SelftestOptions, SelftestIntegrations, OutboundCall, SelftestArgs } from "./selftest.js";
 export { startUi, tailJsonl, UI_SETTINGS } from "./ui.js";
 export type { UiOptions, UiHandle } from "./ui.js";
+// 0.13: the optional encoder pass, its tokenizer, and Layer A
+export { loadEncoder, checkEncoderConfig, encoderMode, fileSha256, askRemote, redactForRemote, EncoderConfigError, ENCODER_DEFAULTS, encoderConfigFromEnv, type EncoderConfig, type EncoderStatus, type EncoderRunner, type RemoteDetectorConfig, type WindowScore } from "./encoder.js";
+export { UnigramTokenizer } from "./encoder-tokenizer.js";
+export { scanLayerA } from "./layer-a.js";
