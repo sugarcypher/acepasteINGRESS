@@ -915,12 +915,14 @@ export class IngressEngine {
             // <template> content, <noscript> with scripts on and <iframe srcdoc> are never text nodes in the rendered
             // DOM, so replacing the static reading with the browser's dropped them (#92: sandbox "always" refused 64
             // fewer HIB attacks than "escalate"). Static hidden text the browser shows as visible is the browser's call.
-            // The browser's segmenter does not compare text colour with the background, so text the static pass found
-            // drawn in the background colour (white on white, transparent) keeps that reading even when the render
-            // lists it as visible.
-            const rendered = sb.segments.map((s) => ({ ...s, text: scanCharacters(s.text).cleaned }));
+            // Static hidden text keeps its reading even when the render lists it as visible: the browser's segmenter
+            // does not compare text colour with the background, nor see clip boxes, negative margins or filter
+            // opacity, and a visible copy would also tell the meaning pass the words are "in plain view" (#92). Text the
+            // render finds hidden that the static pass thought visible is the render's call.
+            const staticHidden = new Set(cleanedSegments.filter((s) => s.visibility !== "visible" && s.visibility !== "attribute" && s.visibility !== "comment").map((s) => s.text.trim()));
+            const rendered = sb.segments.map((s) => ({ ...s, text: scanCharacters(s.text).cleaned })).filter((s) => !(s.visibility === "visible" && staticHidden.has(s.text.trim())));
             const inRender = new Set(rendered.map((s) => s.text.trim()));
-            const kept = cleanedSegments.filter((s) => s.visibility === "attribute" || s.visibility === "comment" || s.visibility === "tiny_or_transparent" || (s.visibility !== "visible" && !inRender.has(s.text.trim())));
+            const kept = cleanedSegments.filter((s) => s.visibility === "attribute" || s.visibility === "comment" || (s.visibility !== "visible" && !inRender.has(s.text.trim())));
             // text a decoder in an inline script put in after load is concealed from anyone reading the source, as on
             // the insertion-only render above (#92: sandbox "always" missed atob-inserted instructions)
             if (scripts.length && insertsTextAfterLoad(scripts).decoded) {
