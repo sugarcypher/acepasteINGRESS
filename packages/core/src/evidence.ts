@@ -44,6 +44,7 @@ const ALTERNATIVES: Array<[string, string]> = [
   ["script.post_load_text_injection", "single-page applications that render all their text after load"],
   ["script.exfil_beacon", "analytics, error reporting and advertising beacons"],
   ["script.binary_decoding", "media players, font loaders, compression libraries and WebAssembly loaders"],
+  ["script.self_installing_loader", "a service worker or worker bundle built with an AMD loader (workbox, rollup's off-main-thread plugin)"],
   ["supplychain.lifecycle_script", "native modules that download prebuilt binaries at install, or build tooling that runs a setup script"],
   ["supplychain.url_dependency", "forks pinned to a Git commit, private packages, or monorepo tarballs"],
   ["supplychain.offregistry_resolution", "a company's private registry or a registry mirror"],

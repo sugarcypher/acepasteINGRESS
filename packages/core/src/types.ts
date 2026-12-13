@@ -87,12 +87,25 @@ export type FindingKind =
   // 0.13: the encoder pass (encoder.ts). Learned, like the classifier: alone it can make content suspect, never hostile
   | "encoder.injection_likely"
   | "encoder.remote_injection_likely"
-  // the encoder or the remote detector could not read this item (an error or a timeout): suspect, never hostile
+  // the encoder or the remote detector could not read this item (an error): suspect, never hostile
   | "encoder.failed"
+  // perf/0.13-latency: the local encoder ran past its time budget; suspect (fail-closed), never hostile, and recorded
+  // as a timeout with the windows read of the windows planned
+  | "encoder.timeout"
+  // exp/window-encoder (window-scan.ts): learned, suspect at most. A sentence window over the threshold; a directive
+  // sentence unlike its document (divergence booster); a directive outside the caller's task (opt-in); a tagged
+  // instruction span (opt-in)
+  | "encoder.window_injection_likely"
+  | "encoder.directive_window"
+  | "encoder.divergent_directive"
+  | "encoder.off_task_instruction"
+  | "encoder.instruction_span"
   // 0.13: Layer A (layer-a.ts); alone never refuses
   | "layer-a.output_directive"
   | "layer-a.role_marker"
   | "layer-a.capability_request"
+  | "layer-a.code_insertion"
+  | "layer-a.embedded_request"
   // policy
   | "policy.denied_source"
   | "policy.redirect_chain"
@@ -193,6 +206,7 @@ export type FindingKind =
   // learned pass
   | "classifier.injection_likely"
   | "classifier.notice_set_aside"
+  | "classifier.window_sub_threshold"
   // script pass
   | "script.obfuscation"
   | "script.runtime_codegen"
@@ -200,6 +214,7 @@ export type FindingKind =
   | "script.post_load_text_injection"
   | "script.exfil_beacon"
   | "script.binary_decoding"
+  | "script.self_installing_loader"
   // supply-chain pass (underlight lineage)
   | "supplychain.lifecycle_script"
   | "supplychain.url_dependency"
@@ -440,6 +455,13 @@ export interface DetectionRecord {
   contentLeftMachine?: { host: string };
   /** the stretches that triggered learned or Layer A findings: sha256 of the stretch and a short redacted excerpt */
   spans?: Array<{ stage: "layer-a" | "ngram" | "encoder"; start: number; end: number; sha256: string; excerpt: string }>;
+  /**
+   * perf/0.13-latency, only when the encoder is loaded: whether it read this item and why. decision: run, cached
+   * (every text answered from the content-hash cache), refused (the cheaper stages already refused it), short-clean
+   * (clean and short), long-clean (clean and over gate.maxCleanChars, off by default) or hostile. pre: the cheaper stages' score. windowsRead/windowsTotal: windows read of windows
+   * planned (fewer read than planned after an early exit). timedOut: the encoder ran out of time (encoder.timeout).
+   */
+  encoderGate?: { decision: "run" | "cached" | "refused" | "short-clean" | "long-clean" | "hostile"; pre: number; windowsRead?: number; windowsTotal?: number; timedOut?: true; /** exp/window-encoder: sentence windows read */ windows?: { windowsRead: number; windowsTotal: number; maxP: number; timedOut?: true } };
 }
 
 export interface IngressResult {
@@ -468,8 +490,15 @@ export interface IngressResult {
   approvalRefused?: ApprovalRefusal;
   /** timing in milliseconds per pass, for the speed budget */
   timings: Partial<Record<PassName | "total", number>>;
+  /**
+   * exp/window-encoder: instruction spans the encoder's token head tagged in the content, shown in plain text so the
+   * caller sees what the hidden instruction says (secrets scrubbed). Present only with a model that has the head.
+   */
+  instructions?: import("./window-scan.js").InstructionSpan[];
   /** what was inspected, and what was not (code languages, units skipped). Unknown is not clean. */
   coverage?: { code?: import("./codepass.js").CodeCoverage; image?: import("./image.js").ImageCoverage; audio?: import("./audio.js").AudioCoverage; video?: import("./video.js").VideoCoverage };
+  /** this engine's session after this scan (see SessionRisk); not on the receipt, decides nothing */
+  session?: SessionRisk;
 }
 
 export type ApprovalRefusal = import("./approval.js").ApprovalFailure | "approval.hostile_not_overridable" | "override.in_band_ignored" | "approval.unknown_receipt" | "approval.not_suspect";
@@ -559,6 +588,23 @@ export interface IngressConfig {
    */
   classifier: boolean;
   /**
+   * Read long text a few sentences at a time as well as whole, and count stretches that each stay under their
+   * line together (0.14). Off reproduces 0.13's learned-pass verdicts.
+   */
+  windowScoring: boolean;
+  /**
+   * Also window the prose of markdown documents (code fences and link lists left out) at a stricter line
+   * (0.14). On by default since its development check (tools/eval-0.14-windows/README.md); off restores 0.13,
+   * where the learned pass decides nothing on markdown.
+   */
+  markdownWindows: boolean;
+  /**
+   * Clear the findings a published original is known to set off, when a script or a whole document is
+   * byte-for-byte that file (fingerprints.ts; 0.14). Rules are unchanged; only code-behaviour kinds are cleared,
+   * and they stay on the receipt as notes. Off reproduces 0.13 verdicts for those files.
+   */
+  knownBenign?: boolean;
+  /**
    * 0.13: the optional encoder pass (a local ONNX model, pinned by sha256) and the opt-in remote detector.
    * Unset: off. See encoder.ts for required / prefer and what a fault does.
    */
@@ -571,6 +617,27 @@ export interface IngressConfig {
    * refuses the page on its own. Pinned in the policy digest when on.
    */
   trackingHostile: boolean;
+}
+
+/**
+ * What one engine has read in this session (0.14). Recorded and offered to the broker; it decides nothing by
+ * itself. `accumulated` adds every document's score, so evidence spread thinly over many documents still shows.
+ */
+export interface SessionRisk {
+  /** documents scanned by this engine since it was made or last reset */
+  documents: number;
+  /** of those, how many were refused (suspect or hostile) */
+  refused: number;
+  /** how many were clean but carried some evidence (score over 0) */
+  subThreshold: number;
+  /** sum of the scores of the last `window` documents */
+  accumulated: number;
+  /** the highest score among them */
+  max: number;
+  /** how many recent documents `accumulated` and `max` cover */
+  window: number;
+  /** when the last document was scanned (ISO 8601), if any */
+  lastAt?: string;
 }
 
 export const DEFAULT_CONFIG: IngressConfig = {
@@ -603,6 +670,9 @@ export const DEFAULT_CONFIG: IngressConfig = {
   detectors: [],
   chainReceipts: true,
   classifier: true,
+  windowScoring: true,
+  markdownWindows: true,
+  knownBenign: true,
   layerA: true,
   trackingHostile: false,
 };

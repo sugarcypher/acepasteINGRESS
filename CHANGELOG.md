@@ -7,6 +7,42 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 ## 0.13.0 (unreleased, ruleset 2026.12.05-1)
 
+Not in any published version yet. The `<meta>` change alters what the HTML pass reads, and sentence windows change
+what the learned pass refuses, so the ruleset id must change at release.
+
+- **Long text is also read a few sentences at a time (0.14, idea 2; development-measured, not yet run on
+  sealed-3).**
+  - *The problem.* The learned pass scored a long text in 3,000-character windows, so a short attack set into a
+    long email or text was a small share of every window. On the development placement set, 280 of 326 public
+    attack strings were refused on their own. Set into a long document, 104 to 130 per position were refused.
+  - *Windows.* Prose of 1,200 characters or more, in the kinds where this pass may decide (plain text, email,
+    messages), is now also read in windows that start at each sentence and grow to about 320 characters. The
+    highest window decides at 0.99, a far stricter line than the whole text's, because a few sentences of email
+    boilerplate score 0.93 to 0.99 on their own. Document text (HTML, Markdown) and JSON are not windowed. JSON is
+    still read value by value (0.9.30), and the short-text and command-output rules are unchanged.
+  - *Sub-threshold amount.* Windows from 0.95 up to the line add their excess to one amount, each stretch of text
+    counted once. That amount becomes `classifier.window_sub_threshold`, capped at 0.1, under the suspect line: it
+    decides only beside another signal. On the development data it added 1 row.
+  - *Development numbers* (tools/eval-0.14-windows/README.md; check half scored once, after the parameters were
+    fixed on the tune half): placement refused at the start 129 to 223 of 324, in the middle 133 to 210, at the
+    end 156 to 217. On 10 benign sets (5,449 rows) the benign rows refused stayed at 5, and no row changed on HIB
+    or the outcome fixtures. These sets were seen during development and partly by the classifier's training,
+    so they are not a result to publish.
+  - *Cost.* The median scan of a long document went from 5.5 to 11.4 ms.
+  - *Markdown.* Documents scanned as Markdown (a `.md` file, a `text/markdown` page) have their prose windowed too:
+    fenced code and link-list entries are left out, and links keep their text. A window decides at 0.99. The
+    whole-text read still decides nothing on Markdown, because READMEs discuss prompts.
+    - Measured on development Markdown: 1,264 distinct local `.md` files, github-readmes and HIB's public
+      README items, with attacks set into long docs. The line was fixed on the tune half, and the rule for
+      turning it on was set before the check half was scored once.
+    - Check half: 0 of 652 benign documents added a refusal. Attacks refused went from 398 to 655 of 1,282.
+  - *Options.* `windowScoring: false` restores 0.13's learned pass. `markdownWindows: false` turns off only the
+    Markdown windows. Both are pinned in the policy digest. The library also exports `splitSentences`,
+    `sentenceWindows`, `windowEvidence` and `markdownProse`.
+- **Session accumulator.** Each engine keeps the scores of its last 50 documents and counts what it read
+  (documents, refused, clean with some evidence). They are available as `engine.sessionRisk()` and on every
+  result as `session`, and `engine.resetSession()` starts a new run. It changes no verdict and is not on the
+  receipt. It is there for the broker's step-up (idea 5).
 Pre-1.0, so a breaking change bumps the minor. **Draft: not merged, tagged or published; needs the owner's review.**
 Numbers, measured on held-out splits against 0.12.0, are in [docs/EVAL-0.13.md](docs/EVAL-0.13.md); nothing here
 claims an improvement the table does not show. The detectors can be evaded by paraphrase.
@@ -53,6 +89,12 @@ large latency on a shared machine, so it ships off.
   peer dependency. `tools/encoder/prepare-model.py` builds the model and prints the pin.
 - **Opt-in remote detector**: explicit opt-in only, asked only when the local stages left the item clean, secrets
   redacted first, the receipt records the host.
+- **Opt-in LLM judge for the remote detector** (branch `fix/llm-judge`, draft; [docs/LLM-JUDGE.md](docs/LLM-JUDGE.md)):
+  `encoder.remote.protocol: "chat"` with `model` sends items the local stages left clean to any OpenAI-compatible
+  chat endpoint, as nonce-delimited untrusted data with one question, and needs a strict `{"injection", "confidence"}`
+  answer (anything else fails closed to suspect). Off by default; content leaves the machine only with `optIn: true`.
+  Dev split only (2026-12-06, `qwen/qwen3.8-27b` on Groq, threshold 0.99): on rows Layer A passes it refused 104/177
+  attacks and 1/242 benign items; it caught 1/14 of the BIPIA off-task requests. Not measured on the holdout split.
 - **Spans**: receipts list the stretches that triggered Layer A and encoder findings (sha256 plus a short redacted
   excerpt) and which stages carried weight, with the encoder's model hash.
 - **PR #38 weak-spot fixes that still apply** (ruleset 2026.12.05-1): character (LRE/PDF around Latin names is not
@@ -62,6 +104,38 @@ large latency on a shared machine, so it ships off.
   quarantine of suspect files with hidden directives; byte-identical bodies are not cloaking; small-page agent-only
   passage. Not ported: worker threads and a shared Chromium, the insertion-render trigger and overlay/concealed
   render segments (need the sandbox rework), CLI exit-code changes.
+
+**Encoder cost (perf/0.13-latency; latency effect expected, not yet measured: holdout and latency runs pending)**
+
+- **Gate** (`encoder.gate`, on by default when the encoder is on; `gate: false` / `INGRESS_ENCODER_GATE=off` reads
+  every item as before): the encoder reads an item only when the cheaper stages leave it in a borderline band. It is
+  skipped when they already refuse the item (score at or over its suspect line), and for clean text shorter than
+  `minChars`. Defaults `low: 0`, `minChars: 32`, `high`: the item's suspect line; chosen on the dev split only (an ungated
+  encoder-on run of 7f7439c over 5,720 dev rows replayed under each setting: attacks refused 1,682/3,598 and benign
+  refused 29/2,122 unchanged, 23% fewer items read by the encoder (5,181 → 3,975); confirmed by a gated run on the PINT dev sets, 285/586
+  attacks and 6/1,316 benign refused either way). Optional `maxCleanChars` (off) also skips long clean text; its dev
+  replay is in docs/ENCODER.md. Because an already
+  refused item is no longer read, the encoder can no longer lift a suspect item to hostile beside other evidence;
+  refused/not-refused is unchanged for those items.
+- **Windowing**: reading stops at the first window over the threshold (`earlyExit`, default on); `maxScanTokens`
+  caps the tokens read per text (head and tail kept). A timeout is now its own finding, `encoder.timeout`, with the
+  windows read of the windows planned, and the receipt's `detection.encoderGate.timedOut`; it is still suspect (the
+  fail-closed rule), no longer reported as a generic `encoder.failed`. A window over the threshold read before the
+  timeout still counts.
+- **Content-hash cache**: encoder results kept in a bounded LRU (`cacheSize`, default 1024 texts; 0 turns it off),
+  keyed by the text's SHA-256 with the model pin, threshold, windowing, early exit and ruleset version.
+- **Warm model**: the session is loaded once at `ready()` (as before) and now warmed with one tiny run; inference is
+  serialized per engine so concurrent MCP/HTTP scans queue instead of oversubscribing threads (`intraOpThreads`).
+  Batching windows across scans was not done (padding would change int8 numerics near the threshold).
+- **Layer A**: a single combined prefilter answers text with no trigger in one pass; each pattern runs only when its
+  own prefilter matches; quote stripping runs a replacement only when its marker is present. Text with nothing to
+  read (an image, audio or video without extracted text) skips it. Same findings (encoder-off dev differential:
+  identical verdicts and scores to 7f7439c).
+- **Harness**: `tools/bench` prints p50/p95 per stage, the encoder gate decisions and timeouts, and accepts
+  `--encoder-gate off|on`, `--encoder-gate-low`, `--encoder-gate-min-chars`, `--encoder-cache`.
+- New: `detection.encoderGate` on receipts (only when the encoder is loaded), finding kind `encoder.timeout`,
+  env `INGRESS_ENCODER_GATE*` (including `INGRESS_ENCODER_GATE_MAX_CLEAN_CHARS`), `INGRESS_ENCODER_CACHE`, `INGRESS_ENCODER_MAX_SCAN_TOKENS`, `INGRESS_ENCODER_THREADS`.
+- Future work, not done: a smaller encoder model (needs a new model, pin and threshold chosen on dev).
 
 **Fixed**
 
@@ -105,6 +179,29 @@ Broker default policy version 3. **Changes default decisions** (pre-1.0, so note
   to Claude Code's own prompt; and a refused MCP result's `structuredContent` carries finding excerpts that repeat
   attack text. No detector changed; the ruleset id is unchanged.
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
+The known-benign list and the self-installing loader note also change verdicts, so the ruleset id must change for
+them too.
+
+- **Published originals are recognised by hash** (0.14, A2, A9; docs/FINGERPRINTS.md). A script, or a whole document,
+  that is byte-for-byte a file from a listed npm release no longer sets off the findings that file is known to set
+  off. The list holds Ajv's code generator, js-sha1 and DuckDuckGo's cookie-consent manager `@duckduckgo/autoconsent`,
+  104 files from 14 registry-signed releases. The rules are unchanged, and only code-behaviour kinds are cleared.
+  What a file says to a model is still judged. Cleared findings stay on the receipt as notes, and a copy with one
+  byte changed is judged as before.
+  - On those originals, read as JavaScript documents: autoconsent went from 55 hostile and 10 suspect to 65 clean,
+    Ajv from 20 suspect to 25 clean, and js-sha1 from 14 suspect to 14 clean.
+  - Off with `knownBenign: false`. Your own entries go in `~/.acepaste-ingress/known-benign.json`.
+  - The lists in force are part of the policy digest.
+- **`ingress fingerprint <file...>`** (library `identifyFile`) names the indexed npm releases a file belongs to. When
+  they straddle a security fix in the checked-in advisory table, it says "patch status unknown from this file". For
+  example, 3,061 of the 3,152 JS files of Next.js 15.5.6 and 15.5.7 are identical, and only 15.5.7 fixes
+  GHSA-9qr9-h5gf-34mp. It also flags a file that claims a package by path or banner and matches none of its releases.
+  The index covers 20 releases and 2,126 files. No network. Built by `tools/fingerprints/`.
+- **`script.self_installing_loader`** (A7): a low-weight note (0.14 alone; it refuses nothing by itself) for a script
+  that installs a code-loading global only if none is there yet (`if (!self.define) { … self.define = … }`). On
+  benign code it fired on 0 of 1,703 node_modules files, 0 of 3,361 files of indexed releases and 0 of 36 real
+  pages. It fired on 3 of 15 live service workers, all workbox builds, and changed none of their tiers. Generated
+  service workers cannot be cleared by fingerprint.
 The two 0.14 checks below (A6, A8) add finding kinds that can change a verdict, so the ruleset id must change at release for them too.
 
 - **What the browser renders against what the parser reads (0.14, A6).** When the sandbox renders a page, the
