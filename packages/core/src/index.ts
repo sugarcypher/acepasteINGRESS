@@ -6,6 +6,8 @@ export { jsonDepth } from "./engine.js";
 export { FileVerdictMemory, MemoryVerdictMemory } from "./verdict-memory.js";
 export type { VerdictMemory, HostVerdict } from "./verdict-memory.js";
 export { sanitizeLine, needsSanitizing } from "./sanitize.js";
+export { checkLatestVersion, readLatestCache, compareVersions, gateAdvisories, receiptAdvisories, UPDATE_CACHE_FILE, type Advisory, type LatestVersion } from "./advisories.js";
+export { sweepProjects, findArgs, isSweepTarget, sweepKind, SWEEP_PRUNE, SWEEP_NAMES, type SweepResult, type FindRunner } from "./audit-sweep.js";
 export { signApproval, verifyApproval, parseApproval, approvalDigest, canonicalApproval, generateApprovalKeys, MemoryApprovalLedger, FileApprovalLedger, overrideModeFromEnv, approvalKeysFromEnv, MAX_APPROVAL_TTL_MS } from "./approval.js";
 export type { ApprovalRecord, ApprovalScope, ApprovalLedger, ApprovalFailure, ApprovalCheck, SignApprovalInput } from "./approval.js";
 export type { EngineDeps, IngressOptions, AssembledResult } from "./engine.js";
@@ -116,6 +118,8 @@ export type { OutcheckOptions, OutcheckResult, OutcheckFinding, OutputElement, E
 export { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parsePkgArg, parseInstallCommands, similarPopular, editDistance, normalizePypi, pkgcheckHookReply, PKGCHECK_REGISTRIES } from "./pkgcheck.js";
 export type { PkgSpec, PkgReport, PkgFinding, PkgCheckOptions, PkgFetch, PkgGate, PkgSeverity, Ecosystem, InstallCommand } from "./pkgcheck.js";
 export { NPM_TOP, PYPI_TOP } from "./pkgcheck-top.js";
+export { lockcheck, formatLockcheck, parseLockcheckArgs, findLockfiles, parsePackageLock, parsePnpmLock, parseYarnLock, parseRequirements, parsePoetryLock, readNodeModules, readPnpmStore, findSitePackages, readSitePackages, verifyRecord, compareSemver, comparePep440, satisfiesPep440, osvAffects, loadOsvDb } from "./lockcheck.js";
+export type { LockEntry, Installed, LockFinding, LockfileReport, LockcheckReport, LockcheckOptions, LockcheckArgs, LockFetch, OsvRecord } from "./lockcheck.js";
 export { sessionExfilContext } from "./agent-hooks.js";
 export { toolDefinitionText, toolDefinitionItems, reviewToolDefinitions, heldDescription, confirmServerTools, describeServerTools } from "./tooldefs.js";
 export type { ToolDefinition, ToolHold, ToolReview, ServerToolReview, DefinitionGate } from "./tooldefs.js";

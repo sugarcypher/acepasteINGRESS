@@ -1,8 +1,8 @@
 # Changelog
 
-Every change bumps the version of all three packages together: the patch for fixes, the minor for new features
-(0.10.0). The ruleset id changes only when a detector's
-behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
+Changes collect under "Unreleased" until a release. Each release bumps the version of all three packages together:
+the patch for a release of fixes only, the minor for one with new features (0.10.0). The ruleset id changes, at
+release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
 ## Unreleased
@@ -51,6 +51,35 @@ Not in any published version yet. The `<meta>` change alters what the HTML pass 
     modelcontextprotocol.io when links were read there.
   - *Checked.* Core tests 688 of 688. The 36 live benign pages in tools/pages: the same verdicts as main (29 clean,
     6 suspect, 1 unreachable). GovExec and Route Fifty: hostile to clean 0.22, with the tracking pixel on the receipt.
+- **`ingress pkgcheck` says who stands behind a release** (PLAN-0.14 Addendum 2, A3).
+  - npm: the maintainer count, the account that published the version, and whether it carries provenance.
+  - A version published by someone who never published or maintained the package before, or a package whose earlier maintainers are all gone, is a change of hands: review on its own. It is high, and the PreToolUse hook asks you, when the same release adds an install script, drops provenance, or comes from an account with no npm activity before the last 30 days.
+  - Provenance that the release before had and this one lacks is review, on npm and PyPI. On PyPI a release built by a different trusted publisher than the one before is review.
+  - npm does not publish account creation dates, so the age is a lower bound from the registry's search, and it is looked up only for packages that are new or changed hands. PyPI's API names no maintainers or uploaders; the report says so.
+  - Content verdicts are unchanged. The tests use recorded registry answers. The change-of-hands fixture is modelled on the owner's example (@surma to @trickfilm400, believed to be `@surma/rollup-plugin-off-main-thread`) and was not checked against the live registry.
+- **`ingress lockcheck [dir]`** (A4) compares lockfiles with what is installed. It reads package-lock, shrinkwrap, yarn (classic and berry), pnpm, `requirements*.txt` and poetry lockfiles, and checks them against node_modules, pnpm's `.pnpm` store and the Python environment.
+  - It reports version drift, missing and extra packages, and unpinned requirements.
+  - Hash mismatches against npm's and pnpm's own record of what they installed are high. A pnpm tree installed from a different lockfile is also flagged.
+  - `--verify-records` hashes installed Python files against their RECORD.
+  - Known vulnerabilities come from `--osv` (api.osv.dev) or `--osv-db=<dir>` (offline). Without one of those flags lockcheck makes no network request.
+  - A read-only run on two of the owner's projects found arttra's venv drifted from `requirements-build.txt`: Pillow 12.2.0 installed where 13.0.0 is pinned, and numpy and opencv-python-headless missing. The psifiles tree matched its pnpm lockfile on 2026-12-12; its node_modules had been reinstalled the evening before.
+- **Receipts and status say when the gate is out of date or the sandbox is off.** `ingress_status` (MCP) and the
+  new `GET /v1/status` (HTTP service) report the running version, the published version, the sandbox mode and
+  plain advisories. The published version is looked up only by those status calls, at most once a day, and cached
+  in the state folder (`latest-version.json`); `INGRESS_UPDATE_CHECK=off` turns the lookup off. A scan never looks
+  it up. Receipts carry `advisories` (`engine-out-of-date:<version>`, `sandbox-off`) from the cached answer, and
+  the envelope's receipt line says "(out of date: … is published)" or "(sandbox off)". The field is left out when
+  there is nothing to say, so older receipts verify unchanged. No verdict changes. Library: `checkLatestVersion`,
+  `gateAdvisories`, `engine.advisories()`, `engine.setLatestKnownVersion()`.
+- **The environment audit sweeps project folders, with `find`.** It used to read only fixed paths in the home
+  folder. Now it also walks the home folder (depth 6; Library, node_modules, .git, caches and media libraries
+  skipped) for the files agents load from a project: `.mcp.json`, `.claude/settings.json` and
+  `settings.local.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `CLAUDE.md`,
+  `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.env`, `.envrc`. Servers, hooks and base-URL
+  overrides in them are reported like the home-level ones, and instruction files go through the gate. The walk
+  uses `find`, never Spotlight: Spotlight does not index `~/Developer`, where code lives. On the author's Mac it
+  took 1.2 s and found 57 files, 12 of them under `~/Developer`. On Windows the folders are walked in-process.
+  Library: `sweepProjects`; audit options `sweep`, `sweepRoots`.
 
 - **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
   JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
