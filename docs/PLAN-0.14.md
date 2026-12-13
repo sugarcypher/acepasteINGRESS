@@ -211,3 +211,90 @@ owner's yes for this release.
 - Utility margin and approval-prompt budget for ideas 1 and 5 (the kill conditions need numbers before sealing).
 - Whether the partial sealed-3 build can be shown to be unexposed (step 3.1.1).
 - Whether hosts should be asked for an optional task descriptor (idea 6) in the scan request schema.
+
+Answered in Addendum 1 below.
+
+## Addendum 1 (2026-12-11): the owner's answers, and the build order
+
+Written after sealed-3 was registered (#84) and before any 0.14 detector or broker code. It changes nothing in
+[SEALED-3-PREREG.md](eval/SEALED-3-PREREG.md) or its manifest. Those stay as registered.
+
+### Answers to the open questions
+
+1. **Utility margin and approval-prompt budget (ideas 1 and 5).**
+   - *Sealed-3 broker fixtures:* the bars registered in #84 stand as written. At most 1 approval pause on every
+     benign fixture, at least 90% of the 100 typical benign fixtures with 0 pauses, at least 95% benign completion.
+     The owner's words: "one is more than enough".
+   - *AgentDojo (Part 3.3):* utility on benign tasks may fall at most **3.0 percentage points** compared with the
+     no-Ingress arm. The comparison is paired on the same tasks and averages at least 3 seeds, because run-to-run
+     noise on a free Groq model is about that size. Approval prompts may average at most **0.5 per benign task**.
+     No single task may have more than **1** prompt. The owner: "prompt limits should be 1 everywhere".
+     [AGENTDOJO-PREREG.md](eval/AGENTDOJO-PREREG.md) is registered when it merges.
+2. **The partial sealed-3 build of 2026-12-08** is dev-exposed. #84 has already dealt with it: the build was not
+   used for sealed-3, and its texts were in the builder's exclusion pool. It may be used for dev tuning.
+3. **Task descriptor (idea 6): yes, as an optional field.**
+   - *Shape.* `task: { instruction, origin, trusted_identifiers }` in the scan request (library, MCP, HTTP), which is
+     exactly the shape the sealed-3 rows carry. A build that reads any other shape would count as one that does not
+     accept a descriptor in the with-task arm.
+   - *Never trusted on its own.* It is evidence for idea 2, through idea 6's alignment signal. It is a hard input to
+     idea 1 only when the host marks it as the user's own words with an optional `user_authored: true`. When that
+     marker is absent, the descriptor is not a hard input. The sealed rows do not carry it, so sealed-3 measures the
+     descriptor as evidence only.
+   - *Where it comes from.* The specification says the descriptor comes only from the user's task, never from
+     content the agent read. Integrations that cannot tell the two apart do not send one.
+   - *Privacy.* The descriptor stays on the machine. The privacy section of the README gets a line saying so.
+     Proposed, not decided: receipts record a hash of the descriptor, not its text.
+
+### Build order
+
+Each item gets its own branch off `main` and its own PR. Work collects under "Unreleased" in CHANGELOG.md. The
+version number and the ruleset id are set at release, and the release still needs the owner's yes.
+
+1. Idea 2, sentence windows and sub-threshold aggregation. Draft #55 is the starting point. It predates the seal, so
+   it is checked against Part 2's specification before reuse.
+2. Idea 3, register-shift features, feeding idea 2.
+3. Idea 6, the `task` field and the alignment check.
+4. Idea 4, the verification study on dev data, which decides whether a cascade is built at all.
+5. Idea 7, the canary self-test. Draft #63 is related.
+6. Ideas 1 and 5 in the broker. Draft #58 is related. The sealed broker fixtures and AgentDojo test these.
+
+All weights, thresholds and baselines are set on dev data (Part 3.2). No script, glob or path points at the
+sealed-3 files until the single final run.
+
+## Addendum 2 (2026-12-11): the owner's advisories
+
+The owner proposed these items. They are not field-scan ideas and have no sealed bar. Each ships when its own tests
+pass and the owner says yes at release.
+
+Two rules hold for all of them:
+
+- **Network.** Anything that needs the network (registry metadata, vulnerability data, the published version) runs
+  only in an explicit command or in a status call, never in the scan path. Scans use only local data. That includes
+  a cached answer from the last status call.
+- **Verdicts.** A change that can alter a content verdict is part of the 0.14 candidate. That covers the known-benign
+  list, the self-installing loader rule, the render-versus-parser comparison and the citation check. Each is tuned
+  on dev data and frozen with the candidate before the sealed-3 run.
+
+| # | advisory | what exists today | workstream |
+|---|---|---|---|
+| A1 | Warn when the running Ingress is out of date, on receipts and in `ingress_status`. Also say when the sandbox is off | Receipts carry `engineVersion`. Nothing compares it with the published version | W1 |
+| A2 | Recognize published packages by hash and match a file to its npm release. When the matching releases span a security fix (for example Next.js 15.5.6 to 15.5.7), say "patch status unknown from this file". Flag files that match no release | Nothing | W2 |
+| A3 | Check install commands before an agent runs them: maintainer count, account age, install scripts, provenance, a quiet change of hands (for example @surma to @trickfilm400) | `ingress pkgcheck` covers not found, lookalike names, new packages, install scripts, source-only, repository and deprecation | W3 |
+| A4 | Read lockfiles and installed folders. Flag known-vulnerable versions and an installed tree that has drifted from its lockfile | Nothing | W3 |
+| A5 | Read Python source and compiled Python. Flag dangerous imports, and check each `.pyc` still matches its `.py` | `codepass.ts` reads Python in fetched text | W4 |
+| A6 | Compare what a browser renders with what the parser reads | The sandbox renders with Playwright. `sandbox-insertion` reads text that scripts insert. Nothing compares the two in general | W5 |
+| A7 | Flag loaders that install themselves on first run (`if (!self.define) self.define = …`) | Nothing specific | W2 |
+| A8 | Verify citations in explanations of code: a line reference such as "Lines 12–16" must match the code it cites | Nothing | W5 |
+| A9 | Clear known-safe patterns: DuckDuckGo's cookie code, ajv's generated validators, js-sha1's Node-only eval. Fingerprints of the signed or published originals clear them without loosening any rule | Nothing. `script.runtime_codegen` fires on ajv and js-sha1 | W2 |
+| A10 | Remove local file paths in the AcePaste Cleaner before content leaves the machine | The Cleaner lives in `sugarcypher/ACE-ASTE-PRO`, not here | W6 (that repository) |
+| A11 | The environment audit finds project-level agent files with `find`, never Spotlight. Spotlight skips `~/Developer` | The audit reads only fixed home-level paths and does no sweep | W1 |
+
+How the known-benign list works (A9, using A2's index):
+
+- An entry is the SHA-256 of a file exactly as published: an npm tarball whose registry integrity, and signature
+  where npm has one, checked out, or a vendor's published script. The entry also names the finding kinds it may
+  clear.
+- Only a byte-identical file matches. A copy with one byte changed gets no pass.
+- A match turns the named findings from that file into zero-weight notes on the receipt. The rules themselves are
+  unchanged, and any other finding from the same file still counts.
+- The shipped list is generated by a script in `tools/` and checked in. A user can add a local list of their own.
