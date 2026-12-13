@@ -2,7 +2,7 @@
 
 > Part of the [AcePaste Ingress](../README.md) documentation. Everything the README summarises: the passes, verdicts, receipts, every MCP tool and environment variable, the HTTP service, the library, the policy file, the cloaking check, hardening, and building from source. The CLI tools have their own page: [TOOLS.md](TOOLS.md).
 
-Contents: [Principle](#principle) · [Verdict policy](#verdict-policy) · [Receipts](#receipts) · [How the cloaking check works](#how-the-cloaking-check-works) · [Hardening](#hardening) · [As a Model Context Protocol server](#as-a-model-context-protocol-server) · [As the metered HTTP service](#as-the-metered-http-service) · [As a library, with the taint guard](#as-a-library-with-the-taint-guard) · [Custom detectors](#custom-detectors-plugins) · [Policy file](#policy-file) · [Run from source](#run) · [Layout](#layout) · [Two halves: the gate and underlight](#two-halves-the-gate-and-underlight)
+Contents: [Principle](#principle) · [Verdict policy](#verdict-policy) · [Receipts](#receipts) · [How the cloaking check works](#how-the-cloaking-check-works) · [Hardening](#hardening) · [As a Model Context Protocol server](#as-a-model-context-protocol-server) · [As the metered HTTP service](#as-the-metered-http-service) · [As a library, with taint tracking](#as-a-library-with-taint-tracking) · [Custom detectors](#custom-detectors-plugins) · [Policy file](#policy-file) · [Run from source](#run) · [Layout](#layout) · [Two halves: the gate and underlight](#two-halves-the-gate-and-underlight)
 
 ## Principle
 
@@ -39,7 +39,30 @@ Every verdict issues a versioned, hash-chained receipt, signed when a key is con
 
 **Public-key receipts (Kith & Revere lineage).** With `INGRESS_SIGNING_PRIVATE_KEY_FILE` set, receipts are signed with ECDSA P-256. Anyone holding the public key (served at `GET /v1/public-key`) can verify a receipt; nobody without the private key can forge one. With only the shared-secret `INGRESS_SIGNING_KEY` (HMAC), whoever can verify can also forge, which is why the audit tier should run on the key pair. `ingress --keygen` prints a new pair; `INGRESS_VERIFY_PUBLIC_KEY=pub.pem ingress --verify < receipt.json` checks one offline.
 
-**Evidence model (Kith & Revere lineage).** A finding is a conclusion, never a fact: each is labeled `inference` or, when its confidence is in the low band, `hypothesis`; carries a confidence band (high at 0.8 and above, medium at 0.5, low below); cites its artifact by digest (the excerpt it matched, or the whole body); and states the benign explanation a reviewer should rule out (`altExplanation`). The envelope the model sees prints the class beside each finding. Each receipt also carries `acepasteInvisibleCount`, the hostile-invisible tally computed from the shared AcePaste alphabet, so a gate verdict and an AcePaste extension scan of the same bytes agree by construction. `IngressEngine.verifyReceipt(receipt, key)` checks the digest and signature; tampering is detected. This is the audit artifact the enterprise tier sells.
+**Evidence model (Kith & Revere lineage).** A finding is a conclusion, never a fact: each is labeled `inference` or, when its confidence is in the low band, `hypothesis`; carries a confidence band (high at 0.8 and above, medium at 0.5, low below); cites its artifact by digest (the excerpt it matched, or the whole body); and states the benign explanation a reviewer should rule out (`altExplanation`). The envelope the model sees prints the class beside each finding. Each receipt also carries `acepasteInvisibleCount`, the hostile-invisible tally computed from the shared AcePaste alphabet, so a gate verdict and an AcePaste extension scan of the same bytes agree by construction. `IngressEngine.verifyReceipt(receipt, key)` checks the digest and signature; an edited receipt is detected, and `verifyChain` shows one deleted from the middle of a run. Deleting the newest receipts (the tail) is detected only against an anchor kept off the machine (see [Anchoring the chain head](#anchoring-the-chain-head)); receipts issued after the newest such anchor can still be deleted without a trace. A signature only helps if the private key is kept off the machine being audited. This is the audit artifact the enterprise tier sells.
+
+
+### Anchoring the chain head
+
+_Since 0.13.0._
+
+Each receipt names the digest of the one before it, so an edited receipt or one removed from the middle of a run shows in `verifyChain`. Removing the newest receipts leaves a shorter run that is still a valid chain. An anchor records the head so that a later check can tell.
+
+```sh
+# write the head of the run (digest, count, first digest, time), signed when INGRESS_SIGNING_PRIVATE_KEY_FILE
+# (ECDSA) or INGRESS_SIGNING_KEY (HMAC) is set
+ingress anchor --out=anchor-2026-12-09.json --note="weekly, copied to the backup drive" < receipts.jsonl
+
+# optional: hand it to a command you choose (it gets the anchor JSON on stdin); nothing is sent anywhere by default
+ingress anchor --anchor-cmd='ssh backup "cat >> ingress-anchors.jsonl"' < receipts.jsonl
+
+# later: does the run still reach that head?
+ingress --verify-chain --anchor=anchor-2026-12-09.json < receipts.jsonl
+```
+
+`--verify-chain --anchor` reports one of: `contains` (the anchored head is in the run; receipts after it are counted as newer and are not covered), `shorter` (the run ends before the anchored head: receipts were removed from the end, or this is an older copy of the log), or `diverges` (the head is missing and the run continues past its time, or the head sits at a different position in the same run). Anything but `contains` exits 1. The head is found by digest, so a log whose oldest receipts were pruned by retention still matches. The anchor's own digest and signature are checked too (`INGRESS_VERIFY_PUBLIC_KEY`, `--keyring`, or `INGRESS_SIGNING_KEY` for HMAC). Library: `exportAnchor`, `verifyAnchor`, `checkAgainstAnchor`, or `IngressEngine.verifyChain(receipts, key, { anchor })`.
+
+Limits. An anchor helps only if a copy is kept where the audited machine cannot change it: another machine, a printout, a message to yourself. Receipts issued after your newest off-machine anchor can still be removed without a trace, so make anchors as often as that gap matters to you. A signature on the anchor says which key made it; if that key lives on the audited machine, whoever controls the machine can sign a new one. An anchor does not say when it existed to anyone but you. For third-party proof of time, timestamp the anchor file with an RFC 3161 timestamp authority (for example `openssl ts -query -data anchor.json -sha256 -cert -out anchor.tsq`, then send the query to a TSA of your choice) or with OpenTimestamps (`ots stamp anchor.json`). Ingress does neither for you and makes no network calls for anchoring.
 
 ## How the cloaking check works
 
@@ -53,7 +76,7 @@ Every URL fetch is made twice and the two copies compared.
 - **Error pages are not pages.** If the AI fetcher gets an error status, the result is `unreachable`, not an attack; if only the browser fetch fails, the page is still judged and the receipt records that the comparison was skipped. The same holds for a stand-in served with a success status: a short page that says what bot challenges, block notices and "turn on JavaScript" stubs say. Served to the AI fetcher it is `unreachable`; served to the browser fetch it is a skipped comparison.
 - **Reading the browser's copy instead is your choice (0.9.25, off by default).** With `INGRESS_CHALLENGED_FETCH=browser-view` (or `challengedFetch` in the config or policy file), when the AI fetcher gets a stand-in and the browser fetch got a real page, the browser's copy is judged by every pass and delivered, with `acquire.browser_view_used` on the receipt saying which copy it is. There is no second copy to compare it with, so the cloaking pass does not run on it. It is off by default because it reads a page the site declined to give an AI fetcher: whether that is acceptable for the sites you read is yours to decide, not the gate's. A page that instructs only the AI fetcher is refused as cloaking before any of this applies.
 
-What it cannot see: a site that verifies AI fetchers by their published IP ranges serves the gate the human page under any user agent, and a site that profiles the client deeply enough will tell the plain HTTP fetch from a person. The browser fetch and a separate network narrow that gap; they do not close it.
+What it cannot see: a site that verifies AI fetchers by their published IP ranges serves the gate the human page under any user agent, and a site that profiles the client deeply enough will tell the plain HTTP fetch from a person. The same goes for cloaking keyed on TLS fingerprint, timing or JavaScript. The two fetches catch sites that serve agents different content by user agent; the browser fetch and a separate network narrow the rest of the gap, they do not close it.
 
 ## Hardening
 
@@ -116,25 +139,26 @@ Limits, plainly: the broker enforces only on calls routed through it; a tool the
 ## As the metered HTTP service
 
 ```sh
-PORT=8787 INGRESS_KEYS="key1:acme,key2:globex" INGRESS_SIGNING_PRIVATE_KEY_FILE=ingress-private.pem INGRESS_FEED_FILE=feed.jsonl INGRESS_RECEIPTS_FILE=receipts.jsonl node packages/http/dist/server.js
+# keys.json (chmod 600): {"<key 1>": {"name": "acme"}, "<key 2>": {"name": "globex", "rpm": 120, "daily": 20000}}
+PORT=8787 INGRESS_KEYS_FILE=keys.json INGRESS_SIGNING_PRIVATE_KEY_FILE=ingress-private.pem INGRESS_FEED_FILE=feed.jsonl INGRESS_RECEIPTS_FILE=receipts.jsonl node packages/http/dist/server.js
 ```
 
-Endpoints: `POST /v1/fetch`, `POST /v1/scan`, `POST /v1/verify`; `GET /v1/feed` (public); `GET /v1/receipts`, `/v1/receipts/export`, `/v1/receipts/stats` (the caller's own audit log); `GET /v1/public-key` (public; the key that verifies this instance's receipts); `GET /healthz`; `GET /` (the live attack feed page), `GET /console` (the audit console). Bearer-key auth (`INGRESS_KEYS` or `INGRESS_KEYS_FILE` with per-key rpm/daily limits); audit reads do not consume the scan quota; refused verdicts return HTTP 422.
+Endpoints: `POST /v1/fetch`, `POST /v1/scan`, `POST /v1/verify`; `GET /v1/feed` (public); `GET /v1/receipts`, `/v1/receipts/export`, `/v1/receipts/stats` (the caller's own audit log); `GET /v1/public-key` (public; the key that verifies this instance's receipts); `GET /healthz`; `GET /` (the live attack feed page), `GET /console` (the audit console). Bearer-key auth (`INGRESS_KEYS_FILE` with per-key rpm/daily limits, preferred; `INGRESS_KEYS` also works but puts the keys in the environment and your shell history); audit reads do not consume the scan quota; refused verdicts return HTTP 422.
 
 **The audit plane is what the hosted tier sells.** The code is public under the licence in [LICENSE](../LICENSE); customers pay for the hosted, retained, supported version. Every verdict's signed receipt is stored, scoped to the API key that produced it, and searchable by URL, host, tier, kind and time; exportable as a JSON download; retained per `INGRESS_RETENTION_DAYS`. This is the record an enterprise security review asks for — proof of what untrusted content its agents ingested and what the gate did about it. The store is an append-only file behind a `ReceiptStore` interface; swap it for Postgres/ClickHouse for volume. The public feed shows attacks found on public web pages: attacking host, finding kinds, payload excerpts (credentials redacted) and outbound hosts. Text a customer submits through `/v1/scan`, and pages on private hosts, never appear in it. With `INGRESS_FEED_FILE` set the feed survives restarts.
 
 **Deploy:** `Dockerfile` and `DEPLOY.md` stand up a single small host. The public instance runs with the sandbox off (no Chromium shipped); the paid/self-hosted tier turns `INGRESS_SANDBOX=escalate` on. `LAUNCH.md` has the launch copy and the MCP install snippet.
 
-## As a library, with the taint guard
+## As a library, with taint tracking
 
 ```ts
 import { IngressEngine, createTaintGuard } from "@acepaste/ingress";
 const ingress = new IngressEngine({ signingKey: process.env.KEY });
-const guard = createTaintGuard();
+const taint = createTaintGuard();
 const r = await ingress.fetch("https://example.com/doc");
-guard.ingest(r);
+taint.ingest(r);
 model.push(r.envelope);                 // hand the envelope to the model verbatim
-if (!guard.allow("send_email")) { /* ask the human, then guard.confirm() */ }
+if (!taint.allow("send_email")) { /* ask the human, then taint.confirm() */ }
 ```
 
 ## Custom detectors (plugins)
@@ -181,7 +205,7 @@ The browser sandbox needs a Chromium binary. Playwright is an optional dependenc
 ## Layout
 
 ```
-packages/core   engine, passes, normalizer, taint guard, policy loader, CLI   @acepaste/ingress
+packages/core   engine, passes, normalizer, taint tracking, policy loader, CLI   @acepaste/ingress
 packages/mcp    Model Context Protocol server                                 @acepaste/ingress-mcp
 packages/http   metered HTTP service, public attack feed, audit console        @acepaste/ingress-http
 packages/core/eval   attack + benign + ambiguous corpus and the harness

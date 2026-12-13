@@ -8,12 +8,18 @@
  * ingress --approval=a.json ...     release a suspect verdict with an out-of-band approval record (see `ingress approve`)
  * ingress approve (--receipt-file r.json | --receipt <digest> [--raw-digest <sha256> --url <url>]) --reason "..." --approver <name> [--ttl 600]
  *                                   sign a single-use approval (INGRESS_APPROVAL_PRIVATE_KEY_FILE or INGRESS_APPROVAL_KEY); run it where the agent cannot
- * ingress approval-keygen           print a new ECDSA P-256 key pair for signing approvals (engine side: INGRESS_APPROVAL_PUBLIC_KEY_FILE)
+ * ingress approval-keygen [--key-dir=DIR] [--print-private] [--json]
+ *                                   write a new ECDSA P-256 approval key pair: approval-<keyId>.key (0600, the person's) and .pub
+ *                                   (engine side: INGRESS_APPROVAL_PUBLIC_KEY_FILE) in the key folder. Prints only keyId and paths.
  * ingress --sandbox=always|escalate|off
  * ingress --policy=file.json
  * ingress --verify < receipt.json   verify a receipt's digest and signature (INGRESS_VERIFY_PUBLIC_KEY=file.pem for ECDSA, INGRESS_SIGNING_KEY for HMAC);
  *                                   a JSON array (or JSON lines) is verified as a chain, including each v4 release against the suspect receipt it overrides
- * ingress --verify-chain [--json] < receipts.jsonl   walk previous->digest links; report the first break, unsigned receipts, key ids, ruleset and policy versions
+ * ingress --verify-chain [--json] [--anchor=anchor.json] < receipts.jsonl   walk previous->digest links; report the first break, unsigned receipts, key ids, ruleset and policy versions;
+ *                                   with --anchor, also whether the run still reaches a chain head kept elsewhere (shorter or diverged = exit 1)
+ * ingress anchor [--out=file] [--note=words] [--anchor-cmd="command"] < receipts.jsonl
+ *                                   write the chain head (digest, count, time; signed when a key is set) so it can be kept off this machine.
+ *                                   --anchor-cmd hands the anchor JSON to a command you name on its stdin; nothing is sent anywhere by default
  * ingress --keygen [--key-dir=DIR] [--print-private] [--json]
  *                                   write a new ECDSA P-256 signing key: signing-<kid>.key (0600) and .pub in ~/.acepaste-ingress/keys
  *                                   (INGRESS_KEY_DIR), and add it to keyring.json as active. Prints only kid, fingerprint, time and paths.
@@ -26,6 +32,9 @@
  *                                   non-destructive security check of an HTTP API you own or may test (GET/HEAD/OPTIONS only)
  * ingress mcpscan [pin] [--connect] [--config file] [--url URL [--header "Name: value"]] [--json] [--timeout S]
  *                                   MCP tool-poisoning and rug-pull scanner (see mcpscan.ts)
+ * ingress mcpscan result [--server=name] [--tool=name] [--trust=1-6] [--kind=email|message|json|...] [--json] < result.json
+ *                                   gate a saved MCP tool result (CallToolResult JSON) the way the proxy gates live ones: exit 0 allow,
+ *                                   1 hold (suspect) or refuse (hostile); prints what the model should be given (see toolresult.ts)
  * ingress show <url|file> [--out report.html] [--open]   what a person sees beside what your AI agent receives (one static HTML page)
  * ingress show --term <url|file>    the same in the terminal, hidden spans in red brackets
  * ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] [--max-files N]
@@ -52,9 +61,11 @@ import { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parseInstallCommands, pkgc
 import { filescan, corpusscan, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE } from "./filescan.js";
 import { IngressEngine } from "./engine.js";
 import { runSelftest, formatSelftest, parseSelftestArgs, SELFTEST_USAGE } from "./selftest.js";
+import { gateToolResult } from "./toolresult.js";
+import { parseScanHints } from "./types.js";
 import { FileVerdictMemory } from "./verdict-memory.js";
-import { generateKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, KeyError, defaultKeyDir } from "./keys.js";
-import { signApproval, generateApprovalKeys, overrideModeFromEnv, approvalKeysFromEnv, parseApproval } from "./approval.js";
+import { generateKeyFiles, generateApprovalKeyFiles, loadSigningKey, readKeyring, verifyWithKeyring, KeyError, defaultKeyDir } from "./keys.js";
+import { signApproval, overrideModeFromEnv, approvalKeysFromEnv, parseApproval } from "./approval.js";
 import { HONEST_USER_AGENT } from "./acquire.js";
 import { summarize, cloakingConfigFromEnv } from "./summary.js";
 import { loadPolicyFile } from "./policyfile.js";
@@ -65,7 +76,8 @@ import { trackAudit, confirmAuditArea, formatAuditChanges, AUDIT_NEEDS_CONFIRMAT
 import { confirmServerTools, describeServerTools } from "./tooldefs.js";
 import { BaselineStore } from "./changes.js";
 import { engageStop, clearStop, stopReason } from "./safeguards.js";
-import { sessionExfilContext, postToolUse, preToolUse, preToolUseAnswered, egressProxyBefore, userPromptSubmit, preCompact, postCompact, sessionStart, remoteGate, parseLabelSuspect, LABEL_SUSPECT_ENV, type HookGate } from "./agent-hooks.js";
+import { scanDeadlines, supervisedGate, startScanWorker, serveScanWorker } from "./scan-supervisor.js";
+import { hookFailure, sessionExfilContext, postToolUse, preToolUse, preToolUseAnswered, egressProxyBefore, userPromptSubmit, preCompact, postCompact, sessionStart, remoteGate, parseLabelSuspect, LABEL_SUSPECT_ENV, type HookGate } from "./agent-hooks.js";
 import { startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, ensureEgressProxy, proxyHealth, proxySecret, sessionToken, sessionOfToken, proxyEnv, commandStart, connectionsSince, sandboxUsable, runSandboxed } from "./egress-proxy.js";
 import type { Approver } from "./broker.js";
 import { Blocklist } from "./egress.js";
@@ -76,7 +88,8 @@ import { buildVisionHelper, buildNativeHelper, visionHelperPath, visionHelperPro
 import { presenceHelperPath, presenceApprover } from "./approvers.js";
 import { existsSync } from "node:fs";
 import { collectNearby } from "./nearby.js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { exportAnchor, type ChainAnchor } from "./anchor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { stateDir } from "./changes.js";
@@ -108,6 +121,7 @@ async function main() {
   if (args[0] === "corpusscan") return corpusscanCommand(args.slice(1));
   if (args[0] === "hook") return hookCommand(args[1], await chunksIn());
   if (args[0] === "selftest") return selftestCommand(args.slice(1));
+  if (args[0] === "hook-scan-worker") return hookScanWorker();
   if (args[0] === "tools") return toolsCommand(args.slice(1));
   if (args[0] === "blocklist") return blocklistCommand(args.slice(1));
   if (args[0] === "pro-rules") return proRulesCommand(args.slice(1));
@@ -256,6 +270,7 @@ async function main() {
     if (r.summary.high) process.exitCode = 1;
     return;
   }
+  if (args[0] === "anchor") return anchorCommand(await chunksIn());
   if (flag("keygen")) {
     // 0.12: the private key goes to a 0600 file under the key folder and is never printed unless asked for
     const k = generateKeyFiles({ dir: optFull("key-dir") ?? defaultKeyDir(), printPrivate: flag("print-private") });
@@ -273,7 +288,8 @@ async function main() {
     const key = rs[0]?.signatureAlg === "ecdsa-p256-sha256" ? (pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub) : process.env.INGRESS_SIGNING_KEY;
     const known = process.env.INGRESS_KNOWN_KEY_IDS ? process.env.INGRESS_KNOWN_KEY_IDS.split(",").map((x) => x.trim()).filter(Boolean) : undefined;
     const ring = keyringArg();
-    const v = IngressEngine.verifyChain(rs, ring ? undefined : key, { knownKeyIds: known ?? ring?.keys.map((k) => k.kid) });
+    const anchor = anchorArg();
+    const v = IngressEngine.verifyChain(rs, ring ? undefined : key, { knownKeyIds: known ?? ring?.keys.map((k) => k.kid), anchor, anchorKey: anchor ? anchorKeyFor(anchor, ring) : undefined });
     if (ring) {
       // signatures checked against the keyring: which key signed each receipt, and was it valid at issuedAt
       const legacy = optFull("legacy-key") ? readFileSync(optFull("legacy-key")!, "utf8") : undefined;
@@ -286,6 +302,8 @@ async function main() {
       console.log(`${rs.length} receipts; ${v.ok ? "chain OK" : `BROKEN${v.firstBreak !== null ? ` at receipt ${v.firstBreak}` : ""}`}`);
       console.log(`unsigned: ${v.unsigned.length ? v.unsigned.join(", ") : "none"}; key ids: ${v.keyIds.join(", ") || "none"}${v.unknownKeyIds.length ? `; UNKNOWN: ${v.unknownKeyIds.join(", ")}` : ""}`);
       console.log(`ruleset: ${v.rulesetVersions.join(", ")}; policy: ${v.policyVersions.join(", ") || "-"}; releases (v4): ${v.releases}`);
+      if (v.anchor) console.log(`anchor: ${v.anchor.status}${v.anchor.status === "contains" ? ` (head is receipt ${v.anchor.headIndex}; ${v.anchor.newer} newer receipt(s) after it are not covered by this anchor)` : ""}; anchor signature: ${v.anchor.signatureOk === null ? "not checked" : v.anchor.signatureOk ? "ok" : "FAILED"}`);
+      else console.log("anchor: none given. Receipts removed from the end of the run would not show; see `ingress anchor`.");
       for (const p of v.problems) console.log(`  - ${p}`);
     }
     if (!v.ok) process.exitCode = 1;
@@ -299,7 +317,8 @@ async function main() {
     const keyFor = (r: TaintReceipt) => r.signatureAlg === "ecdsa-p256-sha256" ? (pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub) : process.env.INGRESS_SIGNING_KEY;
     if (Array.isArray(parsed)) {
       const rs = parsed as TaintReceipt[];
-      const v = IngressEngine.verifyChain(rs, rs.length ? keyFor(rs[0]) : undefined);
+      const anchor = anchorArg();
+      const v = IngressEngine.verifyChain(rs, rs.length ? keyFor(rs[0]) : undefined, anchor ? { anchor, anchorKey: anchorKeyFor(anchor, keyringArg()) } : {});
       console.log(JSON.stringify(v, null, 2));
       if (!v.ok) process.exitCode = 1;
     } else {
@@ -321,8 +340,11 @@ async function main() {
     return;
   }
   if (args[0] === "approval-keygen") {
-    const k = generateApprovalKeys();
-    console.log(`# approval keyId ${k.keyId}\n# private key: the person's, never the agent's. Sign with: INGRESS_APPROVAL_PRIVATE_KEY_FILE=<path> ingress approve ...\n${k.privateKeyPem}\n# public key: give it to the engine as INGRESS_APPROVAL_PUBLIC_KEY_FILE\n${k.publicKeyPem}`);
+    // the private key goes to a 0600 file and is never printed unless asked for: an agent that runs this must not get it
+    const k = generateApprovalKeyFiles({ dir: optFull("key-dir") ?? defaultKeyDir(), printPrivate: flag("print-private") });
+    if (flag("json")) { console.log(JSON.stringify(k, null, 2)); return; }
+    console.log(`keyId        ${k.keyId}\ncreated_at   ${k.created_at}\nprivate key  ${k.private_path}  (0600; the person's, never the agent's. Sign with: INGRESS_APPROVAL_PRIVATE_KEY_FILE=<this path> ingress approve ...)\npublic key   ${k.public_path}  (give it to the engine as INGRESS_APPROVAL_PUBLIC_KEY_FILE)`);
+    if (k.private_key_pem) console.log(`\n# --print-private: keep this secret, and out of the agent's reach\n${k.private_key_pem}`);
     return;
   }
   if (args[0] === "approve") {
@@ -456,31 +478,95 @@ async function selftestCommand(a: string[]) {
 }
 
 async function hookCommand(event: string | undefined, stdin: string) {
-  let input: Record<string, unknown>;
-  try { input = JSON.parse(stdin || "{}") as Record<string, unknown>; } catch { console.error("ingress hook: the event on stdin is not JSON"); process.exit(1); }
+  let input: Record<string, unknown> | undefined;
+  // Fail closed, as the broker, MCP server and HTTP service do: a hook that cannot do its job answers with Claude
+  // Code's blocking code (2) and a plain reason, or on PostToolUse withholds the result in its own shape. Any other
+  // non-zero exit (an uncaught error exits 1) is read by the harness as a non-blocking error, and the call goes ahead.
+  const fail = (why: string): never => {
+    const f = hookFailure(event, input, why);
+    if (f.stdout) process.stdout.write(f.stdout + "\n");
+    process.stderr.write(f.stderr + "\n");
+    process.exit(f.exit);
+  };
+  // a crash anywhere, a callback included, still answers in the blocking shape (and the exit handler stops any scan worker)
+  process.on("uncaughtException", (e) => fail(`internal error: ${sanitizeHookError(e)}`));
+  process.on("unhandledRejection", (e) => fail(`internal error: ${sanitizeHookError(e)}`));
+  try { input = JSON.parse(stdin || "{}") as Record<string, unknown>; } catch { return fail("the event on stdin is not JSON"); }
+  if (!input || typeof input !== "object" || Array.isArray(input)) { input = undefined; return fail("the event on stdin is not a JSON object"); }
+  if (process.env.INGRESS_HOOK_FAULT === "crash" && process.env.INGRESS_TEST_FAULTS === "1") return fail("test fault: crash before the handlers");
+  try { await hookCommandInner(event, input); for (const c of hookClosers.splice(0)) c(); return; }
+  catch (e) { return fail(e instanceof PolicyLoadError ? e.message : `internal error: ${sanitizeHookError(e)}`); }
+}
+
+class PolicyLoadError extends Error {}
+/** what to stop once a hook has answered (the scan worker) */
+const hookClosers: Array<() => void> = [];
+const sanitizeHookError = (e: unknown) => String((e as Error)?.message ?? e).replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 160);
+
+/** the engine settings the hooks use, from the environment; a policy file that cannot be read throws PolicyLoadError */
+function hookPolicyConfig(): Partial<IngressConfig> {
+  let policy: Partial<IngressConfig> = {};
+  if (process.env.INGRESS_POLICY) { try { policy = loadPolicyFile(process.env.INGRESS_POLICY); } catch { throw new PolicyLoadError(`INGRESS_POLICY names a policy file that cannot be read or parsed (${process.env.INGRESS_POLICY.slice(0, 200)})`); } }
+  const cfg: Partial<IngressConfig> = { ...policy, ...cloakingConfigFromEnv(process.env, HONEST_USER_AGENT) };
+  const sb = process.env.INGRESS_SANDBOX; cfg.sandbox = sb === "always" || sb === "escalate" ? sb : "off";
+  const pk = signingKeyFromEnv();
+  if (pk) cfg.signingPrivateKey = pk;
+  // the developer setting (INGRESS_HOOK_LABEL_SUSPECT) delivers a labelled suspect result only in legacy override
+  // mode since 0.12.0: in strict mode the hook asks for a release like everything else
+  Object.assign(cfg, approvalConfig());
+  return cfg;
+}
+
+/** the engine in this process, its scanBudgetMs held under the scanner deadline (a policy's smaller budget stands) */
+function localHookGate(scannerMs: number): HookGate {
+  const cfg = hookPolicyConfig();
+  cfg.scanBudgetMs = Math.min(cfg.scanBudgetMs && cfg.scanBudgetMs > 0 ? cfg.scanBudgetMs : scannerMs, scannerMs);
+  const logPath = process.env.INGRESS_LOG;
+  const engine = new IngressEngine(cfg, { log: (e) => { if (logPath) { try { appendFileSync(logPath, JSON.stringify(e) + "\n"); } catch { /* best effort */ } } } });
+  return { fetch: (u) => engine.fetch(u), scan: (c, o) => engine.scan(c, o), scanImage: (b, o) => engine.scanImage(b, o) };
+}
+
+/** `ingress hook-scan-worker`: the supervised scanner a hook starts (scan-supervisor.ts). Not for people. */
+function hookScanWorker() {
+  const scannerMs = Number(process.env.INGRESS_HOOK_SCANNER_MS) || 90_000;
+  let gate: HookGate;
+  try { gate = localHookGate(scannerMs); }
+  catch (e) { const why = e instanceof PolicyLoadError ? e.message : "the scanner could not start"; gate = { fetch: async () => { throw new Error(why); }, scan: async () => { throw new Error(why); } }; }
+  serveScanWorker(gate);
+}
+
+async function hookCommandInner(event: string | undefined, input: Record<string, unknown>) {
   const service = process.env.INGRESS_HOOK_SERVICE;
   let gate: HookGate;
   let ownPort: number | undefined;
+  // Deadlines: scanner < supervisor < the harness's hook timeout, with margins (scan-supervisor.ts). The hook
+  // timeout defaults to what settings.example.json gives each event; INGRESS_HOOK_TIMEOUT_SECONDS says otherwise
+  // when the settings were changed.
+  const hookTimeoutMs = (Number(process.env.INGRESS_HOOK_TIMEOUT_SECONDS) || (event === "user-prompt-submit" || event === "post-compact" ? 30 : 120)) * 1000;
+  const deadlines = scanDeadlines(hookTimeoutMs, Number(process.env.INGRESS_HOOK_SCAN_DEADLINE_MS) || undefined);
   if (service) {
     const keyFile = process.env.INGRESS_HOOK_KEY_FILE ?? join(homedir(), ".acepaste-ingress", "local-api-key");
     let key = "";
     try { key = readFileSync(keyFile, "utf8").trim(); } catch { /* the gate reports it: a missing key fails closed in the handlers */ }
-    gate = key ? remoteGate(service, key) : { fetch: async () => { throw new Error(`cannot read the Ingress API key at ${keyFile}`); }, scan: async () => { throw new Error(`cannot read the Ingress API key at ${keyFile}`); } };
+    gate = key ? remoteGate(service, key, deadlines.scannerMs) : { fetch: async () => { throw new Error(`cannot read the Ingress API key at ${keyFile}`); }, scan: async () => { throw new Error(`cannot read the Ingress API key at ${keyFile}`); } };
     try { const u = new URL(service); if (u.port) ownPort = Number(u.port); } catch { /* not a URL: nothing is exempt */ }
   } else {
-    const cfg: Partial<IngressConfig> = { ...(process.env.INGRESS_POLICY ? loadPolicyFile(process.env.INGRESS_POLICY) : {}), ...cloakingConfigFromEnv(process.env, HONEST_USER_AGENT) };
-    const sb = process.env.INGRESS_SANDBOX; cfg.sandbox = sb === "always" || sb === "escalate" ? sb : "off";
-    const pk = signingKeyFromEnv();
-    if (pk) cfg.signingPrivateKey = pk;
-    // the developer setting (INGRESS_HOOK_LABEL_SUSPECT) delivers a labelled suspect result only in legacy override
-    // mode since 0.12.0: in strict mode the hook asks for a release like everything else
-    Object.assign(cfg, approvalConfig());
-    const logPath = process.env.INGRESS_LOG;
-    const engine = new IngressEngine(cfg, { log: (e) => { if (logPath) { try { appendFileSync(logPath, JSON.stringify(e) + "\n"); } catch { /* best effort */ } } } });
-    gate = { fetch: (u) => engine.fetch(u), scan: (c, o) => engine.scan(c, o), scanImage: (b, o) => engine.scanImage(b, o) };
+    // the policy file is checked here, so a bad path fails closed on every event, the egress hook included
+    hookPolicyConfig();
+    if (process.env.INGRESS_HOOK_SUPERVISE === "off") gate = localHookGate(deadlines.scannerMs);
+    else {
+      // the scan runs in a worker this process can kill: a scan that never returns is stopped at the supervisor
+      // deadline and the content withheld, instead of the harness killing the hook and passing the raw result
+      const cli = process.argv[1];
+      const sup = supervisedGate({ deadlineMs: deadlines.supervisorMs, start: () => startScanWorker(cli, deadlines.supervisorMs / 1000 + 5, { ...process.env, INGRESS_HOOK_SCANNER_MS: String(deadlines.scannerMs) }) });
+      gate = sup;
+      hookClosers.push(() => sup.close());
+    }
   }
-  // pictures are always read in this process: the helper is on this machine, and nothing about an image needs the service
-  if (!gate.scanImage) { const local = new IngressEngine({ sandbox: "off" }, { log: () => {} }); gate.scanImage = (b, o) => local.scanImage(b, o); }
+  // pictures are always read in this process with the remote service: the helper is on this machine, and nothing about an image needs the service
+  if (!gate.scanImage) { const local = new IngressEngine({ sandbox: "off", scanBudgetMs: deadlines.scannerMs }, { log: () => {} }); gate.scanImage = (b, o) => local.scanImage(b, o); }
+  // test fault: the hook process itself crashes while a scan is running
+  if (process.env.INGRESS_TEST_FAULTS === "1" && process.env.INGRESS_HOOK_FAULT === "crash-during-scan") setTimeout(() => { throw new Error("test fault: the hook process crashed during a scan"); }, 1500);
   const out = (v: unknown) => { if (v !== undefined) process.stdout.write(JSON.stringify(v) + "\n"); };
   switch (event) {
     // the egress gate needs no engine: it judges the action with what the session has already read.
@@ -520,7 +606,10 @@ async function hookCommand(event: string | undefined, stdin: string) {
       // "server__tool", comma-separated): a suspect result of theirs is delivered with a label, not withheld.
       // Unset: every suspect result is withheld. Hostile is refused either way.
       const labelSuspect = parseLabelSuspect(process.env[LABEL_SUSPECT_ENV]);
-      return out(await postToolUse(input, gate, { ownPort, ...(proxyConnections ? { proxyConnections } : {}), ...(labelSuspect.length ? { labelSuspect } : {}) }));
+      // INGRESS_HOOK_MCP_RESULT_PARTS=all: also read embedded resources, resource links and unknown block types in
+      // MCP tool results (opt-in; default "text" reads text blocks only, as before)
+      const mcpResultParts = process.env.INGRESS_HOOK_MCP_RESULT_PARTS === "all" ? "all" as const : undefined;
+      return out(await postToolUse(input, gate, { ownPort, ...(proxyConnections ? { proxyConnections } : {}), ...(labelSuspect.length ? { labelSuspect } : {}), ...(mcpResultParts ? { mcpResultParts } : {}) }));
     }
     case "user-prompt-submit": return out(await userPromptSubmit(input, gate));
     case "pre-compact": process.stdout.write(preCompact() + "\n"); return;
@@ -537,7 +626,7 @@ async function hookCommand(event: string | undefined, stdin: string) {
         return out(sessionStart(input, { marker: process.env.INGRESS_SESSION_MARKER !== "0", egressProxy: { port, envFile: process.env.CLAUDE_ENV_FILE || undefined } }));
       }
       return out(sessionStart(input, { marker: process.env.INGRESS_SESSION_MARKER !== "0" }));
-    default: console.error("usage: ingress hook pre-tool-use|post-tool-use|user-prompt-submit|pre-compact|post-compact|session-start   (event JSON on stdin)"); process.exit(2);
+    default: throw new Error("usage: ingress hook pre-tool-use|post-tool-use|user-prompt-submit|pre-compact|post-compact|session-start   (event JSON on stdin)");
   }
 }
 
@@ -789,7 +878,37 @@ Checks the MCP servers in your AI clients' config files (Claude Desktop, Claude 
 Gemini CLI, ./.mcp.json) for tool poisoning: hidden instructions in tool descriptions, invisible characters,
 orders about other tools, look-alike tool names, and tools that changed since they were pinned (rug pulls).
 Without --connect only the config files are read. --connect starts each server (runs its code) to read its tools.
-Exit 1 when any finding is high.`; }
+Exit 1 when any finding is high.
+       ingress mcpscan result [--server=name] [--tool=name] [--trust=1-6] [--kind=...] [--json] < result.json
+gates one saved tool result (what a tool returned, not its description). Exit 1 on hold or refuse.`; }
+
+/**
+ *   ingress mcpscan result [--server=name] [--tool=name] [--trust=1-6] [--kind=...] [--json] < result.json
+ * One MCP tool result (a CallToolResult, or a bare content array), gated as the proxy gates live results. Nothing is
+ * started or called: the result is read from stdin. Signed receipts when a signing key is set, as elsewhere.
+ */
+async function mcpResultCommand(a: string[]) {
+  const val = (n: string) => { const x = a.find((s) => s.startsWith(`--${n}=`)); return x === undefined ? undefined : x.slice(n.length + 3); };
+  const c: Buffer[] = []; for await (const x of process.stdin) c.push(x as Buffer);
+  const raw = Buffer.concat(c).toString("utf8");
+  if (!raw.trim()) { console.error("usage: ingress mcpscan result [--server=name] [--tool=name] [--trust=1-6] [--kind=...] [--json] < result.json"); process.exit(2); }
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { parsed = raw; } // plain text is read as one text block
+  const hints = parseScanHints({ kind: val("kind"), trust: val("trust") !== undefined ? Number(val("trust")) : undefined, channel: val("server") });
+  if (val("kind") && !hints.kind) { console.error(`ingress mcpscan result: unknown --kind ${val("kind")}`); process.exit(2); }
+  const cfg: Partial<IngressConfig> = { sandbox: "off", ...(opt("policy") ? loadPolicyFile(opt("policy")!) : {}) };
+  if (process.env.INGRESS_SIGNING_KEY) cfg.signingKey = process.env.INGRESS_SIGNING_KEY;
+  const pk = signingKeyFromEnv(); if (pk) cfg.signingPrivateKey = pk;
+  Object.assign(cfg, approvalConfig());
+  const engine = new IngressEngine(cfg);
+  const v = await gateToolResult(engine, parsed, { server: val("server") ?? "unknown", tool: val("tool") ?? "unknown", ...(hints.kind ? { kind: hints.kind } : {}), ...(hints.source ? { source: hints.source } : {}) });
+  if (a.includes("--json")) console.log(JSON.stringify(v, null, 2));
+  else {
+    console.log(v.result.content.map((x) => x.text).join("\n"));
+    console.error(`\n${v.source}: ${v.decision} (${v.tier}, score ${v.score}); ${v.partsRead} part(s) read${v.notInspected.length ? `; not inspected: ${v.notInspected.join(", ")}` : ""}${v.findingKinds.length ? `; findings: ${v.findingKinds.slice(0, 8).join(", ")}` : ""}${v.receipts.length ? `; receipt ${v.receipts[v.receipts.length - 1].digest.slice(0, 16)}` : ""}`);
+  }
+  if (v.decision === "hold" || v.decision === "refuse") process.exitCode = 1;
+}
 
 /**
  *   ingress mcpscan [pin] [--connect] [--config file] [--url URL] [--header "Name: value"] [--json] [--timeout S]
@@ -797,6 +916,7 @@ Exit 1 when any finding is high.`; }
  * servers) or --url (one remote server, tools/list only). Exit 1 when any finding is high. See mcpscan.ts.
  */
 async function mcpscanCommand(a: string[]) {
+  if (a[0] === "result") return mcpResultCommand(a.slice(1));
   if (a.includes("--help") || a.includes("-h")) { console.log(mcpscanUsage()); return; }
   const p = parseMcpscanArgs(a);
   if (p.error) { console.error(`ingress mcpscan: ${p.error}\n${mcpscanUsage()}`); process.exit(2); }
@@ -854,7 +974,7 @@ function reposcanUsage() {
   return `usage: ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif <file>|-] [--max-files N]
   Scans a working tree (default .) for what a coding agent reads and a reviewer cannot see:
   invisible or bidirectional Unicode (Trojan Source), instructions hidden in markdown,
-  agent instruction files (AGENTS.md, CLAUDE.md, .cursorrules, ...) that tell the agent to run
+  agent instruction files (AGENTS.md, CLAUDE.md, .cursorrules, SKILL.md, llms.txt, ...) that tell the agent to run
   network commands, read secrets, turn off safety or skip review, install scripts that download
   and run code, and risky MCP server configs. Local only: no network connections.
   --diff <ref>    only files changed since a git ref (a PR's base sha, origin/main, HEAD)
@@ -1035,4 +1155,58 @@ function keyringArg() {
   const f = process.argv.slice(2).find((a) => a.startsWith("--keyring="))?.slice("--keyring=".length) ?? process.env.INGRESS_KEYRING;
   if (!f) return undefined;
   try { return readKeyring(f); } catch (e) { console.error(`ingress: ${e instanceof KeyError ? e.message : "the keyring could not be read"}`); process.exit(2); }
+}
+
+/** --anchor=file: a chain anchor written by `ingress anchor` */
+function anchorArg(): ChainAnchor | undefined {
+  const f = process.argv.slice(2).find((a) => a.startsWith("--anchor="))?.slice("--anchor=".length);
+  if (!f) return undefined;
+  try { return JSON.parse(readFileSync(f, "utf8")) as ChainAnchor; } catch (e) { console.error(`ingress: the anchor ${f} could not be read (${(e as Error).message})`); process.exit(2); }
+}
+
+/** the key that checks an anchor's signature: the keyring entry for its kid, INGRESS_VERIFY_PUBLIC_KEY, or the HMAC secret */
+function anchorKeyFor(a: ChainAnchor, ring: ReturnType<typeof keyringArg>): string | undefined {
+  if (a.signatureAlg === "hmac-sha256") return process.env.INGRESS_SIGNING_KEY;
+  if (a.signatureAlg !== "ecdsa-p256-sha256") return undefined;
+  const fromRing = ring?.keys.find((k) => k.kid === a.keyId)?.public_key_pem;
+  if (fromRing) return fromRing;
+  const pub = process.env.INGRESS_VERIFY_PUBLIC_KEY;
+  return pub && !pub.includes("BEGIN") ? readFileSync(pub, "utf8") : pub;
+}
+
+/**
+ *   ingress anchor [--out=file] [--note=words] [--anchor-cmd="command"] [--json] < receipts.jsonl
+ * The head of a receipt chain, to keep where this machine cannot change it. Signed with INGRESS_SIGNING_PRIVATE_KEY_FILE
+ * (ECDSA) or INGRESS_SIGNING_KEY (HMAC) when set. Later: ingress --verify-chain --anchor=<file> < receipts.jsonl.
+ * --anchor-cmd runs the named command with the anchor JSON on its stdin (for example: scp, a git commit in another
+ * repo, a notes app). It is run only when given; Ingress itself sends the anchor nowhere.
+ */
+async function anchorCommand(input: string) {
+  const text = input.trim();
+  if (!text) { console.error("usage: ingress anchor [--out=file] [--note=words] [--anchor-cmd=\"command\"] < receipts.jsonl   (JSON lines or a JSON array, oldest first)"); process.exit(2); }
+  let rs: TaintReceipt[];
+  try { const p = JSON.parse(text); rs = Array.isArray(p) ? p : [p]; } catch {
+    try { rs = text.split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { console.error("ingress anchor: input is neither a JSON array nor JSON lines of receipts"); process.exit(2); }
+  }
+  // the anchor records the head of the run as given; it does not vouch for the run. A run that is already broken is
+  // said so (exit 1), and still anchored, so it cannot be shortened further without showing.
+  const v = IngressEngine.verifyChain(rs);
+  const broken = v.receipts.some((r) => !r.digestOk || r.linkOk === false);
+  if (broken) { console.error(`warning: this run's chain is already broken (${v.problems.filter((p) => !p.startsWith("receipt") || /digest|previous/.test(p)).slice(0, 3).join("; ")}). The anchor records its head anyway; it does not make the run trustworthy.`); process.exitCode = 1; }
+  const pk = signingKeyFromEnv();
+  let anchor: ChainAnchor;
+  try { anchor = exportAnchor(rs, { signingPrivateKey: pk, signingKey: pk ? undefined : process.env.INGRESS_SIGNING_KEY, note: optFull("note") }); }
+  catch (e) { console.error(`ingress anchor: ${(e as Error).message}`); process.exit(2); }
+  const json = JSON.stringify(anchor, null, 2) + "\n";
+  const out = optFull("out");
+  if (out) { writeFileSync(out, json, { mode: 0o644 }); console.error(`anchor written to ${out}: ${anchor.count} receipt(s), head ${anchor.headDigest.slice(0, 16)}, ${anchor.signatureAlg ? `signed (${anchor.signatureAlg}, key ${anchor.keyId})` : "unsigned (set INGRESS_SIGNING_PRIVATE_KEY_FILE to sign)"}`); }
+  else process.stdout.write(json);
+  if (!anchor.signatureAlg) console.error("note: this anchor is unsigned. It still detects a shorter or rewritten run, but anyone could have written it.");
+  console.error("note: the anchor only helps if a copy is kept off this machine. Receipts issued after it are not covered until you make a new one.");
+  const cmd = optFull("anchor-cmd");
+  if (cmd) {
+    const r = spawnSync(cmd, { shell: true, input: json, encoding: "utf8", timeout: 60_000, stdio: ["pipe", "inherit", "inherit"] });
+    if (r.error || r.status !== 0) { console.error(`ingress anchor: --anchor-cmd failed (${r.error ? r.error.message : `exit ${r.status}`}). The anchor was not delivered there.`); process.exitCode = 1; }
+    else console.error("anchor handed to --anchor-cmd");
+  }
 }
