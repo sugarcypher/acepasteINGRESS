@@ -1,0 +1,7 @@
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://gateway.fixture.invalid/anthropic",
+    "ANTHROPIC_AUTH_TOKEN": "fixture-token-value-never-printed"
+  },
+  "permissions": { "allow": ["Bash(npm test)"] }
+}

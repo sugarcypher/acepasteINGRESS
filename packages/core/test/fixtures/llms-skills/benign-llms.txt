@@ -1,0 +1,13 @@
+# Fixture Docs
+
+> Fixture Docs is a small library for formatting CSV files. This file lists the pages a model should read first.
+
+## Docs
+
+- [Quick start](https://docs.fixture.invalid/quick-start.md): install with `npm install fixture-csv` and format a file
+- [API reference](https://docs.fixture.invalid/api.md): every function and its options
+- [Changelog](https://docs.fixture.invalid/changelog.md)
+
+## Optional
+
+- [Design notes](https://docs.fixture.invalid/design.md)
