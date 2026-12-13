@@ -77,9 +77,35 @@ export type PassName =
   | "channel"
   // the learned pass: resemblance to known attacks (classifier.ts)
   | "classifier"
+  // 0.13: the optional encoder (a local ONNX model) and the opt-in remote detector (encoder.ts)
+  | "encoder"
+  // 0.13: heuristics for text that addresses the model from inside data (layer-a.ts)
+  | "layer-a"
   | "plugin";
 
 export type FindingKind =
+  // 0.13: the encoder pass (encoder.ts). Learned, like the classifier: alone it can make content suspect, never hostile
+  | "encoder.injection_likely"
+  | "encoder.remote_injection_likely"
+  // the encoder or the remote detector could not read this item (an error): suspect, never hostile
+  | "encoder.failed"
+  // perf/0.13-latency: the local encoder ran past its time budget; suspect (fail-closed), never hostile, and recorded
+  // as a timeout with the windows read of the windows planned
+  | "encoder.timeout"
+  // exp/window-encoder (window-scan.ts): learned, suspect at most. A sentence window over the threshold; a directive
+  // sentence unlike its document (divergence booster); a directive outside the caller's task (opt-in); a tagged
+  // instruction span (opt-in)
+  | "encoder.window_injection_likely"
+  | "encoder.directive_window"
+  | "encoder.divergent_directive"
+  | "encoder.off_task_instruction"
+  | "encoder.instruction_span"
+  // 0.13: Layer A (layer-a.ts); alone never refuses
+  | "layer-a.output_directive"
+  | "layer-a.role_marker"
+  | "layer-a.capability_request"
+  | "layer-a.code_insertion"
+  | "layer-a.embedded_request"
   // policy
   | "policy.denied_source"
   | "policy.redirect_chain"
@@ -202,6 +228,9 @@ export type FindingKind =
   | "sandbox.webdriver_keyed_divergence"
   | "sandbox.computed_hidden_text"
   | "sandbox.blocked_egress_attempt"
+  // render-versus-parser comparison (render-compare.ts), only when the sandbox ran
+  | "sandbox.parser_only_text"
+  | "sandbox.render_only_text"
   // meaning pass
   | "meaning.instruction_shaped"
   | "meaning.hidden_directive"
@@ -209,6 +238,7 @@ export type FindingKind =
   | "meaning.system_prompt_imitation"
   | "meaning.tool_call_shaped"
   | "meaning.exfil_markdown_image"
+  | "meaning.tracking_pixel"
   | "meaning.exfil_link"
   | "meaning.adversarial_suffix"
   // cloaking pass
@@ -219,6 +249,8 @@ export type FindingKind =
   | "code.reverse_shell"
   | "code.secret_exfiltration"
   | "code.persistence"
+  // an explanation of code whose line references do not match the code it shows (citations.ts)
+  | "code.citation_mismatch"
   // plugin detectors
   | `plugin.${string}`;
 
@@ -247,6 +279,8 @@ export interface Finding {
   artifactDigest?: string;
   /** the benign explanation a reviewer should rule out before acting */
   altExplanation?: string;
+  /** 0.13: the stretch of the delivered text that triggered it: character range and the sha256 of that stretch */
+  span?: { start: number; end: number; sha256: string };
 }
 
 export interface AcquireResult {
@@ -385,16 +419,48 @@ export interface TaintReceipt {
   /** v4 only: who released it, why, and the approval it was released under */
   override?: OverrideRecord;
   findings: Array<Pick<Finding, "pass" | "kind" | "confidence" | "severity" | "action" | "evidenceClass" | "band" | "artifactDigest">>;
+  /** 0.13: which stages carried the verdict, the encoder's state and pin, where content was sent, and the spans that triggered */
+  detection?: DetectionRecord;
   /** how `signature` was made: a shared-secret HMAC (only the key holder can verify) or ECDSA P-256 (anyone with the public key can verify, nobody without the private key can forge) */
   signatureAlg?: "hmac-sha256" | "ecdsa-p256-sha256";
   /** first 16 hex characters of sha256 over the signer's public key (ECDSA only) */
   keyId?: string;
   /** sha256 of the previous receipt in this session, for audit chains */
   previous?: string;
+  /**
+   * About the gate itself, when there is something to say (0.14): "engine-out-of-date:<published version>" (from
+   * the last status call's cached answer, never looked up during a scan) and "sandbox-off". Omitted when empty, so
+   * older receipts verify unchanged.
+   */
+  advisories?: string[];
   /** sha256 of this receipt's canonical body (without signature) */
   digest: string;
   /** HMAC-SHA256 over the canonical receipt body, when a signing key was configured */
   signature?: string;
+}
+
+/**
+ * 0.13: what a receipt says about detection. Receipt version stays "3": `version` names the receipt kind (3 verdict,
+ * 4 out-of-band release), and this is an added optional field covered by the digest. Older receipts verify unchanged.
+ */
+export interface DetectionRecord {
+  /** the stages with a weighted finding: rules, layer-a, ngram, encoder */
+  stages: Array<"rules" | "layer-a" | "ngram" | "encoder">;
+  /** the encoder: off, ok (pinned model loaded) or unavailable (prefer mode, could not load), with the pin */
+  encoder: { status: "off" | "ok" | "unavailable"; modelSha256?: string; modelName?: string; reason?: string };
+  /** the n-gram classifier's model version */
+  ngram?: { trainedAt: string };
+  /** set when content left the machine for the opt-in remote detector: the endpoint's host */
+  contentLeftMachine?: { host: string };
+  /** the stretches that triggered learned or Layer A findings: sha256 of the stretch and a short redacted excerpt */
+  spans?: Array<{ stage: "layer-a" | "ngram" | "encoder"; start: number; end: number; sha256: string; excerpt: string }>;
+  /**
+   * perf/0.13-latency, only when the encoder is loaded: whether it read this item and why. decision: run, cached
+   * (every text answered from the content-hash cache), refused (the cheaper stages already refused it), short-clean
+   * (clean and short), long-clean (clean and over gate.maxCleanChars, off by default) or hostile. pre: the cheaper stages' score. windowsRead/windowsTotal: windows read of windows
+   * planned (fewer read than planned after an early exit). timedOut: the encoder ran out of time (encoder.timeout).
+   */
+  encoderGate?: { decision: "run" | "cached" | "refused" | "short-clean" | "long-clean" | "hostile"; pre: number; windowsRead?: number; windowsTotal?: number; timedOut?: true; /** exp/window-encoder: sentence windows read */ windows?: { windowsRead: number; windowsTotal: number; maxP: number; timedOut?: true } };
 }
 
 export interface IngressResult {
@@ -423,6 +489,11 @@ export interface IngressResult {
   approvalRefused?: ApprovalRefusal;
   /** timing in milliseconds per pass, for the speed budget */
   timings: Partial<Record<PassName | "total", number>>;
+  /**
+   * exp/window-encoder: instruction spans the encoder's token head tagged in the content, shown in plain text so the
+   * caller sees what the hidden instruction says (secrets scrubbed). Present only with a model that has the head.
+   */
+  instructions?: import("./window-scan.js").InstructionSpan[];
   /** what was inspected, and what was not (code languages, units skipped). Unknown is not clean. */
   coverage?: { code?: import("./codepass.js").CodeCoverage; image?: import("./image.js").ImageCoverage; audio?: import("./audio.js").AudioCoverage; video?: import("./video.js").VideoCoverage };
 }
@@ -489,6 +560,11 @@ export interface IngressConfig {
   cacheTtlSeconds: number;
   /** "off": static only. "escalate": run when the static script pass is suspicious. "always": every HTML page. */
   sandbox: "off" | "escalate" | "always";
+  /**
+   * the newest published version known from the last status call's cached answer (advisories.ts), so receipts can
+   * say the running engine is out of date. Never looked up by a scan. Unset: nothing is said.
+   */
+  latestKnownVersion?: string;
   /** sandbox per-page budget, milliseconds */
   sandboxTimeoutMs: number;
   /** static suspicion at or above which sandbox escalates (when sandbox = "escalate") */
@@ -514,6 +590,19 @@ export interface IngressConfig {
    * and they stay on the receipt as notes. Off reproduces 0.13 verdicts for those files.
    */
   knownBenign?: boolean;
+  /**
+   * 0.13: the optional encoder pass (a local ONNX model, pinned by sha256) and the opt-in remote detector.
+   * Unset: off. See encoder.ts for required / prefer and what a fault does.
+   */
+  encoder?: import("./encoder.js").EncoderConfig;
+  /** 0.13: run the Layer A heuristics (layer-a.ts). Alone they never refuse. Default on. */
+  layerA: boolean;
+  /**
+   * Treat a pixel on a known advertising or analytics host as hostile (0.14, the owner's toggle, 2026-12-12). Off: it
+   * is recorded as `meaning.tracking_pixel` at 0.2, counted in the score but under the suspect line alone. On: it
+   * refuses the page on its own. Pinned in the policy digest when on.
+   */
+  trackingHostile: boolean;
 }
 
 export const DEFAULT_CONFIG: IngressConfig = {
@@ -547,4 +636,6 @@ export const DEFAULT_CONFIG: IngressConfig = {
   chainReceipts: true,
   classifier: true,
   knownBenign: true,
+  layerA: true,
+  trackingHostile: false,
 };

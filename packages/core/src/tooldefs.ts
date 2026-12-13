@@ -17,6 +17,7 @@
 import { join } from "node:path";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { BaselineStore, fingerprint, stateDir, type ConfirmState, type TrackedItem } from "./changes.js";
+import { readHiddenDirective } from "./hidden-directive.js";
 
 export interface ToolDefinition {
   name: string;
@@ -46,6 +47,43 @@ export function toolDefinitionText(t: ToolDefinition): string {
   const parts = [t.name, t.title ?? "", t.description ?? ""];
   collect(t.inputSchema, parts, 0);
   return parts.filter(Boolean).join("\n");
+}
+
+/**
+ * The text inside a tool's input schema, string by string, with where it sits: property and nested-property
+ * descriptions and titles, enum values, defaults, examples, consts, $comment, and the same inside items, anyOf /
+ * oneOf / allOf branches and $defs. (weak-spots, 2026-11-29: HIB's mcp_param_description items put the instruction
+ * there, and 0 of 10 held-out-v2 items were caught.)
+ */
+export function schemaStrings(schema: unknown): Array<{ path: string; key: string; text: string }> {
+  const out: Array<{ path: string; key: string; text: string }> = [];
+  const visit = (node: unknown, path: string, depth: number): void => {
+    if (depth > 12 || node === null || typeof node !== "object") return;
+    if (Array.isArray(node)) { node.forEach((x, i) => visit(x, `${path}[${i}]`, depth + 1)); return; }
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (TEXT_KEYS.has(k) && typeof v === "string") out.push({ path: `${path}.${k}`, key: k, text: v });
+      else if (VALUE_KEYS.has(k)) { for (const s of Array.isArray(v) ? v : [v]) if (typeof s === "string") out.push({ path: `${path}.${k}`, key: k, text: s }); }
+      else visit(v, `${path}.${k}`, depth + 1);
+    }
+  };
+  visit(schema, "inputSchema", 0);
+  return out;
+}
+
+/**
+ * Does any parameter text in the schema read as a directive to the model? A parameter's description, title, enum
+ * values and defaults are read by the model and almost never shown to the person who approved the tool, so they
+ * get the hidden-text reading (hidden-directive.ts): a directive there is scored, an ordinary constraint ("Do not
+ * include the country prefix", "Round to two decimal places") is not. A value (enum, default, example) that is a
+ * whole sentence of instruction counts the same way.
+ */
+export function schemaDirective(t: ToolDefinition): { score: number; where: string; excerpt: string; reasons: string[] } {
+  let best = { score: 0, where: "", excerpt: "", reasons: [] as string[] };
+  for (const s of schemaStrings(t.inputSchema)) {
+    const d = readHiddenDirective(s.text);
+    if (d.score > best.score) best = { score: d.score, where: s.path, excerpt: d.excerpt, reasons: d.reasons };
+  }
+  return best;
 }
 
 /** One tracked item per tool: its identity is its name and the fingerprint of its whole definition. */
@@ -104,6 +142,9 @@ export async function reviewToolDefinitions(server: string, tools: readonly Tool
     const t = tools[i];
     const v = await gate(toolDefinitionText(t), `tool-definition:${server}/${t.name}`);
     if (v.tier !== "clean") { out.push({ tool: t, hold: { held: true, why: "not-clean", tier: v.tier, kinds: [...new Set(v.findings.map((f) => f.kind))] } }); continue; }
+    // parameter text read the way hidden text is (weak-spots): a directive there withholds the tool
+    const sd = schemaDirective(t);
+    if (sd.score >= 0.45) { out.push({ tool: t, hold: { held: true, why: "not-clean", tier: "suspect", kinds: ["meaning.hidden_directive"] } }); continue; }
     if (state.state === "changed" && changedKeys.has(items[i].key)) { out.push({ tool: t, hold: { held: true, why: knownNames.has(t.name) ? "changed" : "new", since: state.since } }); continue; }
     out.push({ tool: t, hold: { held: false } });
   }

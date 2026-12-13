@@ -22,6 +22,8 @@
  *   GET  /v1/receipts/stats       counts for the caller's key
  *   GET  /v1/show?url=            "what your agent sees": one static HTML report (same key and quota as /v1/fetch)
  *   GET  /healthz
+ *   GET  /v1/status               the gate itself: running and published version, sandbox mode, advisories
+ *                                 (one registry lookup a day at most, cached; INGRESS_UPDATE_CHECK=off skips it)
  *   GET  /            -> the public attack feed page
  *   GET  /console     -> the audit console
  *
@@ -47,7 +49,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, normalize } from "node:path";
-import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startProRulesRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, approvalKeysFromEnv, loadSigningKey, readKeyring, overrideModeFromEnv, FileApprovalLedger, type IngressConfig, type IngressResult, type TaintReceipt } from "@acepaste/ingress";
+import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startProRulesRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, approvalKeysFromEnv, loadSigningKey, readKeyring, overrideModeFromEnv, FileApprovalLedger, checkLatestVersion, readLatestCache, stateDir, ENGINE_VERSION, type IngressConfig, type IngressResult, type TaintReceipt, encoderConfigFromEnv, EncoderConfigError } from "@acepaste/ingress";
 import { JsonlReceiptStore, toStored, type ReceiptStore } from "./store.js";
 
 const env = process.env;
@@ -110,7 +112,17 @@ const log = (e: Record<string, unknown>) => {
 // released by an out-of-band approval record (`approval` in /v1/scan, /v1/fetch, or POST /v1/release), signed with
 // a key the calling agent does not hold (INGRESS_APPROVAL_KEY or INGRESS_APPROVAL_PUBLIC_KEY_FILE).
 Object.assign(cfg, approvalKeysFromEnv(env), { overrideMode: overrideModeFromEnv(env) });
+{ const enc = encoderConfigFromEnv(env); if (enc) cfg.encoder = enc; }
 const engine = new IngressEngine(cfg, { log, ...(env.INGRESS_APPROVAL_LEDGER ? { approvalLedger: new FileApprovalLedger(env.INGRESS_APPROVAL_LEDGER) } : {}) });
+// 0.13: the optional encoder (INGRESS_ENCODER_MODEL / INGRESS_ENCODER_SHA256 / INGRESS_ENCODER_MODE). In required mode
+// a missing or mismatched model pin refuses to start, like a loose signing key; prefer mode warns once and falls back.
+try { await engine.ready(); } catch (e) {
+  if (e instanceof EncoderConfigError) { process.stderr.write(`ingress: refusing to start: ${e.message} (${e.code}). Fix the pin, or set INGRESS_ENCODER_MODE=prefer to fall back to the n-gram classifier.\n`); process.exit(2); }
+  throw e;
+}
+
+// receipts say when this engine is behind the published version: the cached answer of the last status call (no network here)
+engine.setLatestKnownVersion(readLatestCache(stateDir(env))?.latest);
 
 // ---------- audit store ----------
 const store: ReceiptStore = new JsonlReceiptStore({ path: env.INGRESS_RECEIPTS_FILE });
@@ -244,6 +256,11 @@ const server = createServer(async (req, res) => {
       return pk ? send(res, 200, pk) : send(res, 404, { error: "this instance signs receipts with a shared secret (HMAC), not a public key; set INGRESS_SIGNING_PRIVATE_KEY" });
     }
     if (req.method === "GET" && path === "/healthz") return send(res, 200, { ok: true, sandbox: engine.config.sandbox, keys: keys.size, receipts: store.stats("").total });
+    if (req.method === "GET" && path === "/v1/status") {
+      const latest = await checkLatestVersion({ dir: stateDir(env), env });
+      engine.setLatestKnownVersion(latest.latest);
+      return send(res, 200, { running: ENGINE_VERSION, published: latest.latest ?? null, checkedAt: latest.checkedAt ?? null, ...(latest.error ? { checkError: latest.error } : {}), ...(latest.disabled ? { checkDisabled: true } : {}), sandbox: engine.config.sandbox, advisories: engine.advisories().map((x) => x.message) });
+    }
     if (req.method === "GET" && (path === "/" || path === "/feed")) return sendFile(res, "feed.html");
     if (req.method === "GET" && path === "/console") return sendFile(res, "console.html");
     if (req.method === "GET" && path === "/v1/feed") {
