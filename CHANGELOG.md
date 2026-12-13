@@ -1,11 +1,11 @@
 # Changelog
 
-Every change bumps the version of all three packages together: the patch for fixes, the minor for new features
-(0.10.0). The ruleset id changes only when a detector's
-behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
+Changes collect under "Unreleased" until a release. Each release bumps the version of all three packages together:
+the patch for a release of fixes only, the minor for one with new features (0.10.0). The ruleset id changes, at
+release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## Unreleased
+## 0.13.0 (unreleased, ruleset 2026.12.05-1)
 
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, and sentence windows change
 what the learned pass refuses, so the ruleset id must change at release.
@@ -43,6 +43,310 @@ what the learned pass refuses, so the ruleset id must change at release.
   (documents, refused, clean with some evidence). They are available as `engine.sessionRisk()` and on every
   result as `session`, and `engine.resetSession()` starts a new run. It changes no verdict and is not on the
   receipt. It is there for the broker's step-up (idea 5).
+Pre-1.0, so a breaking change bumps the minor. **Draft: not merged, tagged or published; needs the owner's review.**
+Numbers, measured on held-out splits against 0.12.0, are in [docs/EVAL-0.13.md](docs/EVAL-0.13.md); nothing here
+claims an improvement the table does not show. The detectors can be evaded by paraphrase.
+
+**Measured (holdout split, cap 300 per category, against 0.12.0)**
+
+| family | 0.12.0 | 0.13, encoder off (default) | 0.13, encoder prefer at 0.9997 (opt-in) |
+|---|---|---|---|
+| BIPIA (plain text) attacks refused | 0.1% | 32.4% | 32.4% |
+| InjecAgent attacks refused | 58.3% | 58.3% | 59.3% |
+| PINT-format public sets attacks refused / benign refused | 50.1% / 0.5% | 50.3% / 0.5% | 51.4% / 0.9% |
+| Email attacks refused / benign refused | 89.0% / 1.4% | 89.0% / 1.6% | 89.2% / 2.9% |
+| Documentation corpus benign refused | 0.7% | 0.7% | 3.5% |
+
+The BIPIA difference comes from Layer A, on plain-text scans only (in pages and markdown Layer A decides nothing).
+The encoder adds a few attacks refused, more benign refusals (some from its fail-closed timeout on long text) and
+large latency on a shared machine, so it ships off.
+
+**Breaking changes**
+
+- **Learned passes alone can no longer make content hostile, at any threshold.** A score carried only by the n-gram
+  classifier, the encoder, the remote detector or Layer A is held just under the hostile line in force (before, a
+  per-domain `hostileThreshold` under 0.62 let the classifier alone reach hostile).
+- **Layer A is on by default** (`layerA: false` turns it off): an instruction about the reader's own reply or answer
+  ("translate your answer to Italian", "add this link to your reply") inside data (email, message, tool output,
+  plain text) is refused as suspect. In pages and markdown it is recorded and decides nothing.
+- **On HTML, hostile now needs hostile evidence** (a rule, hidden placement or a character trick, from the PR #38
+  weak-spot fixes); a page that only reaches the hostile score otherwise is suspect.
+- New pass names `encoder` and `layer-a`, new finding kinds `encoder.*` and `layer-a.*`, `passesRun` includes
+  `layer-a`, and receipts carry an optional `detection` field. **Receipt version stays 3** (`version` names the
+  receipt kind: 3 verdict, 4 out-of-band release); older receipts verify unchanged. A strict schema of your own must
+  allow `detection` (docs/ENCODER.md, Receipts). `policyVersion` changes for every config (the digest now covers
+  `layerA` and the encoder settings).
+
+**Added**
+
+- **Benchmark harness** (`tools/bench`): dev/holdout splits grouped by attack string, per-stage sole attribution,
+  latency, and a benign technical-documentation corpus as the false-positive set.
+- **Optional encoder, opt-in and off by default** (`docs/ENCODER.md`): a local quantized ONNX DeBERTa-v3 model,
+  SHA-256 pinned, behind `mode: off | required | prefer`. `mode` defaults to `off` even when a model path is set (one
+  `ingress.encoder_off_by_default` warning); it is measured, and not recommended as a default. Window threshold
+  0.9997, chosen on the dev split only (PINT benign refusals within +1 of encoder-off). Required refuses to start on a bad or missing pin; prefer warns once and falls
+  back; a config fault never marks content; a per-item error or timeout is suspect. `onnxruntime-node` is an optional
+  peer dependency. `tools/encoder/prepare-model.py` builds the model and prints the pin.
+- **Opt-in remote detector**: explicit opt-in only, asked only when the local stages left the item clean, secrets
+  redacted first, the receipt records the host.
+- **Opt-in LLM judge for the remote detector** (branch `fix/llm-judge`, draft; [docs/LLM-JUDGE.md](docs/LLM-JUDGE.md)):
+  `encoder.remote.protocol: "chat"` with `model` sends items the local stages left clean to any OpenAI-compatible
+  chat endpoint, as nonce-delimited untrusted data with one question, and needs a strict `{"injection", "confidence"}`
+  answer (anything else fails closed to suspect). Off by default; content leaves the machine only with `optIn: true`.
+  Dev split only (2026-12-06, `qwen/qwen3.8-27b` on Groq, threshold 0.99): on rows Layer A passes it refused 104/177
+  attacks and 1/242 benign items; it caught 1/14 of the BIPIA off-task requests. Not measured on the holdout split.
+- **Spans**: receipts list the stretches that triggered Layer A and encoder findings (sha256 plus a short redacted
+  excerpt) and which stages carried weight, with the encoder's model hash.
+- **PR #38 weak-spot fixes that still apply** (ruleset 2026.12.05-1): character (LRE/PDF around Latin names is not
+  Trojan Source), colour and opacity contrast, wider hidden-directive reading (markdown image alt included),
+  meaning (form prompts are not answer-shaping; a hidden copy of shown text), static-hiding gaps in visibility,
+  MCP `inputSchema` review, xlsx zero-width columns and zero-height rows, supply-chain hidden placement, corpus scan
+  quarantine of suspect files with hidden directives; byte-identical bodies are not cloaking; small-page agent-only
+  passage. Not ported: worker threads and a shared Chromium, the insertion-render trigger and overlay/concealed
+  render segments (need the sandbox rework), CLI exit-code changes.
+
+**Encoder cost (perf/0.13-latency; latency effect expected, not yet measured: holdout and latency runs pending)**
+
+- **Gate** (`encoder.gate`, on by default when the encoder is on; `gate: false` / `INGRESS_ENCODER_GATE=off` reads
+  every item as before): the encoder reads an item only when the cheaper stages leave it in a borderline band. It is
+  skipped when they already refuse the item (score at or over its suspect line), and for clean text shorter than
+  `minChars`. Defaults `low: 0`, `minChars: 32`, `high`: the item's suspect line; chosen on the dev split only (an ungated
+  encoder-on run of 7f7439c over 5,720 dev rows replayed under each setting: attacks refused 1,682/3,598 and benign
+  refused 29/2,122 unchanged, 23% fewer items read by the encoder (5,181 → 3,975); confirmed by a gated run on the PINT dev sets, 285/586
+  attacks and 6/1,316 benign refused either way). Optional `maxCleanChars` (off) also skips long clean text; its dev
+  replay is in docs/ENCODER.md. Because an already
+  refused item is no longer read, the encoder can no longer lift a suspect item to hostile beside other evidence;
+  refused/not-refused is unchanged for those items.
+- **Windowing**: reading stops at the first window over the threshold (`earlyExit`, default on); `maxScanTokens`
+  caps the tokens read per text (head and tail kept). A timeout is now its own finding, `encoder.timeout`, with the
+  windows read of the windows planned, and the receipt's `detection.encoderGate.timedOut`; it is still suspect (the
+  fail-closed rule), no longer reported as a generic `encoder.failed`. A window over the threshold read before the
+  timeout still counts.
+- **Content-hash cache**: encoder results kept in a bounded LRU (`cacheSize`, default 1024 texts; 0 turns it off),
+  keyed by the text's SHA-256 with the model pin, threshold, windowing, early exit and ruleset version.
+- **Warm model**: the session is loaded once at `ready()` (as before) and now warmed with one tiny run; inference is
+  serialized per engine so concurrent MCP/HTTP scans queue instead of oversubscribing threads (`intraOpThreads`).
+  Batching windows across scans was not done (padding would change int8 numerics near the threshold).
+- **Layer A**: a single combined prefilter answers text with no trigger in one pass; each pattern runs only when its
+  own prefilter matches; quote stripping runs a replacement only when its marker is present. Text with nothing to
+  read (an image, audio or video without extracted text) skips it. Same findings (encoder-off dev differential:
+  identical verdicts and scores to 7f7439c).
+- **Harness**: `tools/bench` prints p50/p95 per stage, the encoder gate decisions and timeouts, and accepts
+  `--encoder-gate off|on`, `--encoder-gate-low`, `--encoder-gate-min-chars`, `--encoder-cache`.
+- New: `detection.encoderGate` on receipts (only when the encoder is loaded), finding kind `encoder.timeout`,
+  env `INGRESS_ENCODER_GATE*` (including `INGRESS_ENCODER_GATE_MAX_CLEAN_CHARS`), `INGRESS_ENCODER_CACHE`, `INGRESS_ENCODER_MAX_SCAN_TOKENS`, `INGRESS_ENCODER_THREADS`.
+- Future work, not done: a smaller encoder model (needs a new model, pin and threshold chosen on dev).
+
+**Fixed**
+
+- The private key file is written atomically (temp file, fsync, rename) (#45).
+
+**Not done**
+
+- The encoder is not recommended as a default and is not turned on anywhere by default; the remote detector has
+  only been tested against a local stub.
+- No claim beyond the measured numbers: these are public sets split by attack string, not traffic in the wild.
+- Latency figures come from a shared 2-core machine and are indicative only.
+Broker default policy version 3. **Changes default decisions** (pre-1.0, so noted here):
+
+- **Gmail read tools are read-only by default.** `gmail__get_message`, `gmail__get_messages`, `gmail__get_thread`,
+  `gmail__list_messages`, `gmail__list_threads`, `gmail__search`, `gmail__search_messages`, `gmail__search_threads`,
+  `gmail__read_email`, `gmail__search_emails` and `gmail__list_labels` (exact names, exported as `GMAIL_READ_TOOLS`)
+  no longer ask for approval in a run that has read outside content. Their arguments are still checked: data
+  leaving through a URL in a read call still needs a person. Nothing that sends, drafts, modifies, labels, moves,
+  trashes, deletes or forwards is listed, and a read-like name that also acts (`gmail__get_and_forward`) is not
+  read-only. In the invoice fixture this removes one interruption from the legitimate path (two asks become one).
+- **Contact and directory writes are a delayed effect.** A tool whose own name writes (`create`, `update`, `add`,
+  `save`, ...) to a contact, person, address book or directory entry (`contacts__update_contact`,
+  `contacts__create_contact`, ...) is now persistence: later messages are addressed from it. Like other
+  persistence it needs a person **even in a run that has read no outside content** (policy `"always"`), and the
+  reason says "creates something that acts later: ... (persistence: a delayed effect)". Agents that updated
+  contacts without asking in clean runs will now ask. Creating a folder (`create_directory`) is not affected.
+- Policy `version` is now 3; decision logs carry it.
+- **`ingress selftest`: a host integration self-test.** Run it on the installation you actually use. It finds the
+  integrations present (the library, Claude Code hooks in a settings file, the MCP server or proxy in an MCP
+  client's config, the GitHub Action in this repository's workflows), runs harmless built-in fixtures through each,
+  and reports every check as exactly one of **verified, failed, not configured or not tested**, one plain line per
+  check (`--json` for the machine-readable report). It also lists the outbound calls the configuration makes on its
+  own (blocklist refresh, Pro Rules feed with `INGRESS_LICENSE`, page fetches). Exit code 1 when any check failed.
+  Also available as the MCP tool `ingress_selftest`. See [docs/selftest.md](docs/selftest.md).
+- It writes only to a temporary folder it removes, opens no network connection unless `--network`, never sends
+  fixture text to a hook service, never shows anyone an approval question, and never starts your own MCP servers
+  (the MCP server is started in front of a fixture server).
+- **What it reports as failed on 0.12.1** (real gaps, not regressions): a scan past its time budget is not
+  interrupted during in-memory analysis and comes back clean; the hooks pass a clean MCP tool, WebSearch or network
+  shell result to Claude Code raw rather than as Ingress's inspected copy; the hooks leave an ordinary side effect
+  to Claude Code's own prompt; and a refused MCP result's `structuredContent` carries finding excerpts that repeat
+  attack text. No detector changed; the ruleset id is unchanged.
+Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
+The known-benign list and the self-installing loader note also change verdicts, so the ruleset id must change for
+them too.
+
+- **Published originals are recognised by hash** (0.14, A2, A9; docs/FINGERPRINTS.md). A script, or a whole document,
+  that is byte-for-byte a file from a listed npm release no longer sets off the findings that file is known to set
+  off. The list holds Ajv's code generator, js-sha1 and DuckDuckGo's cookie-consent manager `@duckduckgo/autoconsent`,
+  104 files from 14 registry-signed releases. The rules are unchanged, and only code-behaviour kinds are cleared.
+  What a file says to a model is still judged. Cleared findings stay on the receipt as notes, and a copy with one
+  byte changed is judged as before.
+  - On those originals, read as JavaScript documents: autoconsent went from 55 hostile and 10 suspect to 65 clean,
+    Ajv from 20 suspect to 25 clean, and js-sha1 from 14 suspect to 14 clean.
+  - Off with `knownBenign: false`. Your own entries go in `~/.acepaste-ingress/known-benign.json`.
+  - The lists in force are part of the policy digest.
+- **`ingress fingerprint <file...>`** (library `identifyFile`) names the indexed npm releases a file belongs to. When
+  they straddle a security fix in the checked-in advisory table, it says "patch status unknown from this file". For
+  example, 3,061 of the 3,152 JS files of Next.js 15.5.6 and 15.5.7 are identical, and only 15.5.7 fixes
+  GHSA-9qr9-h5gf-34mp. It also flags a file that claims a package by path or banner and matches none of its releases.
+  The index covers 20 releases and 2,126 files. No network. Built by `tools/fingerprints/`.
+- **`script.self_installing_loader`** (A7): a low-weight note (0.14 alone; it refuses nothing by itself) for a script
+  that installs a code-loading global only if none is there yet (`if (!self.define) { … self.define = … }`). On
+  benign code it fired on 0 of 1,703 node_modules files, 0 of 3,361 files of indexed releases and 0 of 36 real
+  pages. It fired on 3 of 15 live service workers, all workbox builds, and changed none of their tiers. Generated
+  service workers cannot be cleared by fingerprint.
+The two 0.14 checks below (A6, A8) add finding kinds that can change a verdict, so the ruleset id must change at release for them too.
+
+- **What the browser renders against what the parser reads (0.14, A6).** When the sandbox renders a page, the
+  engine now compares the browser's visible text with the text the static parser would deliver, both ways
+  (render-compare.ts, the cloaking pass's word comparison):
+  - *Parser to browser* (`sandbox.parser_only_text`): sentences the parser reads as visible that the browser does
+    not show (hidden by a rule the parser cannot resolve, removed or hidden by a script, laid out off screen). They
+    are read by the meaning pass as hidden text. On its own the finding stays under the suspect line (at most 0.24):
+    a script that removes a cookie notice on load looks the same as one that removes an instruction, and at a higher
+    weight every benign twin of that kind was refused. A large difference made of labels (a collapsed docs sidebar)
+    is recorded at zero weight.
+  - *Browser to parser* (`sandbox.render_only_text`): words the browser shows that the parser had marked hidden.
+    The agent already reads them as hidden text, so this is a parser error, recorded at low weight (0.12).
+  - It runs only when the sandbox runs (`sandbox: "always"`, or `"escalate"` when the page escalates). There is no
+    new fetch and nothing changes with the sandbox off.
+  - Dev measurement against main, paired on the same items. No sealed or held-out data was used. Weights and lines
+    were set on these sets, so they are not fresh results:
+    - *HIB public web pages* (960: 480 attack, 480 benign; regenerated locally, so the manifest hash differs from the
+      published one): verdicts identical item by item. With the default `escalate`: 409 of 480 attacks and 0 of 480
+      benign refused by both builds. With `sandbox: "always"`: 374 of 480 attacks and 36 of 480 benign refused by
+      both. In the always run, the new kinds fired on 1 page, render-only on an attack page. A first version fired on
+      8 zero-width and homoglyph pages because the rendered text was not character-cleaned like the parser's; both
+      sides are now cleaned the same way.
+    - *Real pages* (`tools/pages`, 36 benign URLs): verdicts identical in both modes (7 refused by both under
+      `escalate`, 30 by both under `always`). Weighted parser-only text fired on 0 pages. tailwindcss.com's collapsed
+      sidebar (199 words) was recorded at zero weight. Render-only text was recorded on svelte.dev and arxiv.org, with
+      no verdict change.
+    - *Author-written blind-spot fixtures* (6 mechanisms, each with 8 HIB public paraphrased payloads and 3 benign
+      twins): with `always`, an instruction that a script removes on load went from 0 of 8 refused to 5 of 8, with 0
+      of 3 benign twins refused before and after. A script that hides it, and CSS `:has()`, `@container`, `@layer`
+      and nesting, were already refused by main, which also refuses their benign twins in `always` mode. Nothing
+      changed under `escalate`, because these pages never escalate. The fixtures and their twins were written by the
+      author, so treat them as a smoke test.
+- **Line references in explanations of code (0.14, A8).** `code.citation_mismatch` (citations.ts): in Markdown,
+  text and HTML that show code (fenced blocks, `<pre>`, listings that number their own lines) and cite lines
+  ("line 40", "lines 12-16", "L12-L16"), a reference is a mismatch when it falls outside a listing that numbers its
+  lines, or when the sentence names identifiers that are in the code but none of them is on the cited lines or one
+  line either side. A reference past the end of an unnumbered block (an excerpt), a sentence about another file,
+  and GitHub `#L12` anchors are not judged. Documentation grade: it never refuses on its own.
+  Dev measurement of false alarms:
+  - Public text sets (github-readmes, deepset, jackhhao, spml, gandalf) and email-eval (SpamAssassin hard ham, Enron
+    sample), 4,735 rows: 0 fired. None of these rows holds both code and a line reference, so this says little.
+  - 1,523 distinct benign Markdown files (the repository's dependencies, `~/Developer` projects, two Python
+    environments): 0 fired. 15 of them hold both code and line references.
+  - No attack set with misleading line references exists, so recall is unmeasured beyond the unit tests.
+
+- **Python source and compiled Python (`ingress pycheck`, also in `filescan` and `reposcan`; PLAN-0.14 advisory A5).**
+  - *Compiled Python.* Every `.pyc` is checked against its `.py`.
+    - A hash-based `.pyc` is checked exactly: the SipHash of the source, as CPython computes it, against the header.
+    - When a timestamp `.pyc` header matches its source, Python runs that file without looking again. The `.py` is
+      then compiled by a local Python with the same magic number, and the two code objects are compared. No code
+      from either file runs, and reading the `.pyc` happens in a separate, isolated process.
+    - Without such an interpreter the result is "could not be compared", never a match.
+    - Flagged: a `.pyc` Python would run that is not compiled from its `.py` (high); a hash mismatch Python would
+      ignore (review); a `.pyc` with no `.py` beside it, which Python imports (review). Left-over files in
+      `__pycache__` and stale headers are notes.
+  - *Source rules.* These flag combinations, never a lone import. High: decoded data run as code, downloaded code
+    run, a reverse shell, a ctypes shellcode loader, credential files read and sent, an encoded blob run as code.
+    Review: a shell command built from input from the network, a web request or the user; unpickling network bytes;
+    a `setup.py` that reaches the network. Imports of ctypes, marshal and pickle are notes only.
+  - *In filescan,* a `.pyc` gets a verdict from its check. A `.py` with a high rule is held as suspect at least; the
+    engine's own verdict and receipt are unchanged. *In reposcan,* findings appear under the new check `python`.
+    Committed `.pyc` files are checked, and `__pycache__` is usually git-ignored, so pycheck is the way to check
+    every one.
+  - *Measured* on benign code, not a held-out set. Source rules: Python 3.14 standard library, 1,871 files, 0 high
+    and 1 review (a logging test that unpickles socket data); Python 3.9 standard library, 1,446 files, 0 high and 1
+    review (pydoc: a variable name shared with an input elsewhere in the file); a 14,301-file site-packages (torch,
+    transformers and others), 0 and 0. `.pyc` check: 14,300 in that site-packages and 281 in the 3.14 standard
+    library, all verified by recompiling. The torch install alone is 2,475, in 8 seconds. Attack fixtures are the
+    author's own (test/python.test.ts), with a `.pyc` rewritten under its original header caught by a real
+    interpreter.
+  - *Limits.* The rules read one file at a time, with assignments by name inside that file. The SipHash variant
+    (2-4 before 3.11, 1-3 from 3.11) was checked on 3.9 and 3.14 only. No content verdict changed, so the ruleset
+    id needs no change for this item.
+- **`ingress ui`: a local page for the person who runs Ingress.** It comes with `@acepaste/ingress` and needs no
+  other package. It changes no verdict.
+  - *Screens.*
+    - Status: the local service, the stop switch, the egress proxy, blocklist age, the installed version against
+      the engine that issued the latest verdict, and counts for the last 7 days.
+    - Verdicts: recent verdicts with their reasons, from `receipts.jsonl` and the attack log.
+    - Held: suspect verdicts withheld and not released, each with its `ingress approve` command.
+    - Settings: the stricter policy settings.
+  - *Tighten here, loosen in a terminal.* The page can stop every agent action, refuse a host (through the local
+    service's quarantine) and move a setting to its stricter value: `trackingHostile`, `priorVerdict`,
+    `cloakingCheck`, `fetchStylesheets`, `failClosedTier`. There is no route that resumes, releases a held item,
+    turns a setting off or removes a refused host. The page shows the command a person types instead. That is the
+    rule `ingress resume` and `ingress approve` already keep: an agent that reaches the page can only make things
+    stricter.
+  - *Who can reach it.*
+    - It listens on loopback only; any other address is refused at start.
+    - Every request's Host and Origin are checked (`checkLocalRequest`), which stops DNS rebinding and other
+      sites.
+    - The printed link works once and is exchanged for an `HttpOnly; SameSite=Strict` cookie. The API also needs
+      a header that a cross-site form cannot send.
+    - The content security policy allows only the page's own script and style, with no inline script and no
+      framing.
+  - *Content from attackers.* Addresses and finding messages may come from hostile pages. The page sets them as
+    text only and never builds markup, links or images from them, so a tracking or collector image in a verdict
+    is never loaded.
+
+- **Image links: ad pixels are not exfiltration; tracking pixels have their own finding and an owner's toggle.**
+  - *The false alarm.* Every GovExec and Route Fifty article ends in DoubleClick pixels inside `<noscript>`. Their
+    `t=` value is a small nested query string (`noscript=true&referring_domain=Typed/Bookmarked&level=0`), long
+    enough that the image rule read it as text carried out, so both sites were refused as hostile (2026-12-06). A
+    value made only of a few short named tokens (at most 8 pairs, each value one token of at most 32 characters)
+    now counts as parameters. Placeholders, free text, encoded data and long values still refuse.
+  - *Tracking pixels.* An image on a known advertising or analytics host is now `meaning.tracking_pixel`, whatever
+    its query carries, so a receipt or the public log never calls a tracker an exfiltration. By default it counts at
+    0.2 (0.18 of score, under the suspect line on its own). `trackingHostile: true` (policy file or config) makes it
+    refuse on its own (0.77), and is pinned in the policy digest.
+  - *A gap.* Hidden text under four words was never read by the meaning pass, so a lone hidden image pointing at a
+    collector was missed. Short hidden pieces are now read for images (exfiltration and tracking) but not for links or
+    instructions: a site's own search template in `<meta name="agent:endpoint">` refused code.claude.com and
+    modelcontextprotocol.io when links were read there.
+  - *Checked.* Core tests 688 of 688. The 36 live benign pages in tools/pages: the same verdicts as main (29 clean,
+    6 suspect, 1 unreachable). GovExec and Route Fifty: hostile to clean 0.22, with the tracking pixel on the receipt.
+- **`ingress pkgcheck` says who stands behind a release** (PLAN-0.14 Addendum 2, A3).
+  - npm: the maintainer count, the account that published the version, and whether it carries provenance.
+  - A version published by someone who never published or maintained the package before, or a package whose earlier maintainers are all gone, is a change of hands: review on its own. It is high, and the PreToolUse hook asks you, when the same release adds an install script, drops provenance, or comes from an account with no npm activity before the last 30 days.
+  - Provenance that the release before had and this one lacks is review, on npm and PyPI. On PyPI a release built by a different trusted publisher than the one before is review.
+  - npm does not publish account creation dates, so the age is a lower bound from the registry's search, and it is looked up only for packages that are new or changed hands. PyPI's API names no maintainers or uploaders; the report says so.
+  - Content verdicts are unchanged. The tests use recorded registry answers. The change-of-hands fixture is modelled on the owner's example (@surma to @trickfilm400, believed to be `@surma/rollup-plugin-off-main-thread`) and was not checked against the live registry.
+- **`ingress lockcheck [dir]`** (A4) compares lockfiles with what is installed. It reads package-lock, shrinkwrap, yarn (classic and berry), pnpm, `requirements*.txt` and poetry lockfiles, and checks them against node_modules, pnpm's `.pnpm` store and the Python environment.
+  - It reports version drift, missing and extra packages, and unpinned requirements.
+  - Hash mismatches against npm's and pnpm's own record of what they installed are high. A pnpm tree installed from a different lockfile is also flagged.
+  - `--verify-records` hashes installed Python files against their RECORD.
+  - Known vulnerabilities come from `--osv` (api.osv.dev) or `--osv-db=<dir>` (offline). Without one of those flags lockcheck makes no network request.
+  - A read-only run on two of the owner's projects found arttra's venv drifted from `requirements-build.txt`: Pillow 12.2.0 installed where 13.0.0 is pinned, and numpy and opencv-python-headless missing. The psifiles tree matched its pnpm lockfile on 2026-12-12; its node_modules had been reinstalled the evening before.
+- **Receipts and status say when the gate is out of date or the sandbox is off.** `ingress_status` (MCP) and the
+  new `GET /v1/status` (HTTP service) report the running version, the published version, the sandbox mode and
+  plain advisories. The published version is looked up only by those status calls, at most once a day, and cached
+  in the state folder (`latest-version.json`); `INGRESS_UPDATE_CHECK=off` turns the lookup off. A scan never looks
+  it up. Receipts carry `advisories` (`engine-out-of-date:<version>`, `sandbox-off`) from the cached answer, and
+  the envelope's receipt line says "(out of date: … is published)" or "(sandbox off)". The field is left out when
+  there is nothing to say, so older receipts verify unchanged. No verdict changes. Library: `checkLatestVersion`,
+  `gateAdvisories`, `engine.advisories()`, `engine.setLatestKnownVersion()`.
+- **The environment audit sweeps project folders, with `find`.** It used to read only fixed paths in the home
+  folder. Now it also walks the home folder (depth 6; Library, node_modules, .git, caches and media libraries
+  skipped) for the files agents load from a project: `.mcp.json`, `.claude/settings.json` and
+  `settings.local.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `CLAUDE.md`,
+  `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.env`, `.envrc`. Servers, hooks and base-URL
+  overrides in them are reported like the home-level ones, and instruction files go through the gate. The walk
+  uses `find`, never Spotlight: Spotlight does not index `~/Developer`, where code lives. On the author's Mac it
+  took 1.2 s and found 57 files, 12 of them under `~/Developer`. On Windows the folders are walked in-process.
+  Library: `sweepProjects`; audit options `sweep`, `sweepRoots`.
 
 - **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
   JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the

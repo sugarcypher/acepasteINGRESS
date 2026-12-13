@@ -7,7 +7,8 @@
  *
  *   persistence   An action that creates something which acts later (a scheduled job, an automation, a
  *                 mail rule, a login item, a hook, an edit to the agent's own instructions or memory)
- *                 turns one bad moment into a standing one. It always needs a person.
+ *                 turns one bad moment into a standing one. It always needs a person. A write to a saved
+ *                 contact or directory entry counts too: later messages are addressed from it, a delayed effect.
  *   canary        A marker placed in the run's context that has no reason to leave it. If it shows up in
  *                 an outbound argument, the context itself is being sent somewhere: refuse.
  *   burst         Many side effects in a short time, or the same one over and over, is a loop or a
@@ -24,7 +25,7 @@ import { stateDir } from "./changes.js";
 
 export interface PersistenceHit {
   /** what kind of standing change this is */
-  kind: "scheduled-job" | "startup-item" | "automation" | "mail-rule" | "hook" | "agent-instructions" | "agent-config" | "remote-access" | "webhook";
+  kind: "scheduled-job" | "startup-item" | "automation" | "mail-rule" | "hook" | "agent-instructions" | "agent-config" | "remote-access" | "webhook" | "contact-record";
   /** short explanation for the person */
   why: string;
 }
@@ -38,6 +39,8 @@ const PERSISTENCE_TOOL_WORDS: Array<[RegExp, PersistenceHit["kind"], string]> = 
   [/\b(login ?item|startup|autostart|boot)\b/, "startup-item", "it sets something to start automatically"],
   [/\b(hook|hooks)\b/, "hook", "it installs a hook that runs on later events"],
   [/\b(memory|memories|instruction|instructions|system ?prompt|rules ?file|persona)\b/, "agent-instructions", "it writes to what an agent will read as its own instructions or memory"],
+  // not "directory" alone: creating a folder is an ordinary write
+  [/\b(contact|contacts|people|person|persons|address ?book|addressbook|vcard|directory ?(?:entry|entries|user|users|member|members|contact|contacts|person|people))\b/, "contact-record", "it changes a saved contact or directory entry that later messages are addressed from (persistence: a delayed effect)"],
 ];
 
 /** only tools that write count: reading a schedule or listing rules is not persistence */

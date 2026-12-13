@@ -6,6 +6,8 @@ export { jsonDepth } from "./engine.js";
 export { FileVerdictMemory, MemoryVerdictMemory } from "./verdict-memory.js";
 export type { VerdictMemory, HostVerdict } from "./verdict-memory.js";
 export { sanitizeLine, needsSanitizing } from "./sanitize.js";
+export { checkLatestVersion, readLatestCache, compareVersions, gateAdvisories, receiptAdvisories, UPDATE_CACHE_FILE, type Advisory, type LatestVersion } from "./advisories.js";
+export { sweepProjects, findArgs, isSweepTarget, sweepKind, SWEEP_PRUNE, SWEEP_NAMES, type SweepResult, type FindRunner } from "./audit-sweep.js";
 export { signApproval, verifyApproval, parseApproval, approvalDigest, canonicalApproval, generateApprovalKeys, MemoryApprovalLedger, FileApprovalLedger, overrideModeFromEnv, approvalKeysFromEnv, MAX_APPROVAL_TTL_MS } from "./approval.js";
 export type { ApprovalRecord, ApprovalScope, ApprovalLedger, ApprovalFailure, ApprovalCheck, SignApprovalInput } from "./approval.js";
 export type { EngineDeps, IngressOptions, AssembledResult } from "./engine.js";
@@ -22,7 +24,12 @@ export { analyzeHtml, findStylesheetLinks, rulesFromCss, colorRulesFromCss, clas
 export type { HiddenRule, ColorRule, VisibilityResult, CssVars } from "./visibility.js";
 export { parseColor, contrastRatio, INVISIBLE_CONTRAST } from "./color.js";
 export { scanCharacters } from "./character.js";
-export { analyzeScripts, analyzeScript } from "./script.js";
+export { analyzeScripts, analyzeScript, type AnalyzeScriptsOptions } from "./script.js";
+export {
+  matchKnownBenign, clearWithEntry, clearableKind, userKnownBenign, knownBenignInfo, knownBenignDigest, describeEntry, sha256Text,
+  identifyFile, formatIdentity, claimedPackage, releaseIndex, advisoryTable, setFingerprintData, compareVersions as compareReleaseVersions, inRange, affectedBy,
+  type KnownBenignEntry, type FileIdentity, type FileClaim, type IndexedRelease, type Advisory as ReleaseAdvisory,
+} from "./fingerprints.js";
 export { scanMeaning, neutralizeMeaning } from "./meaning.js";
 export { scanSupplyChain } from "./supplychain.js";
 export { scanSecrets, redactSecrets, collectSecrets, scrubExcerpt } from "./secrets.js";
@@ -90,7 +97,7 @@ export * from "./types.js";
 
 /** @deprecated renamed to IngressEngine in 0.7.0 (AcePaste Gate -> AcePaste Ingress) */
 export { IngressEngine as GateEngine } from "./engine.js";
-export { ActionBroker, isSideEffectName, DEFAULT_BROKER_POLICY, canonicalJson, actionDigest, destinationsIn, exfilShapes, describeApproval } from "./broker.js";
+export { ActionBroker, isSideEffectName, DEFAULT_BROKER_POLICY, GMAIL_READ_TOOLS, canonicalJson, actionDigest, destinationsIn, exfilShapes, describeApproval } from "./broker.js";
 export type { ActionDecision, ActionRule, BrokerPolicy, ProposedAction, ApprovalRequest, Approver, BrokerVerdict, BrokerEvent, SerializedRun } from "./broker.js";
 export { macosDialogApprover, callbackApprover, denyAllApprover, presenceApprover, presenceHelperPath } from "./approvers.js";
 export { persistenceShapes, newCanary, canaryNotice, carriesCanary, BurstCounter, DEFAULT_BURST, actionKey, stopReason, engageStop, clearStop } from "./safeguards.js";
@@ -116,6 +123,8 @@ export type { OutcheckOptions, OutcheckResult, OutcheckFinding, OutputElement, E
 export { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parsePkgArg, parseInstallCommands, similarPopular, editDistance, normalizePypi, pkgcheckHookReply, PKGCHECK_REGISTRIES } from "./pkgcheck.js";
 export type { PkgSpec, PkgReport, PkgFinding, PkgCheckOptions, PkgFetch, PkgGate, PkgSeverity, Ecosystem, InstallCommand } from "./pkgcheck.js";
 export { NPM_TOP, PYPI_TOP } from "./pkgcheck-top.js";
+export { lockcheck, formatLockcheck, parseLockcheckArgs, findLockfiles, parsePackageLock, parsePnpmLock, parseYarnLock, parseRequirements, parsePoetryLock, readNodeModules, readPnpmStore, findSitePackages, readSitePackages, verifyRecord, compareSemver, comparePep440, satisfiesPep440, osvAffects, loadOsvDb } from "./lockcheck.js";
+export type { LockEntry, Installed, LockFinding, LockfileReport, LockcheckReport, LockcheckOptions, LockcheckArgs, LockFetch, OsvRecord } from "./lockcheck.js";
 export { sessionExfilContext } from "./agent-hooks.js";
 export { toolDefinitionText, toolDefinitionItems, reviewToolDefinitions, heldDescription, confirmServerTools, describeServerTools } from "./tooldefs.js";
 export type { ToolDefinition, ToolHold, ToolReview, ServerToolReview, DefinitionGate } from "./tooldefs.js";
@@ -127,6 +136,8 @@ export { reposcan, formatReposcan, toSarif, parseReposcanArgs, listRepoFiles, cl
 export type { RepoScanFinding, RepoScanReport, RepoScanOptions, RepoScanGate, RepoScanSeverity, RepoScanCheck, RepoFileRole } from "./reposcan.js";
 export { filescan, corpusscan, detectFileKind, parseFileScanArgs, formatFileScan, formatCorpusScan, FILESCAN_USAGE, CORPUSSCAN_USAGE, FILESCAN_DEFAULT_MAX_BYTES } from "./filescan.js";
 export type { FileScanResult, FileScanOptions, CorpusScanOptions, CorpusScanReport, QuarantineEntry, FileKind, DocExtract, FileScanArgs } from "./filescan.js";
+export { scanPythonSource, maskPython, isPythonAlarm, parsePycHeader, pythonVersionForMagic, pycSourceHash, siphash, sourceForPyc, checkPycFiles, listPythonFiles, pycheck, formatPycheck } from "./python.js";
+export type { PyFinding, PySeverity, PycHeader, PycCheck, PycStatus, PycCheckOptions, PyRunner, PyCheckReport, MaskedPython } from "./python.js";
 export { extractPdf } from "./pdf.js";
 export { extractOffice, extractDocx, extractXlsx, extractPptx } from "./office.js";
 export { readZip, isZip } from "./zipread.js";
@@ -139,3 +150,16 @@ export { generateKeyFiles, generateApprovalKeyFiles, loadSigningKey, readKeyring
 export type { Keyring, KeyringEntry, KeyStatus, KeyringVerdict, LoadedKey, GeneratedKey, GeneratedApprovalKey, AtomicWriteFs } from "./keys.js";
 export { scanDeadlines, supervisedGate, startScanWorker, killGroup, ScanDeadlineError, DEADLINE_MARGIN_MS } from "./scan-supervisor.js";
 export type { ScanDeadlines, SupervisedGateOptions } from "./scan-supervisor.js";
+export { runSelftest, formatSelftest, parseSelftestArgs, findIngressHooks, matcherCovers, containCommand, echoesAttack, envelopeContent, SELFTEST_RESULTS, SELFTEST_FIXTURES, SELFTEST_USAGE } from "./selftest.js";
+export type { SelftestReport, SelftestCheck, SelftestResult, SelftestPath, SelftestOptions, SelftestIntegrations, OutboundCall, SelftestArgs } from "./selftest.js";
+export { startUi, tailJsonl, UI_SETTINGS } from "./ui.js";
+export type { UiOptions, UiHandle } from "./ui.js";
+// 0.13: the optional encoder pass, its tokenizer, and Layer A
+export { loadEncoder, checkEncoderConfig, encoderMode, fileSha256, askRemote, redactForRemote, parseJudgeAnswer, clipForJudge, JUDGE_DEFAULT_THRESHOLD, judgeUserMessage, JUDGE_SYSTEM_PROMPT, EncoderConfigError, ENCODER_DEFAULTS, ENCODER_GATE_DEFAULTS, encoderGate, encoderCacheKey, planWindows, windows as encoderWindows, LruCache, encoderConfigFromEnv, type EncoderConfig, type EncoderGateConfig, type EncoderGateDecision, type ScoreOptions, type EncoderStatus, type EncoderRunner, type RemoteDetectorConfig, type WindowScore } from "./encoder.js";
+export { UnigramTokenizer } from "./encoder-tokenizer.js";
+export { scanLayerA } from "./layer-a.js";
+// exp/window-encoder: sentence-window scoring, the command extractor and the output canary
+export { scanWindows, pickCentres, divergence as windowDivergence, WINDOW_DEFAULTS, type WindowConfig, type WindowMeta, type InstructionSpan, type WindowScanResult, type WindowHit, type SentenceFeature } from "./window-scan.js";
+export { extractCommands, splitSentences, flaggedCommand, type Command, type Sentence } from "./commands.js";
+export { makeCanary, withCanary, checkCanary, type Canary, type CanaryCheck } from "./canary.js";
+export type { WindowForward } from "./encoder.js";

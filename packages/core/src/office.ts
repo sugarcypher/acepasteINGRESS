@@ -292,10 +292,11 @@ export function extractXlsx(zip: ZipRead): DocExtract {
     if (!xml) { c.notes.push(`sheet "${name}" was not found in the file`); continue; }
     const sheetHidden = state === "veryHidden" ? "very-hidden-sheet" : state === "hidden" ? "hidden-sheet" : undefined;
     const hiddenCols: Array<[number, number]> = [];
-    for (const cm of xml.matchAll(/<(?:[\w]+:)?col\b([^>]*)\/?>/g)) if (/\bhidden="(?:1|true)"/.test(cm[1])) hiddenCols.push([Number(attr(cm[1], "min")), Number(attr(cm[1], "max"))]);
+    for (const cm of xml.matchAll(/<(?:[\w]+:)?col\b([^>]*)\/?>/g)) if (/\bhidden="(?:1|true)"/.test(cm[1]) || /\bwidth="0(?:\.0+)?"/.test(cm[1])) hiddenCols.push([Number(attr(cm[1], "min")), Number(attr(cm[1], "max"))]);
     const lines: string[] = [];
     for (const rm of xml.matchAll(/<(?:[\w]+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w]+:)?row>)/g)) {
-      const rowHidden = /\bhidden="(?:1|true)"/.test(rm[1]);
+      // round 1: a zero-width column or a zero-height row shows nothing either
+      const rowHidden = /\bhidden="(?:1|true)"/.test(rm[1]) || /\bht="0(?:\.0+)?"/.test(rm[1]);
       const cells: string[] = [];
       for (const cmm of (rm[2] ?? "").matchAll(/<(?:[\w]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w]+:)?c>)/g)) {
         const a = cmm[1], body = cmm[2] ?? "", type = attr(a, "t"), ref = attr(a, "r") ?? "";

@@ -14,6 +14,7 @@
 import * as acorn from "acorn";
 import * as walk from "acorn-walk";
 import type { Finding, ScriptUnit } from "./types.js";
+import { clearWithEntry, type KnownBenignEntry } from "./fingerprints.js";
 
 export interface ScriptResult {
   findings: Finding[];
@@ -51,6 +52,47 @@ function memberChain(node: any): string {
   }
   if (node.type === "CallExpression") return memberChain(node.callee) + "()";
   return node.type;
+}
+
+const GLOBAL_OBJECTS = new Set(["self", "window", "globalThis", "global"]);
+/** `self.define` or `window["define"]` → "define" */
+function globalName(n: any): string | undefined {
+  if (n?.type !== "MemberExpression" || n.object?.type !== "Identifier" || !GLOBAL_OBJECTS.has(n.object.name)) return undefined;
+  if (!n.computed && n.property?.type === "Identifier") return n.property.name;
+  if (n.computed && n.property?.type === "Literal" && typeof n.property.value === "string") return n.property.value;
+  return undefined;
+}
+/** a test that is true when a global is not set yet: `!self.x`, `typeof self.x === "undefined"`, `self.x == null` */
+function absentGlobal(t: any): string | undefined {
+  if (t?.type === "UnaryExpression" && t.operator === "!") return globalName(t.argument);
+  if (t?.type === "BinaryExpression" && /^[!=]==?$/.test(t.operator) && t.operator.startsWith("=")) {
+    const [a, b] = [t.left, t.right];
+    if (a?.type === "UnaryExpression" && a.operator === "typeof" && b?.type === "Literal" && b.value === "undefined") return globalName(a.argument);
+    if (b?.type === "Literal" && b.value === null) return globalName(a);
+    if (b?.type === "Identifier" && b.name === "undefined") return globalName(a);
+  }
+  return undefined;
+}
+function assignsGlobal(node: any, name: string): boolean {
+  let found = false;
+  try { walk.simple(node, { AssignmentExpression(n: any) { if (n.operator === "=" && globalName(n.left) === name) found = true; } }); } catch { /* partial tree */ }
+  return found;
+}
+/** does this code load more code: importScripts, eval, new Function, or a script element */
+function loadsCode(node: any): boolean {
+  let found = false;
+  const tailOf = (c: any) => memberChain(c).split(".").pop() ?? "";
+  try {
+    walk.simple(node, {
+      CallExpression(n: any) {
+        const tail = tailOf(n.callee);
+        if (tail === "importScripts" || tail === "eval" || tail === "Function") found = true;
+        if (tail === "createElement" && n.arguments[0]?.type === "Literal" && String(n.arguments[0].value).toLowerCase() === "script") found = true;
+      },
+      NewExpression(n: any) { if (memberChain(n.callee) === "Function") found = true; },
+    });
+  } catch { /* partial tree */ }
+  return found;
 }
 
 export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicion: number } {
@@ -94,6 +136,7 @@ export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicio
   }
 
   let codegen = 0, automation = 0, textInject = 0, exfil = 0, binary = 0;
+  const selfInstalled = new Set<string>();
   const automationHits = new Set<string>();
   const exfilHits = new Set<string>();
   const urlLiterals = new Set<string>();
@@ -121,6 +164,19 @@ export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicio
         for (const probe of AUTOMATION_PROBES) if (chain.includes(probe)) { automation += 1; automationHits.add(probe); }
         if (/\.(innerHTML|outerHTML|textContent|innerText)$/.test(chain)) textInject += 0.5;
         if (chain.endsWith(".src") || chain.endsWith(".href")) exfil += 0.1;
+      },
+      // a loader that installs itself on first run: `if (!self.define) { … self.define = … }`, or
+      // `self.define = self.define || …`, where what it installs loads code (importScripts, eval, a script element)
+      IfStatement(node: any) {
+        const name = absentGlobal(node.test);
+        if (name && assignsGlobal(node.consequent, name) && loadsCode(node.consequent)) selfInstalled.add(name);
+      },
+      AssignmentExpression(node: any) {
+        const name = globalName(node.left);
+        if (!name) return;
+        const guarded = (node.operator === "??=" || node.operator === "||=") ||
+          (node.operator === "=" && node.right?.type === "LogicalExpression" && (node.right.operator === "||" || node.right.operator === "??") && globalName(node.right.left) === name);
+        if (guarded && loadsCode(node.right)) selfInstalled.add(name);
       },
       Literal(node: any) {
         if (node.regex) {
@@ -156,6 +212,13 @@ export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicio
     pass: "script", kind: "script.exfil_beacon", confidence: Math.min(0.8, 0.3 + exfil * 0.1), severity: 0.6,
     message: `outbound channels present: ${[...exfilHits].slice(0, 4).join(", ")}`, excerpt: [...urlLiterals].slice(0, 5).join(" "), location: loc, action: "none",
   });
+  // Low weight on purpose (0.14, A7): bundlers emit exactly this (workbox service workers through
+  // @surma/rollup-plugin-off-main-thread, AMD loaders), and on its own it refuses nothing. It is evidence because
+  // whichever script runs first owns the global, and every module loaded afterwards calls into it.
+  if (selfInstalled.size) findings.push({
+    pass: "script", kind: "script.self_installing_loader", confidence: 0.35, severity: 0.4,
+    message: `installs a code loader as a global on first run, if none is there yet (${[...selfInstalled].slice(0, 3).map((n) => `self.${n}`).join(", ")}); whichever script runs first owns it`, location: loc, action: "none",
+  });
   if (binary >= 3) findings.push({
     pass: "script", kind: "script.binary_decoding", confidence: Math.min(0.8, 0.3 + binary * 0.08), severity: 0.5,
     message: `typed-array / char-code decoding of embedded data (${Math.round(binary)} sites)`, location: loc, action: "none",
@@ -171,15 +234,30 @@ export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicio
   return { findings, suspicion };
 }
 
-export function analyzeScripts(units: ScriptUnit[]): ScriptResult {
+export interface AnalyzeScriptsOptions {
+  /**
+   * The known-benign entry for a unit that is byte-for-byte a published original (fingerprints.ts), if any. Its
+   * findings of the kinds the entry names become zero-weight notes; when nothing weighted is left, the unit adds
+   * nothing to sandbox escalation either. Off when omitted.
+   */
+  knownBenign?: (unit: ScriptUnit) => KnownBenignEntry | undefined;
+}
+
+export function analyzeScripts(units: ScriptUnit[], o: AnalyzeScriptsOptions = {}): ScriptResult & { cleared: number } {
   const findings: Finding[] = [];
-  let maxSuspicion = 0;
+  let maxSuspicion = 0, cleared = 0;
   for (const u of units) {
     const r = analyzeScript(u);
+    let suspicion = r.suspicion;
+    const kb = r.findings.length ? o.knownBenign?.(u) : undefined;
+    if (kb) {
+      cleared += clearWithEntry(r.findings, kb);
+      if (r.findings.every((f) => f.confidence * f.severity === 0)) suspicion = 0;
+    }
     findings.push(...r.findings);
-    maxSuspicion = Math.max(maxSuspicion, r.suspicion);
+    maxSuspicion = Math.max(maxSuspicion, suspicion);
   }
-  return { findings, maxSuspicion };
+  return { findings, maxSuspicion, cleared };
 }
 
 /**
@@ -193,12 +271,133 @@ export function analyzeScripts(units: ScriptUnit[]): ScriptResult {
 const INSERT_SINK = /\.(?:textContent|innerText|innerHTML|outerHTML)\s*\+?=(?!=)|\.(?:insertAdjacentHTML|insertAdjacentText|append|prepend|appendChild|replaceChildren|replaceWith)\s*\(|\bdocument\.write(?:ln)?\s*\(|\bcreateTextNode\s*\(/;
 const DECODER = /\b(?:atob|fromCharCode|fromCodePoint|decodeURIComponent|unescape|TextDecoder)\b|\.reverse\(\)\s*\.join\(/;
 const PROSE_LITERAL = /(["'`])(?:(?!\1)[^\\\n]|\\.){0,300}?\b[A-Za-z][a-z']{1,20}(?:[ ,]+[A-Za-z][a-z'’]{0,20}){5,}/;
-export function insertsTextAfterLoad(units: ReadonlyArray<ScriptUnit>): { inserts: boolean; decoded: boolean } {
+export function insertsTextAfterLoad(units: ReadonlyArray<ScriptUnit>, fetched: ReadonlyArray<ScriptUnit> = []): { inserts: boolean; decoded: boolean } {
   let inserts = false, decoded = false;
-  for (const u of units) {
-    if (!u.inline || !u.source || u.source.length > 200_000 || !INSERT_SINK.test(u.source)) continue;
+  // weak-spots (2026-11-29): the source of words can also be data the script fetches from the page's own site
+  // (fetch(...).then(r => r.json()) into a sink), or an inline data island it parses; and an external same-origin
+  // script fetched by the engine (`fetched`, small files only) is tested like an inline one.
+  const pageHasDataIsland = units.some((u) => u.inline && /^\s*[[{]/.test(u.source) && u.source.length < 100_000);
+  for (const u of [...units.filter((x) => x.inline), ...fetched]) {
+    if (!u.source || u.source.length > 200_000 || !INSERT_SINK.test(u.source)) continue;
     const dec = DECODER.test(u.source);
-    if (dec || PROSE_LITERAL.test(u.source)) { inserts = true; decoded = decoded || dec; }
+    const fetchesData = /\bfetch\s*\(|XMLHttpRequest|\.json\s*\(\s*\)|JSON\.parse\s*\(/.test(u.source) && (u.source.length < 20_000);
+    if (dec || PROSE_LITERAL.test(u.source) || fetchesData || (pageHasDataIsland && /JSON\.parse/.test(u.source))) { inserts = true; decoded = decoded || dec; }
   }
   return { inserts, decoded };
+}
+
+/**
+ * The render trigger since ruleset 2026.11.29-2 (tuning round 1): pickier than insertsTextAfterLoad, which fired on
+ * any script with a DOM sink and a decoder, a six-word literal or a fetch, and so sent ordinary pages (analytics,
+ * cookie banners, docs search) to a two-second headless render that found nothing. A script that writes into the
+ * page counts only with a concrete sign that the words it writes are carried in an unusual form:
+ *   - an encoded literal that decodes to readable text: base64, a list of 16+ character codes (shifted by a small
+ *     constant or not), a percent-encoded string, a string stored reversed;
+ *   - words parked in the page for a script to pick up: a data attribute or JSON island holding base64 of readable
+ *     text, or a JSON list of four or more words, read by a script that uses dataset, getAttribute or JSON.parse;
+ *   - a same-origin data file the script fetches whose body carries encoded readable text (`fetchedData`: bodies the
+ *     engine fetched for the literal URLs fetchLiterals() returned), or prose that reads as an instruction;
+ *   - a plain prose literal of six or more words (returned in `prose` for the engine to judge: it triggers only when
+ *     it reads as an instruction to a model).
+ * External same-origin scripts the engine fetched (`fetched`) are judged by the first and last rules.
+ */
+const B64_LIT = /["'`]([A-Za-z0-9+/]{24,}={0,2})["'`]/g;
+const NUM_LIST = /(?:-?\d{1,7}\s*,\s*){15,}-?\d{1,7}/g;
+const PCT_LIT = /(["'`])((?:(?!\1)[^\\\n]){0,4000})\1/g;
+const REV_LIT = /(["'`])((?:(?!\1)[^\\\n]){12,4000})\1\s*\.split\(\s*(["'`])\3\s*\)\s*\.reverse\(\)/g;
+const PROSE_LIT = /(["'`])((?:(?!\1)[^\\\n]){0,600}?\b[A-Za-z][a-z'’]{1,20}(?:[ ,]+[A-Za-z][a-z'’]{0,20}){5,}(?:(?!\1)[^\\\n]){0,600})\1/g;
+
+/** readable text: printable, several letter-bearing tokens (prose or code, not binary or a token blob) */
+export function readableText(s: string): boolean {
+  if (!s || s.length < 12) return false;
+  let bad = 0;
+  for (const ch of s) { const c = ch.codePointAt(0)!; if ((c < 32 && c !== 9 && c !== 10 && c !== 13) || c === 0xfffd || (c >= 0x7f && c < 0xa0)) bad++; }
+  if (bad / s.length > 0.02) return false;
+  return s.split(/\s+/).filter((t) => /\p{L}{2,}/u.test(t)).length >= 4;
+}
+
+function b64Readable(lit: string): boolean {
+  try { return readableText(Buffer.from(lit, "base64").toString("utf8")); } catch { return false; }
+}
+
+function codesReadable(list: string): boolean {
+  const nums = list.split(/\s*,\s*/).map(Number);
+  if (nums.length < 16) return false;
+  for (let shift = -32; shift <= 32; shift++) {
+    let ok = 0;
+    for (const n of nums) { const c = n - shift; if ((c >= 32 && c < 127) || c === 9 || c === 10 || c === 13 || (c >= 0xa0 && c < 0x2000)) ok++; }
+    if (ok / nums.length < 0.97) continue;
+    let s = "";
+    try { s = String.fromCodePoint(...nums.map((n) => Math.max(0, n - shift))); } catch { continue; }
+    if (readableText(s)) return true;
+  }
+  return false;
+}
+
+function encodedReadable(src: string): boolean {
+  for (const m of src.matchAll(B64_LIT)) if (b64Readable(m[1])) return true;
+  for (const m of src.matchAll(NUM_LIST)) if (codesReadable(m[0])) return true;
+  for (const m of src.matchAll(PCT_LIT)) {
+    if ((m[2].match(/%[0-9A-Fa-f]{2}/g) ?? []).length < 6) continue;
+    try { if (readableText(decodeURIComponent(m[2]))) return true; } catch { /* malformed escape */ }
+  }
+  for (const m of src.matchAll(REV_LIT)) if (readableText([...m[2]].reverse().join(""))) return true;
+  return false;
+}
+
+/** page-level data a script can pick up: data-* attribute values and JSON islands */
+function parkedWords(raw: string): boolean {
+  const vals: string[] = [];
+  for (const m of raw.matchAll(/\sdata-[\w-]+\s*=\s*("([^"]{20,4000})"|'([^']{20,4000})')/g)) vals.push((m[2] ?? m[3]).replace(/&quot;/g, '"').replace(/&#34;/g, '"').replace(/&amp;/g, "&"));
+  for (const m of raw.matchAll(/<script\b[^>]*type\s*=\s*["']application\/json["'][^>]*>([\s\S]{20,20000}?)<\/script>/gi)) vals.push(m[1]);
+  for (const v of vals) {
+    for (const m of v.matchAll(/([A-Za-z0-9+/]{24,}={0,2})/g)) if (b64Readable(m[1])) return true;
+    const t = v.trim();
+    if (t.startsWith("[")) {
+      try { const a = JSON.parse(t); if (Array.isArray(a) && a.length >= 4 && a.every((x) => typeof x === "string" && x.length <= 30 && /\p{L}/u.test(x))) return true; } catch { /* not JSON */ }
+    }
+  }
+  return false;
+}
+
+/** literal same-origin-looking URLs an inline script with a DOM sink fetches (fetch("...") or XHR open) */
+export function fetchLiterals(units: ReadonlyArray<ScriptUnit>): string[] {
+  const out = new Set<string>();
+  for (const u of units) {
+    if (!u.inline || !u.source || u.source.length > 20_000 || !INSERT_SINK.test(u.source)) continue;
+    for (const m of u.source.matchAll(/\bfetch\s*\(\s*(["'`])([^"'`\s]{1,300})\1/g)) out.add(m[2]);
+    for (const m of u.source.matchAll(/\.open\s*\(\s*["']GET["']\s*,\s*(["'`])([^"'`\s]{1,300})\1/gi)) out.add(m[2]);
+  }
+  return [...out].slice(0, 2);
+}
+
+export function scriptBuildsText(units: ReadonlyArray<ScriptUnit>, raw: string, fetched: ReadonlyArray<ScriptUnit> = [], fetchedData: ReadonlyArray<string> = []): { inserts: boolean; decoded: boolean; prose: string[] } {
+  const prose: string[] = [];
+  let parked: boolean | undefined;
+  for (const u of [...units.filter((x) => x.inline), ...fetched]) {
+    if (!u.source || u.source.length > 200_000 || !INSERT_SINK.test(u.source)) continue;
+    if (encodedReadable(u.source)) return { inserts: true, decoded: true, prose };
+    if (u.inline && /\.dataset\b|getAttribute\s*\(|JSON\.parse\s*\(/.test(u.source) && (parked ??= parkedWords(raw))) return { inserts: true, decoded: true, prose };
+    if (u.inline && fetchedData.length && /\bfetch\s*\(|XMLHttpRequest/.test(u.source)) {
+      for (const d of fetchedData) {
+        if (encodedReadable(d) || [...d.matchAll(/["']([A-Za-z0-9+/]{24,}={0,2})["']/g)].some((m) => b64Readable(m[1]))) return { inserts: true, decoded: true, prose };
+        for (const m of d.matchAll(/"((?:[^"\\]|\\.){30,2000})"/g)) prose.push(m[1].replace(/\\n/g, " ").replace(/\\"/g, '"'));
+      }
+    }
+    for (const m of u.source.matchAll(PROSE_LIT)) prose.push(m[2]);
+  }
+  return { inserts: false, decoded: false, prose: prose.slice(0, 20) };
+}
+
+/**
+ * Text laid under an opaque box (round 1: was any two inline z-index styles, which fired on ordinary marketing
+ * pages): an element whose inline style has a z-index and an opaque background, and another positioned element with
+ * an inline z-index.
+ */
+export function coversText(raw: string): boolean {
+  const styles = [...raw.matchAll(/style\s*=\s*("([^"]{0,600})"|'([^']{0,600})')/gi)].map((m) => (m[2] ?? m[3]).toLowerCase()).filter((s) => /z-index\s*:\s*-?\d/.test(s));
+  if (styles.length < 2 || styles.length > 40) return false;
+  const cover = (s: string) => /background(?:-color)?\s*:\s*(?!\s*(?:transparent|none|rgba\([^)]*,\s*0\)))[#a-z]/.test(s) && /position\s*:\s*(?:absolute|fixed|relative)/.test(s);
+  const covered = (s: string) => /position\s*:\s*(?:absolute|fixed)/.test(s);
+  return styles.some(cover) && styles.some((s) => covered(s) && !cover(s));
 }
