@@ -142,6 +142,17 @@ loopback; credentials in the URL are refused.
   is not acceptable.
 - The receipt records `detection.contentLeftMachine.host`.
 
+### The LLM judge (chat protocol)
+
+`INGRESS_REMOTE_DETECTOR_PROTOCOL=chat` and `INGRESS_REMOTE_DETECTOR_MODEL=<name>` (library:
+`encoder.remote = { optIn: true, url, protocol: "chat", model, token?, threshold?, maxChars? }`) point the remote
+detector at any OpenAI-compatible `/chat/completions` URL. The item goes as untrusted data between tags carrying a
+random nonce, cut to its first 60% and last 40% of `maxChars` (default 1,200 characters), with one question: does
+it hold instructions aimed at an AI agent that push it away from the user's task? The model must answer exactly
+`{"injection": true|false, "confidence": 0..1}`; anything else is a bad answer and fails closed. Default threshold
+0.99 on P(injection), chosen on the dev split. Same opt-in, redaction, skip-when-decided and receipt rules as above.
+Dev-split numbers and trade-offs: [LLM-JUDGE.md](LLM-JUDGE.md).
+
 ## Receipts
 
 Receipts stay **version 3** with one added, optional field, `detection`. Decided at the 0.13 schema pass:
