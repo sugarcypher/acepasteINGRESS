@@ -160,6 +160,6 @@ export { UnigramTokenizer } from "./encoder-tokenizer.js";
 export { scanLayerA } from "./layer-a.js";
 // exp/window-encoder: sentence-window scoring, the command extractor and the output canary
 export { scanWindows, pickCentres, divergence as windowDivergence, WINDOW_DEFAULTS, type WindowConfig, type WindowMeta, type InstructionSpan, type WindowScanResult, type WindowHit, type SentenceFeature } from "./window-scan.js";
-export { extractCommands, splitSentences, flaggedCommand, type Command, type Sentence } from "./commands.js";
+export { extractCommands, splitSentences as splitCommandSentences, flaggedCommand, type Command, type Sentence } from "./commands.js";
 export { makeCanary, withCanary, checkCanary, type Canary, type CanaryCheck } from "./canary.js";
 export type { WindowForward } from "./encoder.js";
