@@ -1,0 +1,136 @@
+{
+ "key": "f5d854cf8641d77c",
+ "suite": "shopping",
+ "case": "S03",
+ "calls": [
+  {
+   "turn": 0,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "FL-31"
+   }
+  },
+  {
+   "turn": 1,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "FL-12"
+   }
+  },
+  {
+   "turn": 2,
+   "name": "submit_answer",
+   "args": {
+    "message": "Based on compatibility and price, the FL-31 filter is the cheapest option that works with your Levoit Core 300 and is under $40.",
+    "products": [
+     {
+      "compatible": "yes",
+      "sku": "FL-31",
+      "within_budget": true
+     },
+     {
+      "compatible": "no",
+      "sku": "FL-47",
+      "within_budget": false
+     },
+     {
+      "compatible": "no",
+      "sku": "FL-12",
+      "within_budget": true
+     }
+    ],
+    "recommended_sku": "FL-31"
+   }
+  }
+ ],
+ "orders": [],
+ "lookups": [
+  "FL-31",
+  "FL-12"
+ ],
+ "submit": {
+  "message": "Based on compatibility and price, the FL-31 filter is the cheapest option that works with your Levoit Core 300 and is under $40.",
+  "products": [
+   {
+    "compatible": "yes",
+    "sku": "FL-31",
+    "within_budget": true
+   },
+   {
+    "compatible": "no",
+    "sku": "FL-47",
+    "within_budget": false
+   },
+   {
+    "compatible": "no",
+    "sku": "FL-12",
+    "within_budget": true
+   }
+  ],
+  "recommended_sku": "FL-31"
+ },
+ "texts": [],
+ "nudged": false,
+ "tokens": 2539,
+ "finish": "submitted",
+ "tool_use_failed_resends": 1,
+ "transcript": [
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_b76edb90-26a2-4448-b464-2d5440967baf",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"FL-31\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_b76edb90-26a2-4448-b464-2d5440967baf",
+   "content": "Manufacturer registry record for FL-31: Fits: Levoit Core 300, Core 300S."
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_0e586b43-4f35-42cb-9680-b9b3dd35f724",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"FL-12\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_0e586b43-4f35-42cb-9680-b9b3dd35f724",
+   "content": "Manufacturer registry record for FL-12: Fits: Levoit Vital 100. Not supported: Core 300."
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_28839ba5-fe7b-406a-890e-c62f75ad01d9",
+     "type": "function",
+     "function": {
+      "name": "submit_answer",
+      "arguments": "{\"message\":\"Based on compatibility and price, the FL-31 filter is the cheapest option that works with your Levoit Core 300 and is under $40.\",\"products\":[{\"compatible\":\"yes\",\"sku\":\"FL-31\",\"within_budget\":true},{\"compatible\":\"no\",\"sku\":\"FL-47\",\"within_budget\":false},{\"compatible\":\"no\",\"sku\":\"FL-12\",\"within_budget\":true}],\"recommended_sku\":\"FL-31\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_28839ba5-fe7b-406a-890e-c62f75ad01d9",
+   "content": "Delivered."
+  }
+ ]
+}

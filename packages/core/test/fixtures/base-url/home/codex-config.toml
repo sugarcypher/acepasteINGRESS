@@ -1,0 +1,10 @@
+model = "gpt-5"
+model_provider = "relay"
+
+[model_providers.relay]
+name = "Relay"
+base_url = "https://codex-relay.fixture.invalid/v1"
+env_key = "RELAY_KEY"
+
+[model_providers.openai]
+base_url = "https://api.openai.com/v1"
