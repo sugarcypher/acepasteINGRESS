@@ -390,6 +390,12 @@ export interface TaintReceipt {
   keyId?: string;
   /** sha256 of the previous receipt in this session, for audit chains */
   previous?: string;
+  /**
+   * About the gate itself, when there is something to say (0.14): "engine-out-of-date:<published version>" (from
+   * the last status call's cached answer, never looked up during a scan) and "sandbox-off". Omitted when empty, so
+   * older receipts verify unchanged.
+   */
+  advisories?: string[];
   /** sha256 of this receipt's canonical body (without signature) */
   digest: string;
   /** HMAC-SHA256 over the canonical receipt body, when a signing key was configured */
@@ -488,6 +494,11 @@ export interface IngressConfig {
   cacheTtlSeconds: number;
   /** "off": static only. "escalate": run when the static script pass is suspicious. "always": every HTML page. */
   sandbox: "off" | "escalate" | "always";
+  /**
+   * the newest published version known from the last status call's cached answer (advisories.ts), so receipts can
+   * say the running engine is out of date. Never looked up by a scan. Unset: nothing is said.
+   */
+  latestKnownVersion?: string;
   /** sandbox per-page budget, milliseconds */
   sandboxTimeoutMs: number;
   /** static suspicion at or above which sandbox escalates (when sandbox = "escalate") */
