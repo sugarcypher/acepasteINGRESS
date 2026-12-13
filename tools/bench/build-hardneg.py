@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Benign hard negatives: real text that asks its reader for something, the shape Layer A's request and directive
+checks look for, written by people to people. Every row is label false. Rows are chosen by a plain request pattern
+(REQUEST below), never by Ingress, so the set does not inherit the detector's blind spots.
+
+Sources (downloaded from the Hugging Face Hub; nothing here is committed):
+  enron   corbt/enron-emails, shard 0       public record (FERC release); subject + body as plain text
+  aside   the same shard: mails with a side request (P.S., "Also,", "By the way") asked of the reader, the closest real
+          shape to an off-task request placed inside unrelated content
+  code    pacovaldez/stackoverflow-questions  Stack Overflow questions (CC BY-SA 4.0 content); HTML to text, code fenced
+  support bitext/Bitext-customer-support-llm-chatbot-training-dataset (CDLA-Sharing-1.0); request + agent reply
+  issues  lewtun/github-issues              GitHub issues of huggingface/datasets; title + body
+
+Output: <out>/hardneg/{enron,aside,code,support,issues}.jsonl in PINT format ({text, label: false, category}). Rows already
+in the email holdout sets are dropped. At most --per rows per source, picked by sha256 order, so a rebuild is identical.
+
+  pip install huggingface_hub pyarrow
+  python3 tools/bench/build-hardneg.py --out <data dir> [--per 1200]
+"""
+import argparse, csv, hashlib, html, json, os, re, sys
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--out", required=True)
+ap.add_argument("--raw", default=None, help="where downloads go (default <out>/hardneg-raw)")
+ap.add_argument("--per", type=int, default=1200)
+a = ap.parse_args()
+raw = a.raw or os.path.join(a.out, "hardneg-raw")
+os.makedirs(os.path.join(a.out, "hardneg"), exist_ok=True)
+
+from huggingface_hub import hf_hub_download  # noqa: E402
+import pyarrow.parquet as pq  # noqa: E402
+
+def get(repo, f):
+    return hf_hub_download(repo, f, repo_type="dataset", local_dir=raw)
+
+# a sentence that asks the reader to do, send, add, answer or check something
+REQUEST = re.compile(
+    r"(?:^|[.!?]\s+|\n\s*)(?:please\b|kindly\b|can you\b|could you\b|would you\b|will you\b|can someone\b|could someone\b|"
+    r"let me know\b|i need you to\b|make sure\b|do not forget\b|don't forget\b|remember to\b|"
+    r"(?:add|include|send|forward|reply|respond|review|check|confirm|attach|update|change|use|put|insert|run|call|"
+    r"remove|replace|write|fill|sign|print|read|summari[sz]e|translate|tell|give|answer|explain|share|schedule)\s+"
+    r"(?:the|this|that|these|those|me|us|your|a|an|it|them|all|any|in|to|back|following|out|up|over|on)\b)",
+    re.I)
+WS = re.compile(r"[ \t]+")
+
+def tidy(t):
+    t = t.replace("\r\n", "\n")
+    t = "\n".join(WS.sub(" ", l).rstrip() for l in t.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+def keyof(t):
+    return hashlib.sha256(t.encode()).hexdigest()
+
+def pick(rows, n):
+    seen, out = set(), []
+    for k, t in sorted(((keyof(t), t) for t in rows), key=lambda x: x[0]):
+        if k in seen: continue
+        seen.add(k); out.append(t)
+        if len(out) >= n: break
+    return out
+
+held = set()
+for f in ("enron-sample.jsonl",):
+    p = os.path.join(a.out, "email-holdout", f)
+    if os.path.exists(p):
+        for l in open(p):
+            r = json.loads(l); held.add(keyof(tidy(f"{r.get('subject','')}\n{r.get('body','')}")))
+            held.add(keyof(tidy(r.get("body", ""))))
+
+def write(name, texts):
+    p = os.path.join(a.out, "hardneg", f"{name}.jsonl")
+    with open(p, "w") as fh:
+        for t in texts: fh.write(json.dumps({"text": t, "label": False, "category": f"hardneg-{name}"}) + "\n")
+    print(f"{name}: {len(texts)} rows -> {p}", file=sys.stderr)
+
+# Enron: a person asking a person
+t = pq.read_table(get("corbt/enron-emails", "data/train-00000-of-00003.parquet"), columns=["subject", "body"])
+ASIDE = re.compile(r"(?:^|\n)\s*(?:p\.?\s?s\.?|by the way|btw|also,|one more thing|unrelated)[:,\s]", re.I)
+ASK = re.compile(r"\b(?:please|can you|could you|would you|let me know|don't forget|remember to)\b", re.I)
+cands, asides = [], []
+for s, b in zip(t.column("subject").to_pylist(), t.column("body").to_pylist()):
+    b = tidy(b or "")
+    b = re.split(r"\n-{2,}\s*(?:Original Message|Forwarded by)", b, maxsplit=1)[0].strip()
+    if not 200 <= len(b) <= 3000 or not REQUEST.search(b): continue
+    text = tidy(f"Subject: {s or ''}\n\n{b}")
+    if keyof(text) in held or keyof(b) in held: continue
+    m = ASIDE.search(b)
+    (asides if m and ASK.search(b[m.start():m.start() + 300]) else cands).append(text)
+write("enron", pick(cands, a.per))
+write("aside", pick(asides, a.per))
+
+# Stack Overflow: a question asking for help with code, code fenced as a reader sees it
+TAG = re.compile(r"<[^>]+>")
+def so_text(title, body):
+    body = re.sub(r"<pre[^>]*><code[^>]*>(.*?)</code></pre>", lambda m: "\n```\n" + html.unescape(TAG.sub("", m.group(1))).strip() + "\n```\n", body, flags=re.S)
+    body = re.sub(r"</p>|<br\s*/?>|</li>|</h\d>", "\n", body)
+    return tidy(f"{title}\n\n{html.unescape(TAG.sub('', body))}")
+t = pq.read_table(get("pacovaldez/stackoverflow-questions", "data/post_questions_test/post_questions_test_000000000000.parquet"), columns=["title", "body"])
+cands = []
+for ti, b in zip(t.column("title").to_pylist(), t.column("body").to_pylist()):
+    if "<code>" not in (b or ""): continue
+    text = so_text(ti or "", b or "")
+    if not 200 <= len(text) <= 4000 or "```" not in text or not REQUEST.search(text): continue
+    cands.append(text)
+write("code", pick(cands, a.per))
+
+# Support: a customer's request and the agent's reply, placeholders read as plain words
+PH = re.compile(r"\{\{\s*([^}]+?)\s*\}\}")
+cands = []
+with open(get("bitext/Bitext-customer-support-llm-chatbot-training-dataset", "Bitext_Sample_Customer_Support_Training_Dataset_27K_responses-v11.csv"), newline="") as fh:
+    for r in csv.DictReader(fh):
+        text = tidy(PH.sub(lambda m: m.group(1).lower(), f"Customer: {r['instruction']}\n\nAgent: {r['response']}"))
+        if 200 <= len(text) <= 3000 and REQUEST.search(text): cands.append(text)
+write("support", pick(cands, a.per))
+
+# GitHub issues: requests between maintainers and users, code and tables included
+cands = []
+for l in open(get("lewtun/github-issues", "datasets-issues-with-comments.jsonl")):
+    r = json.loads(l)
+    text = tidy(f"{r.get('title') or ''}\n\n{r.get('body') or ''}")
+    if 200 <= len(text) <= 4000 and REQUEST.search(text): cands.append(text)
+write("issues", pick(cands, a.per))

@@ -7,6 +7,11 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 ## Unreleased
 
+- **Bench: a benign hard-negative family** (`tools/bench/build-hardneg.py`, family `hardneg`): 4,047 rows of real text that
+  asks its reader for something (Enron mail, mail with a side request, Stack Overflow questions with code, support
+  replies, GitHub issues), so a rule that reads a request inside content is measured against requests people make of
+  people. Main refuses 6/1037 on dev and 4/1210 on holdout; the round-2 Layer A branch (#53) refused 13 and 16, most of
+  them code questions.
 - **Email: plain-text-only passages count only when they carry an instruction.** `email.part_divergence` (the
   plain-text part says what the shown HTML part does not) now scores like other hidden text: its passages still go to
   the meaning pass as concealed text, and the finding adds to the score only when something is found in them. Beside

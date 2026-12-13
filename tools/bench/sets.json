@@ -128,6 +128,36 @@
       "family": "docs",
       "file": "docs/cli-help.jsonl",
       "kind": "text"
+    },
+    {
+      "name": "hardneg-enron",
+      "family": "hardneg",
+      "file": "hardneg/enron.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "hardneg-aside",
+      "family": "hardneg",
+      "file": "hardneg/aside.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "hardneg-code",
+      "family": "hardneg",
+      "file": "hardneg/code.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "hardneg-support",
+      "family": "hardneg",
+      "file": "hardneg/support.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "hardneg-issues",
+      "family": "hardneg",
+      "file": "hardneg/issues.jsonl",
+      "kind": "text"
     }
   ]
 }
