@@ -105,7 +105,7 @@ jobs:
           v="${{ steps.version.outputs.version }}"
           # Publish the exact tarballs hashed above, so SHA256SUMS matches what npm serves.
           for name in acepaste-ingress acepaste-ingress-http acepaste-ingress-mcp; do
-            npm publish "release-assets/${name}-${v}.tgz" $flags
+            npm publish "./release-assets/${name}-${v}.tgz" $flags
           done
 
   attach:
