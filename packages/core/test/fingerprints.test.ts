@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  IngressEngine, analyzeScript, clearWithEntry, clearableKind, identifyFile, setFingerprintData, compareVersions, inRange,
+  IngressEngine, analyzeScript, clearWithEntry, clearableKind, identifyFile, setFingerprintData, compareReleaseVersions as compareVersions, inRange,
   matchKnownBenign, sha256Text, claimedPackage, policyDigestOf, DEFAULT_CONFIG, type Finding, type KnownBenignEntry,
 } from "../src/index.js";
 

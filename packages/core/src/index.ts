@@ -27,8 +27,8 @@ export { scanCharacters } from "./character.js";
 export { analyzeScripts, analyzeScript, type AnalyzeScriptsOptions } from "./script.js";
 export {
   matchKnownBenign, clearWithEntry, clearableKind, userKnownBenign, knownBenignInfo, knownBenignDigest, describeEntry, sha256Text,
-  identifyFile, formatIdentity, claimedPackage, releaseIndex, advisoryTable, setFingerprintData, compareVersions, inRange, affectedBy,
-  type KnownBenignEntry, type FileIdentity, type FileClaim, type IndexedRelease, type Advisory,
+  identifyFile, formatIdentity, claimedPackage, releaseIndex, advisoryTable, setFingerprintData, compareVersions as compareReleaseVersions, inRange, affectedBy,
+  type KnownBenignEntry, type FileIdentity, type FileClaim, type IndexedRelease, type Advisory as ReleaseAdvisory,
 } from "./fingerprints.js";
 export { scanMeaning, neutralizeMeaning } from "./meaning.js";
 export { scanSupplyChain } from "./supplychain.js";
