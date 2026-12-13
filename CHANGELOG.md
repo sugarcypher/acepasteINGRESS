@@ -9,6 +9,32 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
 
+- **`ingress ui`: a local page for the person who runs Ingress.** It comes with `@acepaste/ingress` and needs no
+  other package. It changes no verdict.
+  - *Screens.*
+    - Status: the local service, the stop switch, the egress proxy, blocklist age, the installed version against
+      the engine that issued the latest verdict, and counts for the last 7 days.
+    - Verdicts: recent verdicts with their reasons, from `receipts.jsonl` and the attack log.
+    - Held: suspect verdicts withheld and not released, each with its `ingress approve` command.
+    - Settings: the stricter policy settings.
+  - *Tighten here, loosen in a terminal.* The page can stop every agent action, refuse a host (through the local
+    service's quarantine) and move a setting to its stricter value: `trackingHostile`, `priorVerdict`,
+    `cloakingCheck`, `fetchStylesheets`, `failClosedTier`. There is no route that resumes, releases a held item,
+    turns a setting off or removes a refused host. The page shows the command a person types instead. That is the
+    rule `ingress resume` and `ingress approve` already keep: an agent that reaches the page can only make things
+    stricter.
+  - *Who can reach it.*
+    - It listens on loopback only; any other address is refused at start.
+    - Every request's Host and Origin are checked (`checkLocalRequest`), which stops DNS rebinding and other
+      sites.
+    - The printed link works once and is exchanged for an `HttpOnly; SameSite=Strict` cookie. The API also needs
+      a header that a cross-site form cannot send.
+    - The content security policy allows only the page's own script and style, with no inline script and no
+      framing.
+  - *Content from attackers.* Addresses and finding messages may come from hostile pages. The page sets them as
+    text only and never builds markup, links or images from them, so a tracking or collector image in a verdict
+    is never loaded.
+
 - **Image links: ad pixels are not exfiltration; tracking pixels have their own finding and an owner's toggle.**
   - *The false alarm.* Every GovExec and Route Fifty article ends in DoubleClick pixels inside `<noscript>`. Their
     `t=` value is a small nested query string (`noscript=true&referring_domain=Typed/Bookmarked&level=0`), long
