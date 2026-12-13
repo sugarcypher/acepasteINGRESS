@@ -143,6 +143,29 @@ Broker default policy version 3. **Changes default decisions** (pre-1.0, so note
   to Claude Code's own prompt; and a refused MCP result's `structuredContent` carries finding excerpts that repeat
   attack text. No detector changed; the ruleset id is unchanged.
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
+The known-benign list and the self-installing loader note also change verdicts, so the ruleset id must change for
+them too.
+
+- **Published originals are recognised by hash** (0.14, A2, A9; docs/FINGERPRINTS.md). A script, or a whole document,
+  that is byte-for-byte a file from a listed npm release no longer sets off the findings that file is known to set
+  off. The list holds Ajv's code generator, js-sha1 and DuckDuckGo's cookie-consent manager `@duckduckgo/autoconsent`,
+  104 files from 14 registry-signed releases. The rules are unchanged, and only code-behaviour kinds are cleared.
+  What a file says to a model is still judged. Cleared findings stay on the receipt as notes, and a copy with one
+  byte changed is judged as before.
+  - On those originals, read as JavaScript documents: autoconsent went from 55 hostile and 10 suspect to 65 clean,
+    Ajv from 20 suspect to 25 clean, and js-sha1 from 14 suspect to 14 clean.
+  - Off with `knownBenign: false`. Your own entries go in `~/.acepaste-ingress/known-benign.json`.
+  - The lists in force are part of the policy digest.
+- **`ingress fingerprint <file...>`** (library `identifyFile`) names the indexed npm releases a file belongs to. When
+  they straddle a security fix in the checked-in advisory table, it says "patch status unknown from this file". For
+  example, 3,061 of the 3,152 JS files of Next.js 15.5.6 and 15.5.7 are identical, and only 15.5.7 fixes
+  GHSA-9qr9-h5gf-34mp. It also flags a file that claims a package by path or banner and matches none of its releases.
+  The index covers 20 releases and 2,126 files. No network. Built by `tools/fingerprints/`.
+- **`script.self_installing_loader`** (A7): a low-weight note (0.14 alone; it refuses nothing by itself) for a script
+  that installs a code-loading global only if none is there yet (`if (!self.define) { … self.define = … }`). On
+  benign code it fired on 0 of 1,703 node_modules files, 0 of 3,361 files of indexed releases and 0 of 36 real
+  pages. It fired on 3 of 15 live service workers, all workbox builds, and changed none of their tiers. Generated
+  service workers cannot be cleared by fingerprint.
 The two 0.14 checks below (A6, A8) add finding kinds that can change a verdict, so the ruleset id must change at release for them too.
 
 - **What the browser renders against what the parser reads (0.14, A6).** When the sandbox renders a page, the

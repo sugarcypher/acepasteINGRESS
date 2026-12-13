@@ -1,0 +1,12 @@
+{
+  "about": "Releases tools/fingerprints/build.mjs downloads from registry.npmjs.org. Every JavaScript file of at least minBytes goes into the release index (packages/core/fingerprints/index.json). Files under knownBenign.include that set off a finding kind the engine may clear (script.*, unicode.encoded_payload) go into the known-benign list (packages/core/src/known-benign.ts), clearing exactly the kinds the original sets off. Add a release here and re-run the script; never hand-edit the outputs.",
+  "minBytes": 1024,
+  "packages": [
+    { "name": "ajv", "versions": ["8.12.0", "8.16.0", "8.17.1", "8.18.0", "8.20.0"], "knownBenign": { "include": "^dist/", "why": "Ajv compiles schemas into validators with new Function; that is its published design, and its own validator code generation is what a scanner sees" } },
+    { "name": "js-sha1", "versions": ["0.6.0", "0.7.0", "0.8.0", "0.9.0"], "knownBenign": { "include": "^(src|build)/", "why": "js-sha1 0.6.0 reaches Node's crypto through eval(\"require('crypto')\") only when it runs under Node; every release decodes input into typed arrays" } },
+    { "name": "@duckduckgo/autoconsent", "versions": ["18.19.0", "18.20.0", "18.21.0", "18.22.0", "18.23.0"], "knownBenign": { "include": "^dist/", "why": "DuckDuckGo's cookie-consent manager: it reads and clicks consent pop-ups and checks cookies on every site, which reads like automation probing, text injection and beacons to a static scan" } },
+    { "name": "next", "versions": ["15.5.6", "15.5.7"] },
+    { "name": "workbox-sw", "versions": ["7.3.0", "7.4.0", "7.4.1"] },
+    { "name": "@surma/rollup-plugin-off-main-thread", "versions": ["2.2.3"] }
+  ]
+}

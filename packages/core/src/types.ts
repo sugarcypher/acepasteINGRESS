@@ -213,6 +213,7 @@ export type FindingKind =
   | "script.post_load_text_injection"
   | "script.exfil_beacon"
   | "script.binary_decoding"
+  | "script.self_installing_loader"
   // supply-chain pass (underlight lineage)
   | "supplychain.lifecycle_script"
   | "supplychain.url_dependency"
@@ -584,6 +585,12 @@ export interface IngressConfig {
    */
   classifier: boolean;
   /**
+   * Clear the findings a published original is known to set off, when a script or a whole document is
+   * byte-for-byte that file (fingerprints.ts; 0.14). Rules are unchanged; only code-behaviour kinds are cleared,
+   * and they stay on the receipt as notes. Off reproduces 0.13 verdicts for those files.
+   */
+  knownBenign?: boolean;
+  /**
    * 0.13: the optional encoder pass (a local ONNX model, pinned by sha256) and the opt-in remote detector.
    * Unset: off. See encoder.ts for required / prefer and what a fault does.
    */
@@ -628,6 +635,7 @@ export const DEFAULT_CONFIG: IngressConfig = {
   detectors: [],
   chainReceipts: true,
   classifier: true,
+  knownBenign: true,
   layerA: true,
   trackingHostile: false,
 };
