@@ -5,6 +5,15 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased
+
+- **Email: plain-text-only passages count only when they carry an instruction.** `email.part_divergence` (the
+  plain-text part says what the shown HTML part does not) now scores like other hidden text: its passages still go to
+  the meaning pass as concealed text, and the finding adds to the score only when something is found in them. Beside
+  a tracker pixel (0.18 since 0.14.0), a marketing mail's differing plain part refused ordinary newsletters.
+  Benign email refused, dev 12/690 to 6/690, holdout 16/760 to 12/760 (0.13.0: 11/760); attacks refused unchanged on
+  every set, HIB email items unchanged on all three splits.
+
 ## 0.14.0 (2026-12-13, ruleset 2026.12.13-1)
 
 Layer A and the opt-in encoder from the 0.13 detection work, sentence windows, published-file fingerprints, Python
