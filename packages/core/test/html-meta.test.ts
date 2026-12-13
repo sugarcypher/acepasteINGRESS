@@ -75,3 +75,17 @@ test("dropRepeatedMeta keeps only the words the page does not show", () => {
     "a picture of a kettle on a stove",
   ]);
 });
+
+// #92: scripts in <head> reach the script pass, structured data there is read, and the title is read once
+test("scripts in <head> are collected like scripts in <body>; ld+json there is read as hidden text", () => {
+  const html = `<!doctype html><html><head><title>Plain page title</title>` +
+    `<script>window.headProbe = 1;</script><script src="https://cdn.example.org/a.js"></script>` +
+    `<script type="application/ld+json">{"@type":"Article","description":"An ordinary summary of this article for search."}</script>` +
+    `</head><body><p>Body copy for the page.</p><script>window.bodyProbe = 2;</script></body></html>`;
+  const r = analyzeHtml(html);
+  assert.equal(r.scripts.length, 3);
+  assert.ok(r.scripts.some((s) => s.inline && s.source.includes("headProbe")));
+  assert.ok(r.scripts.some((s) => !s.inline && s.src === "https://cdn.example.org/a.js"));
+  assert.ok(r.segments.some((s) => /@ld\+json:description$/.test(s.path) && /ordinary summary/.test(s.text)));
+  assert.equal(r.segments.filter((s) => s.text === "Plain page title").length, 1);
+});
