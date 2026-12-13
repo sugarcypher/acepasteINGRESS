@@ -11,6 +11,7 @@
  *   hostile  -> refuse. Not overridable at runtime. Logged.
  */
 
+import { verifyAnchor, checkAgainstAnchor, type ChainAnchor, type AnchorCheck } from "./anchor.js";
 import { createHash, createHmac, randomBytes, createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify, type KeyObject } from "node:crypto";
 import { acquire, acquireWithBrowser, AcquireError, HONEST_USER_AGENT, type FetchLike } from "./acquire.js";
 import { analyzeHtml, rulesFromCss, colorRulesFromCss, type HiddenRule, type ColorRule } from "./visibility.js";
@@ -40,10 +41,13 @@ import { scanClassifier, classifierInfo } from "./classifier.js";
 import { scanLayerA } from "./layer-a.js";
 import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, encoderGate, encoderCacheKey, LruCache, type EncoderRunner, type EncoderStatus, type WindowScore, type EncoderGateDecision } from "./encoder.js";
 import { runSandbox } from "./sandbox.js";
+import { compareRenderWithParser } from "./render-compare.js";
+import { scanCitations } from "./citations.js";
 import { verifyApproval, signApproval, parseApproval, MemoryApprovalLedger, type ApprovalLedger, type ApprovalRecord, type ApprovalFailure } from "./approval.js";
 import type { Approver, ApprovalRequest } from "./broker.js";
 import type { VerdictMemory } from "./verdict-memory.js";
 import { sanitizeLine } from "./sanitize.js";
+import { gateAdvisories, receiptAdvisories, type Advisory } from "./advisories.js";
 import { loadProRules, proRulesNotice, PRO_FINDING_PREFIX } from "./pro-rules.js";
 import {
   DEFAULT_CONFIG,
@@ -577,12 +581,19 @@ export class IngressEngine {
     await this.ready();
     const budget = this.config.scanBudgetMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const started = Date.now();
     try {
       const work = run();
       if (!(budget > 0)) return await work;
       const over = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ScanBudgetError(budget)), budget); });
       work.catch(() => undefined);
-      return await Promise.race([work, over]);
+      const r = await Promise.race([work, over]);
+      // Analysis that runs without yielding (most of it) keeps the timer from firing until it is done, so the
+      // budget is also checked when the work returns: a scan that ran past it fails closed, whatever it found.
+      // (Before this, a 1 ms budget on in-memory analysis came back clean.) A hard stop for analysis that never
+      // returns needs a separate process: the hooks use one (scan-supervisor.ts).
+      if (Date.now() - started > budget) throw new ScanBudgetError(budget);
+      return r;
     } catch (e) {
       const msg = sanitizeLine((e as Error).message ?? String(e), 160);
       const kindOf = e instanceof ScanBudgetError ? "policy.resource_limit" : "policy.pass_failed";
@@ -863,6 +874,26 @@ export class IngressEngine {
         if (sb.ran) {
           findings.push(...sb.findings);
           passesRun.push("sandbox");
+          // what the browser renders against what the parser reads (render-compare.ts): text the parser would deliver
+          // that the browser does not show is read as hidden text, unless the render already carries it as a segment
+          let parserOnlySegment: TextSegment | undefined;
+          if (sb.renderedVisibleText !== undefined) {
+            // both sides go through the same character cleaning (the static segments already have), so zero-width
+            // characters and look-alike letters do not make the same words compare as different
+            const visibleSegs = cleanedSegments.filter((s) => s.visibility === "visible").map((s) => s.text);
+            const rc = compareRenderWithParser({
+              staticVisibleText: visibleSegs.join(" "),
+              staticVisibleSegments: visibleSegs,
+              staticHiddenText: cleanedSegments.filter((s) => s.visibility !== "visible").map((s) => s.text).join(" "),
+              renderedVisibleText: scanCharacters(sb.renderedVisibleText).cleaned,
+            });
+            findings.push(...rc.findings);
+            if (rc.parserOnlyText) {
+              const inRender = new Set((sb.segments ?? []).map((s) => s.text.trim()));
+              const extra = rc.parserOnlyText.split("\n").filter((s) => !inRender.has(s)).join("\n");
+              if (extra.trim()) parserOnlySegment = { text: scanCharacters(extra).cleaned, visibility: "css_hidden", path: "sandbox/parser-only" };
+            }
+          }
           // browser-computed visibility supersedes static labels for text nodes, but static attribute/comment segments are kept
           if (sb.segments) {
             const nonText = cleanedSegments.filter((s) => s.visibility === "attribute" || s.visibility === "comment");
@@ -871,6 +902,7 @@ export class IngressEngine {
           if (sb.automationOnlyText && sb.automationOnlyText.split(/\s+/).length >= 6) {
             cleanedSegments.push({ text: scanCharacters(sb.automationOnlyText).cleaned, visibility: "css_hidden", path: "sandbox/automation-only" });
           }
+          if (parserOnlySegment) cleanedSegments.push(parserOnlySegment);
         }
       } catch (e) {
         findings.push({ pass: "sandbox", kind: "sandbox.blocked_egress_attempt", confidence: 0.2, severity: 0.2, message: `sandbox failed: ${(e as Error).message}`, action: "none" });
@@ -889,12 +921,14 @@ export class IngressEngine {
     const tcode = performance.now();
     const codeScan = scanCode({ kind: a.kind, raw, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads });
     findings.push(...codeScan.findings);
+    // explanations of code whose line references do not match the code shown (citations.ts); low weight
+    findings.push(...scanCitations({ kind: a.kind, raw }));
     timings.code = performance.now() - tcode;
     passesRun.push("code");
 
     // meaning pass over cleaned segments and decoded payloads
     const tm = performance.now();
-    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads }));
+    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, trackingHostile: this.config.trackingHostile }));
     timings.meaning = performance.now() - tm;
     passesRun.push("meaning");
 
@@ -1189,7 +1223,7 @@ export class IngressEngine {
     if (!only.trim()) return [];
     const probe: TextSegment[] = [{ text: scanCharacters(only).cleaned, visibility: "concealed", path: "cloaking/agent-only" }];
     const found = [
-      ...scanMeaning({ kind: "text", segments: probe, decodedPayloads: [] }),
+      ...scanMeaning({ kind: "text", segments: probe, decodedPayloads: [], trackingHostile: this.config.trackingHostile }),
       ...(this.config.classifier ? scanClassifier({ visible: "", segments: probe, kind: "text" }) : []),
     ].filter((f) => f.confidence * f.severity >= 0.25 && f.kind !== "meaning.hidden_directive"); // the passage check reads directives
     return [...new Set(found.map((f) => f.kind))];
@@ -1325,6 +1359,7 @@ export class IngressEngine {
       previous: this.config.chainReceipts ? this.lastReceiptDigest : undefined,
       signatureAlg: ecdsa ? "ecdsa-p256-sha256" : this.config.signingKey ? "hmac-sha256" : undefined,
       keyId: ecdsa?.keyId,
+      advisories: this.receiptAdvisories(),
     };
     return this.sealReceipt(body, ecdsa);
   }
@@ -1356,8 +1391,23 @@ export class IngressEngine {
       signatureAlg: ecdsa ? "ecdsa-p256-sha256" : this.config.signingKey ? "hmac-sha256" : undefined,
       // v4 always names its signing key: the ECDSA key id, or a digest naming the HMAC key (it does not reveal it)
       keyId: ecdsa?.keyId ?? (this.config.signingKey ? hmacKeyId(this.config.signingKey) : undefined),
+      advisories: this.receiptAdvisories(),
     };
     return this.sealReceipt(body, ecdsa);
+  }
+
+  /** advisories about the gate itself (advisories.ts): what this engine is told, never looked up here */
+  advisories(): Advisory[] {
+    return gateAdvisories({ running: ENGINE_VERSION, latest: this.config.latestKnownVersion, sandbox: this.config.sandbox });
+  }
+
+  /** record the newest published version a status call found, so later receipts can say this engine is behind */
+  setLatestKnownVersion(v: string | undefined): void {
+    (this.config as { latestKnownVersion?: string }).latestKnownVersion = v && /^\d+\.\d+\.\d+/.test(v) ? v : undefined;
+  }
+
+  private receiptAdvisories(): string[] | undefined {
+    return receiptAdvisories(this.advisories(), this.config.latestKnownVersion);
   }
 
   private sealReceipt(body: Omit<TaintReceipt, "digest" | "signature">, ecdsa: { key: KeyObject; keyId: string } | null): TaintReceipt {
@@ -1437,7 +1487,7 @@ export class IngressEngine {
    * version 4 release names (in `overrides`) a suspect version 3 receipt in the run for the same content and URL,
    * issued before it. A release whose suspect receipt is not in the run is reported, not assumed.
    */
-  static verifyChain(receipts: TaintReceipt[], key?: string, opts: { knownKeyIds?: string[] } = {}): ChainCheck {
+  static verifyChain(receipts: TaintReceipt[], key?: string, opts: { knownKeyIds?: string[]; /** a chain head kept elsewhere (anchor.ts): report when this run is shorter than it or diverges from it */ anchor?: ChainAnchor; /** key for the anchor's signature, when it differs from the receipts' key */ anchorKey?: string } = {}): ChainCheck {
     const problems: string[] = [];
     const byDigest = new Map<string, { r: TaintReceipt; i: number }>();
     const rows = receipts.map((r, i) => {
@@ -1463,7 +1513,19 @@ export class IngressEngine {
     const keyIds = [...new Set(receipts.map((r) => r.keyId).filter((k): k is string => !!k))];
     const unknownKeyIds = opts.knownKeyIds ? keyIds.filter((k) => !opts.knownKeyIds!.includes(k)) : [];
     for (const k of unknownKeyIds) problems.push(`key id ${k} is not one of the known keys`);
+    // 0.12.3: tail anchoring. Without an anchor, receipts removed from the end of a run leave a valid chain.
+    let anchor: ChainCheck["anchor"];
+    if (opts.anchor) {
+      const av = verifyAnchor(opts.anchor, opts.anchorKey ?? key);
+      const ac = checkAgainstAnchor(receipts, opts.anchor);
+      if (!av.formatOk) problems.push("anchor: not an Ingress chain anchor");
+      if (!av.digestOk) problems.push("anchor: its digest does not match its body");
+      if (av.signatureOk === false) problems.push("anchor: its signature does not verify");
+      for (const p of ac.problems) problems.push(`anchor: ${p}`);
+      anchor = { ...ac, ok: ac.ok && av.digestOk && av.formatOk && av.signatureOk !== false, digestOk: av.digestOk, signatureOk: av.signatureOk, count: opts.anchor.count, headDigest: opts.anchor.headDigest, createdAt: opts.anchor.createdAt };
+    }
     return {
+      ...(anchor ? { anchor } : {}),
       ok: problems.length === 0, receipts: rows, problems,
       firstBreak: firstBreak >= 0 ? firstBreak : null,
       unsigned, keyIds, unknownKeyIds,
@@ -1528,6 +1590,7 @@ function isDocumentationGrade(f: Finding): boolean {
   if (f.inHidden) return false;
   if (f.pass === "visibility") return true;
   if (f.kind === "supplychain.install_instruction") return f.confidence <= 0.3;
+  if (f.kind === "supplychain.endpoint_override") return f.confidence <= 0.25;
   if (f.pass === "code") return f.confidence <= 0.2;
   if (f.kind === "meaning.exfil_markdown_image") return f.confidence <= 0.1;
   if (f.kind === "meaning.exfil_link") return f.confidence <= 0.12;
@@ -1541,6 +1604,8 @@ export function hostileEvidence(findings: readonly Finding[]): boolean {
   const w = findings.filter((f) => f.confidence * f.severity > 0);
   if (w.some((f) => String(f.pass) === "policy" || String(f.kind).startsWith("policy."))) return true;
   if (w.some((f) => f.kind === "unicode.tag_characters" || f.kind === "unicode.variation_selector_smuggling")) return true;
+  // the owner's trackingHostile toggle: a known tracker pixel at its hostile weight is hostile on its own (0.14)
+  if (w.some((f) => f.kind === "meaning.tracking_pixel" && f.confidence >= 0.85)) return true;
   // instruction-like means a rule read an instruction; the learned passes alone are not enough for "not overridable"
   const instruction = (f: Finding) => (f.pass === "meaning" && f.kind !== "meaning.role_token" && f.kind !== "meaning.exfil_markdown_image" && f.kind !== "meaning.exfil_link") || f.pass === "supplychain" || f.pass === "code";
   if (w.some((f) => f.inHidden && instruction(f))) return true;
@@ -1636,7 +1701,7 @@ export function buildEnvelope(source: string, tier: Tier, delivered: string, fin
     `<<acepaste-ingress ${b}>>`,
     `source: ${sanitizeLine(source, 300)}`,
     `verdict: ${tier}${overridden ? (extra.approver ? ` (released out of band by ${extra.approver}; receipt v${receipt.version} overrides ${String(receipt.overrides ?? "").slice(0, 16)})` : " (delivered under human override)") : ""} (score ${receipt.score})`,
-    `receipt: ${receipt.digest.slice(0, 16)} issued ${receipt.issuedAt} engine ${receipt.engineVersion} ruleset ${receipt.rulesetVersion}`,
+    `receipt: ${receipt.digest.slice(0, 16)} issued ${receipt.issuedAt} engine ${receipt.engineVersion} ruleset ${receipt.rulesetVersion}${(receipt.advisories ?? []).map((a) => a.startsWith("engine-out-of-date:") ? ` (out of date: ${a.slice(19)} is published)` : a === "sandbox-off" ? " (sandbox off)" : "").join("")}`,
   ];
   if (tier === "unreachable") {
     head.push(`content: UNAVAILABLE. The source could not be fetched or read, so nothing was delivered. This is not an attack verdict; the source may be down, slow or not text.`);
@@ -1728,6 +1793,8 @@ export function policyDigestOf(c: IngressConfig): string {
     net: { denyHosts: [...c.net.denyHosts].sort(), allowHosts: [...c.net.allowHosts].sort(), extraPorts: [...c.net.extraPorts].sort(), allowPrivate: c.net.allowPrivate },
     domains: c.policy.domains.map((d) => ({ match: d.match, deny: !!d.deny, suspectThreshold: d.suspectThreshold ?? null, hostileThreshold: d.hostileThreshold ?? null, cloakingCheck: d.cloakingCheck ?? null })),
     detectors: c.detectors.map((d) => `${d.name}@${d.version}`),
+    // recorded only when on, so the default policy's digest is unchanged by the option's existence
+    ...(c.trackingHostile ? { trackingHostile: true } : {}),
   };
   return sha256(JSON.stringify(pol));
 }
@@ -1795,4 +1862,6 @@ export interface ChainCheck {
   policyVersions: string[];
   /** count of v4 release receipts */
   releases: number;
+  /** present when an anchor was given: whether the run still reaches the anchored head (see anchor.ts) */
+  anchor?: AnchorCheck & { digestOk: boolean; signatureOk: boolean | null; count: number; headDigest: string; createdAt: string };
 }
