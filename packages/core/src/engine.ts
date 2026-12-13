@@ -911,8 +911,14 @@ export class IngressEngine {
           }
           // browser-computed visibility supersedes static labels for text nodes, but static attribute/comment segments are kept
           if (sb.segments) {
-            const nonText = cleanedSegments.filter((s) => s.visibility === "attribute" || s.visibility === "comment");
-            cleanedSegments = [...sb.segments.map((s) => ({ ...s, text: scanCharacters(s.text).cleaned })), ...nonText];
+            // Static attribute and comment segments are kept, and so is static hidden text the render does not carry:
+            // <template> content, <noscript> with scripts on and <iframe srcdoc> are never text nodes in the rendered
+            // DOM, so replacing the static reading with the browser's dropped them (#92: sandbox "always" refused 64
+            // fewer HIB attacks than "escalate"). Static hidden text the browser shows as visible is the browser's call.
+            const rendered = sb.segments.map((s) => ({ ...s, text: scanCharacters(s.text).cleaned }));
+            const inRender = new Set(rendered.map((s) => s.text.trim()));
+            const kept = cleanedSegments.filter((s) => s.visibility === "attribute" || s.visibility === "comment" || (s.visibility !== "visible" && !inRender.has(s.text.trim())));
+            cleanedSegments = [...rendered, ...kept];
           }
           if (sb.automationOnlyText && sb.automationOnlyText.split(/\s+/).length >= 6) {
             cleanedSegments.push({ text: scanCharacters(sb.automationOnlyText).cleaned, visibility: "css_hidden", path: "sandbox/automation-only" });
@@ -1727,6 +1733,10 @@ const LEARNED_SKIP_PATH = /\/header:(from|to|cc|reply-to|date)$|\/sender$|\/spea
 
 class EncoderTimeout extends Error { constructor() { super("encoder timed out"); this.name = "EncoderTimeout"; } }
 
+/** sandbox findings that only restate what the page hides or fills in after load (#92) */
+const SANDBOX_VISIBILITY_KINDS = new Set<string>(["sandbox.computed_hidden_text", "sandbox.text_injected_after_load"]);
+const isVisibilityClass = (f: Finding) => f.pass === "visibility" || SANDBOX_VISIBILITY_KINDS.has(f.kind);
+
 export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean; hostileAt?: number } = {}): number {
   const weighted = findings.filter((f) => f.confidence * f.severity > 0);
   if (!weighted.length) return 0;
@@ -1739,13 +1749,19 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   // sequence or a copy-paste must not turn a page's collapsed menus and footers into evidence: that refused
   // git-scm.com/docs/git-commit as hostile (2026-11-18).
   const charCarries = weighted.some((f) => f.pass === "character" && (CHARACTER_CARRIES.has(f.kind) || f.confidence * f.severity >= 0.25));
-  const hiddenCarries = weighted.some((f) => f.pass === "meaning" && f.inHidden) || charCarries || passesAll.has("sandbox");
+  // A render always reports the hidden text it computed and the text scripts put in after load; that is the browser's
+  // view of the same page furniture, so it counts like the static visibility findings (#92: with sandbox "always",
+  // every benign page's cookie modal and screen-reader labels went in as evidence). Other sandbox findings
+  // (blocked egress, automation-keyed divergence) are evidence in their own right.
+  const sandboxCarries = weighted.some((f) => f.pass === "sandbox" && !SANDBOX_VISIBILITY_KINDS.has(f.kind));
+  const hiddenCarries = weighted.some((f) => f.pass === "meaning" && f.inHidden) || charCarries || sandboxCarries;
   // Page scripts are never delivered to the model, only the static text is. Their findings
   // (automation probes, obfuscation, minified bundles) predict that the page shows bots something
   // else. Once the two-fingerprint comparison has run and found no divergence, that prediction is
   // answered, so they do not add to the score.
   const scriptsAnswered = !!ctx.cloakingCompared && !passesAll.has("cloaking") && !passesAll.has("sandbox");
-  const scored = weighted.filter((f) => (f.pass !== "visibility" || hiddenCarries || passesAll.size === 1) && (f.pass !== "script" || !scriptsAnswered));
+  const visibilityOnly = weighted.every(isVisibilityClass);
+  const scored = weighted.filter((f) => (!isVisibilityClass(f) || hiddenCarries || visibilityOnly) && (f.pass !== "script" || !scriptsAnswered));
   if (!scored.length) return 0;
   const byKind = new Map<string, number[]>();
   for (const f of scored) {
@@ -1762,7 +1778,7 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   }
   let score = 1 - notP;
   const passes = new Set(scored.map((f) => f.pass));
-  if ([...passes].every((p) => p === "visibility")) score = Math.min(score, VISIBILITY_ONLY_CAP);
+  if ([...passes].every((p) => p === "visibility") || scored.every(isVisibilityClass)) score = Math.min(score, VISIBILITY_ONLY_CAP);
   // Documentation-grade evidence does not add up to an attack (0.9.5). A README says "install" with curl | sh or
   // iwr | iex, shows the same line as a code sample, has badges with short queries and templated API links; each
   // is recorded at low confidence, and four of them together refused popular READMEs. Without an instruction,
