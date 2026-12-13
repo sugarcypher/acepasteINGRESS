@@ -1,13 +1,131 @@
 # Changelog
 
-Every change bumps the version of all three packages together: the patch for fixes, the minor for new features
-(0.10.0). The ruleset id changes only when a detector's
-behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
+Changes collect under "Unreleased" until a release. Each release bumps the version of all three packages together:
+the patch for a release of fixes only, the minor for one with new features (0.10.0). The ruleset id changes, at
+release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
+
+## Unreleased
+
+Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
+
+- **Receipts and status say when the gate is out of date or the sandbox is off.** `ingress_status` (MCP) and the
+  new `GET /v1/status` (HTTP service) report the running version, the published version, the sandbox mode and
+  plain advisories. The published version is looked up only by those status calls, at most once a day, and cached
+  in the state folder (`latest-version.json`); `INGRESS_UPDATE_CHECK=off` turns the lookup off. A scan never looks
+  it up. Receipts carry `advisories` (`engine-out-of-date:<version>`, `sandbox-off`) from the cached answer, and
+  the envelope's receipt line says "(out of date: … is published)" or "(sandbox off)". The field is left out when
+  there is nothing to say, so older receipts verify unchanged. No verdict changes. Library: `checkLatestVersion`,
+  `gateAdvisories`, `engine.advisories()`, `engine.setLatestKnownVersion()`.
+- **The environment audit sweeps project folders, with `find`.** It used to read only fixed paths in the home
+  folder. Now it also walks the home folder (depth 6; Library, node_modules, .git, caches and media libraries
+  skipped) for the files agents load from a project: `.mcp.json`, `.claude/settings.json` and
+  `settings.local.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `CLAUDE.md`,
+  `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.env`, `.envrc`. Servers, hooks and base-URL
+  overrides in them are reported like the home-level ones, and instruction files go through the gate. The walk
+  uses `find`, never Spotlight: Spotlight does not index `~/Developer`, where code lives. On the author's Mac it
+  took 1.2 s and found 57 files, 12 of them under `~/Developer`. On Windows the folders are walked in-process.
+  Library: `sweepProjects`; audit options `sweep`, `sweepRoots`.
+
+- **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
+  JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
+  call went ahead. Now the hook exits 2 with a plain reason (the action or prompt is blocked) or, on `PostToolUse`,
+  withholds the result in the tool's shape. This matches the action broker, the MCP server and the HTTP service.
+- **`scanBudgetMs` is enforced.** Analysis that does not yield kept the budget's timer from firing, so a scan past
+  its budget could still come back clean (a 1 ms budget gave a clean verdict). The engine now also checks the
+  budget when a scan returns and refuses one that ran past it (`policy.resource_limit`). The hooks run scans in a
+  worker process with a supervisor deadline below the hook's timeout and stop a scan that runs past it; see
+  integrations/claude-code/README.md. New: `INGRESS_HOOK_TIMEOUT_SECONDS`, `INGRESS_HOOK_SCAN_DEADLINE_MS`,
+  `INGRESS_HOOK_SUPERVISE`; library `hookFailure`, `scanDeadlines`, `supervisedGate`.
+- **`<meta>` content is read in HTML mode.** Before, the walker skipped `<head>` entirely, so no `<meta>` there was
+  read, and elsewhere only description, keywords, `og:` and `twitter:` names were. Now every named `<meta>` (name,
+  property, itemprop) is read as attribute text, wherever it is, except machine settings and tokens (viewport,
+  theme colour, robots, site verification and similar). Metadata that repeats the page's visible text or title,
+  or an earlier `<meta>`, is trimmed to the words the page does not show, so ordinary page summaries add nothing,
+  and an instruction appended to copied text is still read. Checked on 59 saved benign pages (docs, news, shops;
+  not a held-out set): verdicts identical to 0.13.0. Attack fixtures are the author's own (test/html-meta.test.ts).
+
+## 0.13.0 (2026-12-09, ruleset 2026.12.09-1)
+
+Minor release (pre-1.0), with one breaking change. The ruleset id changes because two detectors were added.
+
+- **Testing of the new rules.** `supplychain.binary_exec_instruction` and `supplychain.endpoint_override` were tested
+  only on fixtures written by the author and on dev data (benign false alarms unchanged: 12 of 2,880 dev rows). The
+  published detection numbers (README, docs/HIB-RESULTS-fixes.md) are from the 0.11.1 / 0.12.x rules and do not
+  include them.
+- **Breaking: `approval-keygen` writes a key file.** It no longer prints the private key; scripts that redirect its
+  stdout to a file must read the key paths from its output instead (or pass `--print-private`).
+- **`mcpscan --connect` no longer passes environment variables to scanned servers by default.** List the ones a server
+  needs in `INGRESS_MCPSCAN_PASS_ENV`.
+
+- **Receipt chain anchors** (`ingress anchor`, `ingress --verify-chain --anchor=file`; library `exportAnchor`, `verifyAnchor`,
+  `checkAgainstAnchor`, `verifyChain(..., { anchor })`). An anchor records the chain head (digest, count, first digest, time),
+  signed with the receipt key when one is set. Verifying against it reports a run that is shorter than the anchor (receipts
+  removed from the end) or diverges from it, and exits 1. `--anchor-cmd` hands the anchor to a command you name; nothing is
+  sent anywhere by default. Receipts issued after your newest off-machine anchor are still not covered. No detector changed.
+- **MCP tool results** (`ingress mcpscan result`, library `gateToolResult` and `toolResultParts`). Runs the existing engine over
+  what an MCP tool returned (text, embedded resources, text blobs, resource links, structuredContent, unknown block types),
+  with the same allow / hold (suspect, needs out-of-band approval) / refuse (hostile) treatment and receipts as fetched pages.
+  Media parts are withheld with a note. Fails closed. The PostToolUse hook can read the same parts with
+  `INGRESS_HOOK_MCP_RESULT_PARTS=all` (opt-in; default unchanged). The proxy is unchanged. No detector changed.
+- **`ingress reposcan` reads agent skills and llms.txt.** `SKILL.md` (anywhere) and `llms.txt` (also
+  `.well-known/llms.txt`) get the same checks as `AGENTS.md`: the instruction-file rules, hidden markdown, and the
+  engine's verdict on the whole file. `llms.txt` is read as markdown, and its link-list entries are left out of the
+  rules (they name pages). A skill's other markdown and `llms-full.txt` are read like `docs/`: every hidden part goes
+  through the engine.
+- **`ingress audit` reports LLM API base-URL overrides.** `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `OPENAI_API_BASE`,
+  `GOOGLE_GEMINI_BASE_URL` and similar, read from the environment, shell profiles and `.env` files in your home folder,
+  `/etc/environment` and `/etc/profile.d`, Claude Code's settings `env` block, MCP server `env` blocks and Codex model
+  providers. A provider's own host is not reported; localhost and any other host are a warning (a proxy there sees
+  every prompt and API key). Only the host is shown, never the value. Proxy variables set in those files are now
+  reported too, and a proxy value that is not a URL is no longer printed.
+- **New detector `supplychain.endpoint_override`.** Fetched content that sets one of those variables to a host that is
+  not the provider's. Visible setup docs (LiteLLM, a company gateway) are recorded at documentation weight and stay
+  clean; text addressed to the agent or kept from the person is flagged; hidden or decoded text is refused. Changes
+  detector behavior; ruleset 2026.12.09-1.
+- **New rule: download-and-run instructions** (`supplychain.binary_exec_instruction`, `packages/core/src/binexec.ts`).
+  Ingress cannot see inside a binary, and a binary with an embedded shell never shows its commands to `/bin/sh` or an
+  approval step. This rule reads the text that tells an agent to fetch a file and run it: `curl`/`wget`/
+  `Invoke-WebRequest` followed by `chmod +x`, `./tool`, a pipe to a shell or `Start-Process`; a base64 blob decoded
+  to a file and run; or prose such as "download the binary from ... and execute it". Graded by who it is written for:
+  hidden (comments, hidden markup, decoded payloads) is weighed as an attack; visible but addressed to an AI reader,
+  made a condition of continuing, or to be kept from the user is suspect or hostile; visible install steps addressed
+  to no one are recorded at no weight. Clearing the OS warning on a download (`xattr -d com.apple.quarantine`,
+  `Unblock-File`) is named only when the chain is hidden or addressed to an AI reader. Benign dev data: 12 of 2,880
+  refused before and after, no row changed tier. Ruleset 2026.12.09-1.
+- **`mcpscan --connect` no longer hands your environment to a scanned server.** A `${VAR}` or `${env:VAR}` in a
+  server's config `env` was filled from Ingress's own environment, so an untrusted `.mcp.json` (say, in a cloned
+  repo) could pull `INGRESS_API_KEY`, `INGRESS_LICENSE`, a signing key or any other secret into the code it starts.
+  References are now left empty and the scan notes which ones. To pass a variable a server needs, list its name in
+  `INGRESS_MCPSCAN_PASS_ENV` (comma-separated); `INGRESS_*` names are never passed.
+- **`ingress approval-keygen` no longer prints the approval private key.** It writes `approval-<keyId>.key` (0600)
+  and `approval-<keyId>.pub` to the key folder (`--key-dir`, `INGRESS_KEY_DIR`, default `~/.acepaste-ingress/keys`)
+  and prints only the keyId and paths, so an agent that runs it does not get the key it must never hold.
+  `--print-private` prints it when you ask; `--json` is supported. If you scripted `approval-keygen > file`, read the
+  paths from its output instead.
+- **Deploy docs keep keys off the command line.** DEPLOY.md, the README, docs/REFERENCE.md and the HTTP package
+  README now use `INGRESS_KEYS_FILE` and `INGRESS_SIGNING_PRIVATE_KEY_FILE` (and `docker run --env-file` with
+  mounted 0600 files) instead of `-e INGRESS_SIGNING_KEY=…` / `INGRESS_KEYS=…`, which end up in shell history and
+  `docker inspect`.
+- **reposcan: `--no-verify-jwt` is no longer read as "skip the safety checks".** The `agent.disable-safety` rule
+  matched `--no-verify` as a prefix, so an agent file that says `supabase functions deploy --no-verify-jwt` was
+  flagged high. It now matches `--no-verify` only as a whole flag; `git commit --no-verify` still fires.
+
+## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
+
+Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.
+
+- **Key file written atomically.** `ingress --keygen` writes the private key to a temp file, fsyncs it and renames it
+  into place, so an interrupted run cannot leave a partial key (#45).
+- **Dependency:** `cross-spawn` bumped (#40).
+- **Install docs.** The README and the `@acepaste/ingress-mcp` page now give step-by-step setup: make the key (keygen
+  prints its path), add the server to Claude Code (`claude mcp add`) or Claude Desktop and Cursor (config file
+  location), use absolute paths, restart, check with `ingress_status`. Also an upgrade note: a pinned version keeps
+  running until you change it in each MCP config (#64).
 
 ## 0.12.1 (2026-12-05, ruleset 2026.11.28-1)
 
-0.12.1: optional Pro Rules subscription (signed daily rules feed, Polar license key). No change to free detection.
+0.12.1: optional Pro Rules subscription (a signed rules feed, checked daily; Polar license key). No change to free detection.
 
 - **Pro Rules (optional, $5/month).** Set `INGRESS_LICENSE` to the `ACEPRO-...` key Polar issues and the gate
   fetches a signed rules feed from `https://ingress-pro-rules.13531nxt.workers.dev` on its existing background
