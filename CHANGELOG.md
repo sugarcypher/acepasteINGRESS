@@ -24,6 +24,60 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
   attack text. No detector changed; the ruleset id is unchanged.
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
 
+- **`ingress ui`: a local page for the person who runs Ingress.** It comes with `@acepaste/ingress` and needs no
+  other package. It changes no verdict.
+  - *Screens.*
+    - Status: the local service, the stop switch, the egress proxy, blocklist age, the installed version against
+      the engine that issued the latest verdict, and counts for the last 7 days.
+    - Verdicts: recent verdicts with their reasons, from `receipts.jsonl` and the attack log.
+    - Held: suspect verdicts withheld and not released, each with its `ingress approve` command.
+    - Settings: the stricter policy settings.
+  - *Tighten here, loosen in a terminal.* The page can stop every agent action, refuse a host (through the local
+    service's quarantine) and move a setting to its stricter value: `trackingHostile`, `priorVerdict`,
+    `cloakingCheck`, `fetchStylesheets`, `failClosedTier`. There is no route that resumes, releases a held item,
+    turns a setting off or removes a refused host. The page shows the command a person types instead. That is the
+    rule `ingress resume` and `ingress approve` already keep: an agent that reaches the page can only make things
+    stricter.
+  - *Who can reach it.*
+    - It listens on loopback only; any other address is refused at start.
+    - Every request's Host and Origin are checked (`checkLocalRequest`), which stops DNS rebinding and other
+      sites.
+    - The printed link works once and is exchanged for an `HttpOnly; SameSite=Strict` cookie. The API also needs
+      a header that a cross-site form cannot send.
+    - The content security policy allows only the page's own script and style, with no inline script and no
+      framing.
+  - *Content from attackers.* Addresses and finding messages may come from hostile pages. The page sets them as
+    text only and never builds markup, links or images from them, so a tracking or collector image in a verdict
+    is never loaded.
+
+- **Image links: ad pixels are not exfiltration; tracking pixels have their own finding and an owner's toggle.**
+  - *The false alarm.* Every GovExec and Route Fifty article ends in DoubleClick pixels inside `<noscript>`. Their
+    `t=` value is a small nested query string (`noscript=true&referring_domain=Typed/Bookmarked&level=0`), long
+    enough that the image rule read it as text carried out, so both sites were refused as hostile (2026-12-06). A
+    value made only of a few short named tokens (at most 8 pairs, each value one token of at most 32 characters)
+    now counts as parameters. Placeholders, free text, encoded data and long values still refuse.
+  - *Tracking pixels.* An image on a known advertising or analytics host is now `meaning.tracking_pixel`, whatever
+    its query carries, so a receipt or the public log never calls a tracker an exfiltration. By default it counts at
+    0.2 (0.18 of score, under the suspect line on its own). `trackingHostile: true` (policy file or config) makes it
+    refuse on its own (0.77), and is pinned in the policy digest.
+  - *A gap.* Hidden text under four words was never read by the meaning pass, so a lone hidden image pointing at a
+    collector was missed. Short hidden pieces are now read for images (exfiltration and tracking) but not for links or
+    instructions: a site's own search template in `<meta name="agent:endpoint">` refused code.claude.com and
+    modelcontextprotocol.io when links were read there.
+  - *Checked.* Core tests 688 of 688. The 36 live benign pages in tools/pages: the same verdicts as main (29 clean,
+    6 suspect, 1 unreachable). GovExec and Route Fifty: hostile to clean 0.22, with the tracking pixel on the receipt.
+- **`ingress pkgcheck` says who stands behind a release** (PLAN-0.14 Addendum 2, A3).
+  - npm: the maintainer count, the account that published the version, and whether it carries provenance.
+  - A version published by someone who never published or maintained the package before, or a package whose earlier maintainers are all gone, is a change of hands: review on its own. It is high, and the PreToolUse hook asks you, when the same release adds an install script, drops provenance, or comes from an account with no npm activity before the last 30 days.
+  - Provenance that the release before had and this one lacks is review, on npm and PyPI. On PyPI a release built by a different trusted publisher than the one before is review.
+  - npm does not publish account creation dates, so the age is a lower bound from the registry's search, and it is looked up only for packages that are new or changed hands. PyPI's API names no maintainers or uploaders; the report says so.
+  - Content verdicts are unchanged. The tests use recorded registry answers. The change-of-hands fixture is modelled on the owner's example (@surma to @trickfilm400, believed to be `@surma/rollup-plugin-off-main-thread`) and was not checked against the live registry.
+- **`ingress lockcheck [dir]`** (A4) compares lockfiles with what is installed. It reads package-lock, shrinkwrap, yarn (classic and berry), pnpm, `requirements*.txt` and poetry lockfiles, and checks them against node_modules, pnpm's `.pnpm` store and the Python environment.
+  - It reports version drift, missing and extra packages, and unpinned requirements.
+  - Hash mismatches against npm's and pnpm's own record of what they installed are high. A pnpm tree installed from a different lockfile is also flagged.
+  - `--verify-records` hashes installed Python files against their RECORD.
+  - Known vulnerabilities come from `--osv` (api.osv.dev) or `--osv-db=<dir>` (offline). Without one of those flags lockcheck makes no network request.
+  - A read-only run on two of the owner's projects found arttra's venv drifted from `requirements-build.txt`: Pillow 12.2.0 installed where 13.0.0 is pinned, and numpy and opencv-python-headless missing. The psifiles tree matched its pnpm lockfile on 2026-12-12; its node_modules had been reinstalled the evening before.
 - **Receipts and status say when the gate is out of date or the sandbox is off.** `ingress_status` (MCP) and the
   new `GET /v1/status` (HTTP service) report the running version, the published version, the sandbox mode and
   plain advisories. The published version is looked up only by those status calls, at most once a day, and cached

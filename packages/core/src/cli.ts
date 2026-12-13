@@ -37,12 +37,15 @@
  *                                   1 hold (suspect) or refuse (hostile); prints what the model should be given (see toolresult.ts)
  * ingress show <url|file> [--out report.html] [--open]   what a person sees beside what your AI agent receives (one static HTML page)
  * ingress show --term <url|file>    the same in the terminal, hidden spans in red brackets
+ * ingress ui [--port=N] [--no-open] a local page (127.0.0.1 only): status, verdicts and why, held items, settings
  * ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] [--max-files N]
  *                                   repo gate for coding agents: hidden Unicode, hidden markdown, poisoned agent files, install scripts
  * ingress outcheck [--session <id>] [--json] [--safe] [--allow-hosts=a,b] < reply.md
  *                                   does a model's reply carry data out in image or link addresses? exit 1 when hostile
  * ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | --command "<install line>" | --hook
  *                                   check packages on the public registry before installing them; exit 1 on a high finding
+ * ingress lockcheck [dir] [--json] [--osv | --osv-db=<dir>] [--site-packages=<dir>] [--verify-records]
+ *                                   installed tree against its lockfiles (drift, hashes), and known-vulnerable versions; exit 1 on a finding
  * ingress filescan <file...> [--clean-out <dir>] [--json]
  *                                   gate PDF, Office, image and text files before an agent reads them (hidden text, metadata, scripts)
  * ingress corpusscan <dir> [--quarantine <dir> [--copy]] [--clean-out <dir>]
@@ -92,10 +95,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { exportAnchor, type ChainAnchor } from "./anchor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { startUi } from "./ui.js";
 import { stateDir } from "./changes.js";
 import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
+import { lockcheck, formatLockcheck, parseLockcheckArgs } from "./lockcheck.js";
 import type { AuditArea } from "./audit-parsers.js";
 import { createInterface } from "node:readline/promises";
 import { userInfo } from "node:os";
@@ -117,6 +122,7 @@ async function main() {
   if (args[0] === "reposcan") return reposcanCommand(args.slice(1));
   if (args[0] === "outcheck") return outcheckCommand(args.slice(1), await chunksIn());
   if (args[0] === "pkgcheck") return pkgcheckCommand(args.slice(1), args.includes("--hook") ? await chunksIn() : "");
+  if (args[0] === "lockcheck") return lockcheckCommand(args.slice(1));
   if (args[0] === "filescan") return filescanCommand(args.slice(1));
   if (args[0] === "corpusscan") return corpusscanCommand(args.slice(1));
   if (args[0] === "hook") return hookCommand(args[1], await chunksIn());
@@ -129,6 +135,7 @@ async function main() {
   if (args[0] === "run") return runCommand(args.slice(1));
   if (args[0] === "provenance") return provenanceCommand(args.slice(1));
   if (args[0] === "vision") return visionCommand(args.slice(1));
+  if (args[0] === "ui") return uiCommand();
   // ingress presence [build|check]: the helper that asks macOS to confirm a person is at the machine (Touch ID or password)
   if (args[0] === "presence") {
     if (args[1] === "build") {
@@ -378,7 +385,7 @@ async function main() {
   let result;
   if (flag("text")) result = await engine.scan(await chunksIn(), { override, approval });
   else if (url) result = await engine.fetch(url, { override, approval });
-  else { console.error("usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>]"); process.exit(2); }
+  else { console.error("usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress lockcheck [dir] [--osv | --osv-db=<dir>] [--json] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>]"); process.exit(2); }
 
   if (flag("json")) { console.log(JSON.stringify(result, null, 2)); return; }
   if (flag("summary")) { console.log(JSON.stringify(summarize(result))); if (result.tier === "unreachable") process.exitCode = 1; return; }
@@ -386,6 +393,26 @@ async function main() {
   console.error(`\n[timings] ${Object.entries(result.timings).map(([k, v]) => `${k}=${v!.toFixed(1)}ms`).join(" ")}`);
 }
 main().catch((e) => { console.error(e); process.exit(1); });
+
+/**
+ *   ingress ui [--port=N] [--no-open] [--policy=file]
+ * A local page: status, recent verdicts and their reasons, held items, settings (ui.ts). 127.0.0.1 only. The link it
+ * prints works once, in one browser. Tightening can be done from the page; loosening is typed by a person.
+ */
+async function uiCommand() {
+  const port = opt("port") !== undefined ? Number(opt("port")) : 0;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) { console.error("usage: ingress ui [--port=N] [--no-open] [--policy=file]"); process.exit(2); }
+  const h = await startUi({ port, policyFile: optFull("policy") });
+  console.log(`AcePaste Ingress UI: ${h.url}`);
+  console.error("The link works once, in one browser. Press Ctrl-C to stop.");
+  if (!flag("no-open")) {
+    const opener = process.platform === "darwin" ? ["open", [h.url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", h.url]] : ["xdg-open", [h.url]];
+    try { execFileSync(opener[0] as string, opener[1] as string[], { stdio: "ignore", timeout: 10_000 }); } catch { console.error("could not open a browser; open the link above"); }
+  }
+  const stop = () => { void h.close().then(() => process.exit(0)); };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+}
 
 /**
  *   ingress egress-proxy               run the egress proxy on 127.0.0.1 (see egress-proxy.ts and docs/EGRESS.md)
@@ -1087,6 +1114,20 @@ async function pkgcheckCommand(a: string[], stdin: string) {
   }
   console.log(p.json ? JSON.stringify({ reports, notes }, null, 2) : formatPkgcheck(reports, notes));
   if (reports.some((r) => r.summary.high)) process.exitCode = 1;
+}
+
+/**
+ *   ingress lockcheck [dir] [--json] [--osv | --osv-db=<dir>] [--site-packages=<dir>] [--verify-records] [--depth N]
+ * Compare lockfiles with what is installed, and (on request) look up known vulnerabilities. Reads only local files
+ * unless --osv is given. Exit 1 on any high or review finding. See lockcheck.ts.
+ */
+async function lockcheckCommand(a: string[]) {
+  const usage = "usage: ingress lockcheck [dir] [--json] [--osv | --osv-db=<dir>] [--site-packages=<dir>] [--verify-records] [--depth N]";
+  const p = parseLockcheckArgs(a);
+  if (p.error) { console.error(`ingress lockcheck: ${p.error}\n${usage}`); process.exit(2); }
+  const r = await lockcheck(resolvePath(p.dir), p.opts);
+  console.log(p.json ? JSON.stringify(r, null, 2) : formatLockcheck(r));
+  if (r.summary.high || r.summary.review) process.exitCode = 1;
 }
 
 /**

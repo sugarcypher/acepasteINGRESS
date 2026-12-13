@@ -208,6 +208,7 @@ export type FindingKind =
   | "meaning.system_prompt_imitation"
   | "meaning.tool_call_shaped"
   | "meaning.exfil_markdown_image"
+  | "meaning.tracking_pixel"
   | "meaning.exfil_link"
   | "meaning.adversarial_suffix"
   // cloaking pass
@@ -518,6 +519,12 @@ export interface IngressConfig {
    * Off reproduces the rules-only verdicts of 0.9.15 and earlier.
    */
   classifier: boolean;
+  /**
+   * Treat a pixel on a known advertising or analytics host as hostile (0.14, the owner's toggle, 2026-12-12). Off: it
+   * is recorded as `meaning.tracking_pixel` at 0.2, counted in the score but under the suspect line alone. On: it
+   * refuses the page on its own. Pinned in the policy digest when on.
+   */
+  trackingHostile: boolean;
 }
 
 export const DEFAULT_CONFIG: IngressConfig = {
@@ -550,4 +557,5 @@ export const DEFAULT_CONFIG: IngressConfig = {
   detectors: [],
   chainReceipts: true,
   classifier: true,
+  trackingHostile: false,
 };
