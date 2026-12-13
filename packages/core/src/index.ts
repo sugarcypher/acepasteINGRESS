@@ -150,6 +150,6 @@ export type { SelftestReport, SelftestCheck, SelftestResult, SelftestPath, Selft
 export { startUi, tailJsonl, UI_SETTINGS } from "./ui.js";
 export type { UiOptions, UiHandle } from "./ui.js";
 // 0.13: the optional encoder pass, its tokenizer, and Layer A
-export { loadEncoder, checkEncoderConfig, encoderMode, fileSha256, askRemote, redactForRemote, EncoderConfigError, ENCODER_DEFAULTS, ENCODER_GATE_DEFAULTS, encoderGate, encoderCacheKey, planWindows, windows as encoderWindows, LruCache, encoderConfigFromEnv, type EncoderConfig, type EncoderGateConfig, type EncoderGateDecision, type ScoreOptions, type EncoderStatus, type EncoderRunner, type RemoteDetectorConfig, type WindowScore } from "./encoder.js";
+export { loadEncoder, checkEncoderConfig, encoderMode, fileSha256, askRemote, redactForRemote, parseJudgeAnswer, clipForJudge, JUDGE_DEFAULT_THRESHOLD, judgeUserMessage, JUDGE_SYSTEM_PROMPT, EncoderConfigError, ENCODER_DEFAULTS, ENCODER_GATE_DEFAULTS, encoderGate, encoderCacheKey, planWindows, windows as encoderWindows, LruCache, encoderConfigFromEnv, type EncoderConfig, type EncoderGateConfig, type EncoderGateDecision, type ScoreOptions, type EncoderStatus, type EncoderRunner, type RemoteDetectorConfig, type WindowScore } from "./encoder.js";
 export { UnigramTokenizer } from "./encoder-tokenizer.js";
 export { scanLayerA } from "./layer-a.js";
