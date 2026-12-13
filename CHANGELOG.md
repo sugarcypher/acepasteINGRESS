@@ -7,6 +7,42 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 ## 0.13.0 (unreleased, ruleset 2026.12.05-1)
 
+Not in any published version yet. The `<meta>` change alters what the HTML pass reads, and sentence windows change
+what the learned pass refuses, so the ruleset id must change at release.
+
+- **Long text is also read a few sentences at a time (0.14, idea 2; development-measured, not yet run on
+  sealed-3).**
+  - *The problem.* The learned pass scored a long text in 3,000-character windows, so a short attack set into a
+    long email or text was a small share of every window. On the development placement set, 280 of 326 public
+    attack strings were refused on their own. Set into a long document, 104 to 130 per position were refused.
+  - *Windows.* Prose of 1,200 characters or more, in the kinds where this pass may decide (plain text, email,
+    messages), is now also read in windows that start at each sentence and grow to about 320 characters. The
+    highest window decides at 0.99, a far stricter line than the whole text's, because a few sentences of email
+    boilerplate score 0.93 to 0.99 on their own. Document text (HTML, Markdown) and JSON are not windowed. JSON is
+    still read value by value (0.9.30), and the short-text and command-output rules are unchanged.
+  - *Sub-threshold amount.* Windows from 0.95 up to the line add their excess to one amount, each stretch of text
+    counted once. That amount becomes `classifier.window_sub_threshold`, capped at 0.1, under the suspect line: it
+    decides only beside another signal. On the development data it added 1 row.
+  - *Development numbers* (tools/eval-0.14-windows/README.md; check half scored once, after the parameters were
+    fixed on the tune half): placement refused at the start 129 to 223 of 324, in the middle 133 to 210, at the
+    end 156 to 217. On 10 benign sets (5,449 rows) the benign rows refused stayed at 5, and no row changed on HIB
+    or the outcome fixtures. These sets were seen during development and partly by the classifier's training,
+    so they are not a result to publish.
+  - *Cost.* The median scan of a long document went from 5.5 to 11.4 ms.
+  - *Markdown.* Documents scanned as Markdown (a `.md` file, a `text/markdown` page) have their prose windowed too:
+    fenced code and link-list entries are left out, and links keep their text. A window decides at 0.99. The
+    whole-text read still decides nothing on Markdown, because READMEs discuss prompts.
+    - Measured on development Markdown: 1,264 distinct local `.md` files, github-readmes and HIB's public
+      README items, with attacks set into long docs. The line was fixed on the tune half, and the rule for
+      turning it on was set before the check half was scored once.
+    - Check half: 0 of 652 benign documents added a refusal. Attacks refused went from 398 to 655 of 1,282.
+  - *Options.* `windowScoring: false` restores 0.13's learned pass. `markdownWindows: false` turns off only the
+    Markdown windows. Both are pinned in the policy digest. The library also exports `splitSentences`,
+    `sentenceWindows`, `windowEvidence` and `markdownProse`.
+- **Session accumulator.** Each engine keeps the scores of its last 50 documents and counts what it read
+  (documents, refused, clean with some evidence). They are available as `engine.sessionRisk()` and on every
+  result as `session`, and `engine.resetSession()` starts a new run. It changes no verdict and is not on the
+  receipt. It is there for the broker's step-up (idea 5).
 Pre-1.0, so a breaking change bumps the minor. **Draft: not merged, tagged or published; needs the owner's review.**
 Numbers, measured on held-out splits against 0.12.0, are in [docs/EVAL-0.13.md](docs/EVAL-0.13.md); nothing here
 claims an improvement the table does not show. The detectors can be evaded by paraphrase.

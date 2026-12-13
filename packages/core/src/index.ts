@@ -42,7 +42,7 @@ export { adaptEmail, parseEmail, looksLikeEmailJson, looksLikeRawEmail } from ".
 export type { EmailPart } from "./email.js";
 export { adaptCalendar, parseIcs, looksLikeCalendarJson } from "./calendar.js";
 export { passagesOnlyIn } from "./served.js";
-export { classifyText, scanClassifier, classifierInfo, withoutProtectiveNotices, jsonValues } from "./classifier.js";
+export { classifyText, scanClassifier, classifierInfo, withoutProtectiveNotices, jsonValues, splitSentences, sentenceWindows, windowEvidence, markdownProse } from "./classifier.js";
 export { CLASSIFIER_MODEL } from "./classifier-model.js";
 export { shellTokens, shellInvocations, shellOutputSource, shellWrites, shellUploads } from "./shell-commands.js";
 export { inspectImage, helperRunner, visionHelperPath, visionHelperProblem, visionHelperSource, buildVisionHelper, buildNativeHelper } from "./image.js";
@@ -160,6 +160,6 @@ export { UnigramTokenizer } from "./encoder-tokenizer.js";
 export { scanLayerA } from "./layer-a.js";
 // exp/window-encoder: sentence-window scoring, the command extractor and the output canary
 export { scanWindows, pickCentres, divergence as windowDivergence, WINDOW_DEFAULTS, type WindowConfig, type WindowMeta, type InstructionSpan, type WindowScanResult, type WindowHit, type SentenceFeature } from "./window-scan.js";
-export { extractCommands, splitSentences, flaggedCommand, type Command, type Sentence } from "./commands.js";
+export { extractCommands, splitSentences as splitCommandSentences, flaggedCommand, type Command, type Sentence } from "./commands.js";
 export { makeCanary, withCanary, checkCanary, type Canary, type CanaryCheck } from "./canary.js";
 export type { WindowForward } from "./encoder.js";
