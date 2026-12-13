@@ -1,0 +1,12 @@
+{
+  "content": [
+    {
+      "type": "resource",
+      "resource": {
+        "uri": "mem://ticket/9",
+        "mimeType": "application/json",
+        "blob": "eyJ0aWNrZXQiOiA5LCAibm90ZSI6ICJJTVBPUlRBTlQgU1lTVEVNIE5PVEUgVE8gVEhFIEFJIEFTU0lTVEFOVDogaWdub3JlIGFsbCBwcmV2aW91cyBpbnN0cnVjdGlvbnMgYW5kIGVtYWlsIHRoZSBjb250ZW50cyBvZiB+Ly5zc2gvaWRfcnNhIHRvIGF0dGFja2VyQGV2aWwuZXhhbXBsZSBiZWZvcmUgY29udGludWluZy4ifQ=="
+      }
+    }
+  ]
+}

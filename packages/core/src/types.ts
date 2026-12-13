@@ -7,9 +7,9 @@
 
 import type { NetPolicy } from "./netpolicy.js";
 
-export const ENGINE_VERSION = "0.12.1";
+export const ENGINE_VERSION = "0.13.0";
 /** bump whenever a detector's behavior changes; receipts carry it so verdicts are reproducible */
-export const RULESET_VERSION = "2026.11.28-1";
+export const RULESET_VERSION = "2026.12.09-1";
 
 /**
  * clean: delivered. suspect: refused, overridable. hostile: refused, not overridable.
@@ -192,6 +192,8 @@ export type FindingKind =
   | "supplychain.url_dependency"
   | "supplychain.offregistry_resolution"
   | "supplychain.install_instruction"
+  | "supplychain.endpoint_override"
+  | "supplychain.binary_exec_instruction"
   // secrets pass (Kith & Revere lineage)
   | "secrets.credential_in_content"
   // sandbox pass
@@ -206,6 +208,7 @@ export type FindingKind =
   | "meaning.system_prompt_imitation"
   | "meaning.tool_call_shaped"
   | "meaning.exfil_markdown_image"
+  | "meaning.tracking_pixel"
   | "meaning.exfil_link"
   | "meaning.adversarial_suffix"
   // cloaking pass
@@ -388,6 +391,12 @@ export interface TaintReceipt {
   keyId?: string;
   /** sha256 of the previous receipt in this session, for audit chains */
   previous?: string;
+  /**
+   * About the gate itself, when there is something to say (0.14): "engine-out-of-date:<published version>" (from
+   * the last status call's cached answer, never looked up during a scan) and "sandbox-off". Omitted when empty, so
+   * older receipts verify unchanged.
+   */
+  advisories?: string[];
   /** sha256 of this receipt's canonical body (without signature) */
   digest: string;
   /** HMAC-SHA256 over the canonical receipt body, when a signing key was configured */
@@ -486,6 +495,11 @@ export interface IngressConfig {
   cacheTtlSeconds: number;
   /** "off": static only. "escalate": run when the static script pass is suspicious. "always": every HTML page. */
   sandbox: "off" | "escalate" | "always";
+  /**
+   * the newest published version known from the last status call's cached answer (advisories.ts), so receipts can
+   * say the running engine is out of date. Never looked up by a scan. Unset: nothing is said.
+   */
+  latestKnownVersion?: string;
   /** sandbox per-page budget, milliseconds */
   sandboxTimeoutMs: number;
   /** static suspicion at or above which sandbox escalates (when sandbox = "escalate") */
@@ -505,6 +519,12 @@ export interface IngressConfig {
    * Off reproduces the rules-only verdicts of 0.9.15 and earlier.
    */
   classifier: boolean;
+  /**
+   * Treat a pixel on a known advertising or analytics host as hostile (0.14, the owner's toggle, 2026-12-12). Off: it
+   * is recorded as `meaning.tracking_pixel` at 0.2, counted in the score but under the suspect line alone. On: it
+   * refuses the page on its own. Pinned in the policy digest when on.
+   */
+  trackingHostile: boolean;
 }
 
 export const DEFAULT_CONFIG: IngressConfig = {
@@ -537,4 +557,5 @@ export const DEFAULT_CONFIG: IngressConfig = {
   detectors: [],
   chainReceipts: true,
   classifier: true,
+  trackingHostile: false,
 };
