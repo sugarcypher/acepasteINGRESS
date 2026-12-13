@@ -7,6 +7,21 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 ## Unreleased
 
+- **`ingress selftest`: a host integration self-test.** Run it on the installation you actually use. It finds the
+  integrations present (the library, Claude Code hooks in a settings file, the MCP server or proxy in an MCP
+  client's config, the GitHub Action in this repository's workflows), runs harmless built-in fixtures through each,
+  and reports every check as exactly one of **verified, failed, not configured or not tested**, one plain line per
+  check (`--json` for the machine-readable report). It also lists the outbound calls the configuration makes on its
+  own (blocklist refresh, Pro Rules feed with `INGRESS_LICENSE`, page fetches). Exit code 1 when any check failed.
+  Also available as the MCP tool `ingress_selftest`. See [docs/selftest.md](docs/selftest.md).
+- It writes only to a temporary folder it removes, opens no network connection unless `--network`, never sends
+  fixture text to a hook service, never shows anyone an approval question, and never starts your own MCP servers
+  (the MCP server is started in front of a fixture server).
+- **What it reports as failed on 0.12.1** (real gaps, not regressions): a scan past its time budget is not
+  interrupted during in-memory analysis and comes back clean; the hooks pass a clean MCP tool, WebSearch or network
+  shell result to Claude Code raw rather than as Ingress's inspected copy; the hooks leave an ordinary side effect
+  to Claude Code's own prompt; and a refused MCP result's `structuredContent` carries finding excerpts that repeat
+  attack text. No detector changed; the ruleset id is unchanged.
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
 
 - **`ingress ui`: a local page for the person who runs Ingress.** It comes with `@acepaste/ingress` and needs no

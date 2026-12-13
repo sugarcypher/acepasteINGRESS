@@ -143,5 +143,7 @@ export { generateKeyFiles, generateApprovalKeyFiles, loadSigningKey, readKeyring
 export type { Keyring, KeyringEntry, KeyStatus, KeyringVerdict, LoadedKey, GeneratedKey, GeneratedApprovalKey, AtomicWriteFs } from "./keys.js";
 export { scanDeadlines, supervisedGate, startScanWorker, killGroup, ScanDeadlineError, DEADLINE_MARGIN_MS } from "./scan-supervisor.js";
 export type { ScanDeadlines, SupervisedGateOptions } from "./scan-supervisor.js";
+export { runSelftest, formatSelftest, parseSelftestArgs, findIngressHooks, matcherCovers, containCommand, echoesAttack, envelopeContent, SELFTEST_RESULTS, SELFTEST_FIXTURES, SELFTEST_USAGE } from "./selftest.js";
+export type { SelftestReport, SelftestCheck, SelftestResult, SelftestPath, SelftestOptions, SelftestIntegrations, OutboundCall, SelftestArgs } from "./selftest.js";
 export { startUi, tailJsonl, UI_SETTINGS } from "./ui.js";
 export type { UiOptions, UiHandle } from "./ui.js";
