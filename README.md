@@ -185,9 +185,11 @@ Each is a command in `npx @acepaste/ingress`. Full flags, checks and limits: [do
 | `mcpscan` | Reads your MCP servers' tool descriptions for hidden instructions and warns when a tool changes after you pinned it. |
 | `reposcan` | Checks agent instruction files, READMEs, configs and code in a repo for hidden instructions; ships with a [GitHub Action](integrations/github-action/README.md) for pull requests ([docs/REPOSCAN.md](docs/REPOSCAN.md)). |
 | `outcheck` | Reads an agent's reply before it is shown and looks for data smuggled out in image and link URLs. |
-| `pkgcheck` | Looks up npm and PyPI packages before install and flags made-up names, look-alikes and risky install scripts. |
+| `pkgcheck` | Looks up npm and PyPI packages before install and flags made-up names, look-alikes, risky install scripts, a quiet change of hands and dropped provenance. |
+| `lockcheck` | Compares lockfiles with what is installed (drift, extra or missing packages, changed hashes) and, on request, looks up known-vulnerable versions. |
 | `filescan` | Looks for text a person can't see in PDF, Word, Excel and PowerPoint files and in image metadata. |
 | `corpusscan` | Checks a whole document folder, such as a RAG knowledge base, and moves suspect files aside without deleting anything. |
+| `selftest` | Runs harmless fixtures through the integrations installed on your machine (hooks, MCP server, library) and reports each check as verified, failed, not configured or not tested ([docs/selftest.md](docs/selftest.md)). |
 
 Also: `show` (the side-by-side report above), a [Claude Code integration](integrations/claude-code/README.md) with six hooks, and [`tools/underlight`](tools/underlight/README.md), which inventories JavaScript that can execute on the machine.
 
