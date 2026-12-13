@@ -12,7 +12,9 @@ import {
 
 // 0.9.27: video, and interface elements drawn into a picture.
 
-const engine = new IngressEngine({ sandbox: "off" }, { log: () => {} });
+// the real-helper test reads every frame of a clip with the native helper (timeout 180 s); on a loaded machine that
+// can pass the default 60 s scan budget, which fails closed, so the budget here matches the helper's timeout
+const engine = new IngressEngine({ sandbox: "off", scanBudgetMs: 180_000 }, { log: () => {} });
 const kinds = (fs: readonly Finding[]) => [...new Set(fs.map((f) => f.kind))];
 const MP4 = Buffer.concat([Buffer.from("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom", "latin1"), Buffer.alloc(64)]);
 const line = (text: string, y = 0.3, conf = 1): VisionLine => ({ text, conf, x: 0.1, y, w: 0.6, h: 0.05 });
