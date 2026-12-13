@@ -5,10 +5,22 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## 0.13.0 (unreleased, ruleset 2026.12.05-1)
+## 0.14.0 (2026-12-13, ruleset 2026.12.13-1)
 
-Not in any published version yet. The `<meta>` change alters what the HTML pass reads, and sentence windows change
-what the learned pass refuses, so the ruleset id must change at release.
+Layer A and the opt-in encoder from the 0.13 detection work, sentence windows, published-file fingerprints, Python
+and lockfile checks, `ingress selftest`, `ingress ui`, and the fixes below. Holdout results against 0.13.0, same rows:
+BIPIA attacks refused 0.1% to 66.9%, HIB public 77.6% to 87.4%, HIB held-out v2 61.8% to 82.3%, LLMail 89.0% to
+91.5%; benign refused unchanged except email (Enron and SpamAssassin), 11 to 16 of 760.
+
+- **Scripts in `<head>` are read (#92).** Inline code there goes to the script pass and `ld+json` is read as hidden
+  text; a second `<head>` handler left by a merge, which had switched off reading the title and structured data, is
+  removed.
+- **Sandbox "always" no longer refuses fewer attacks than "escalate" (#92).** A full render kept only the browser's
+  segments, so hidden text the rendered DOM never carries (`<template>`, `<noscript>`, `<iframe srcdoc>`), text the
+  browser calls visible but the static pass found hidden (background-colour text, clip boxes, negative margins,
+  filter opacity) and text a decoder inserted after load were lost; and the render's own report of hidden page
+  furniture counted as evidence on every page. HIB public web pages, always mode: attacks refused 379 to 443 of 480,
+  benign refused 36 to 0 of 480 (escalate: 443 and 0).
 
 - **Long text is also read a few sentences at a time (0.14, idea 2; development-measured, not yet run on
   sealed-3).**
