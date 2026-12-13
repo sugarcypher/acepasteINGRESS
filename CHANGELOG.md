@@ -1,12 +1,43 @@
 # Changelog
 
-Every change bumps the version of all three packages together: the patch for fixes, the minor for new features
-(0.10.0). The ruleset id changes only when a detector's
-behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
+Changes collect under "Unreleased" until a release. Each release bumps the version of all three packages together:
+the patch for a release of fixes only, the minor for one with new features (0.10.0). The ruleset id changes, at
+release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
 ## Unreleased
 
+Broker default policy version 3. **Changes default decisions** (pre-1.0, so noted here):
+
+- **Gmail read tools are read-only by default.** `gmail__get_message`, `gmail__get_messages`, `gmail__get_thread`,
+  `gmail__list_messages`, `gmail__list_threads`, `gmail__search`, `gmail__search_messages`, `gmail__search_threads`,
+  `gmail__read_email`, `gmail__search_emails` and `gmail__list_labels` (exact names, exported as `GMAIL_READ_TOOLS`)
+  no longer ask for approval in a run that has read outside content. Their arguments are still checked: data
+  leaving through a URL in a read call still needs a person. Nothing that sends, drafts, modifies, labels, moves,
+  trashes, deletes or forwards is listed, and a read-like name that also acts (`gmail__get_and_forward`) is not
+  read-only. In the invoice fixture this removes one interruption from the legitimate path (two asks become one).
+- **Contact and directory writes are a delayed effect.** A tool whose own name writes (`create`, `update`, `add`,
+  `save`, ...) to a contact, person, address book or directory entry (`contacts__update_contact`,
+  `contacts__create_contact`, ...) is now persistence: later messages are addressed from it. Like other
+  persistence it needs a person **even in a run that has read no outside content** (policy `"always"`), and the
+  reason says "creates something that acts later: ... (persistence: a delayed effect)". Agents that updated
+  contacts without asking in clean runs will now ask. Creating a folder (`create_directory`) is not affected.
+- Policy `version` is now 3; decision logs carry it.
+- **`ingress selftest`: a host integration self-test.** Run it on the installation you actually use. It finds the
+  integrations present (the library, Claude Code hooks in a settings file, the MCP server or proxy in an MCP
+  client's config, the GitHub Action in this repository's workflows), runs harmless built-in fixtures through each,
+  and reports every check as exactly one of **verified, failed, not configured or not tested**, one plain line per
+  check (`--json` for the machine-readable report). It also lists the outbound calls the configuration makes on its
+  own (blocklist refresh, Pro Rules feed with `INGRESS_LICENSE`, page fetches). Exit code 1 when any check failed.
+  Also available as the MCP tool `ingress_selftest`. See [docs/selftest.md](docs/selftest.md).
+- It writes only to a temporary folder it removes, opens no network connection unless `--network`, never sends
+  fixture text to a hook service, never shows anyone an approval question, and never starts your own MCP servers
+  (the MCP server is started in front of a fixture server).
+- **What it reports as failed on 0.12.1** (real gaps, not regressions): a scan past its time budget is not
+  interrupted during in-memory analysis and comes back clean; the hooks pass a clean MCP tool, WebSearch or network
+  shell result to Claude Code raw rather than as Ingress's inspected copy; the hooks leave an ordinary side effect
+  to Claude Code's own prompt; and a refused MCP result's `structuredContent` carries finding excerpts that repeat
+  attack text. No detector changed; the ruleset id is unchanged.
 Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
 
 - **Python source and compiled Python (`ingress pycheck`, also in `filescan` and `reposcan`; PLAN-0.14 advisory A5).**
@@ -37,6 +68,77 @@ Not in any published version yet. The `<meta>` change alters what the HTML pass 
   - *Limits.* The rules read one file at a time, with assignments by name inside that file. The SipHash variant
     (2-4 before 3.11, 1-3 from 3.11) was checked on 3.9 and 3.14 only. No content verdict changed, so the ruleset
     id needs no change for this item.
+- **`ingress ui`: a local page for the person who runs Ingress.** It comes with `@acepaste/ingress` and needs no
+  other package. It changes no verdict.
+  - *Screens.*
+    - Status: the local service, the stop switch, the egress proxy, blocklist age, the installed version against
+      the engine that issued the latest verdict, and counts for the last 7 days.
+    - Verdicts: recent verdicts with their reasons, from `receipts.jsonl` and the attack log.
+    - Held: suspect verdicts withheld and not released, each with its `ingress approve` command.
+    - Settings: the stricter policy settings.
+  - *Tighten here, loosen in a terminal.* The page can stop every agent action, refuse a host (through the local
+    service's quarantine) and move a setting to its stricter value: `trackingHostile`, `priorVerdict`,
+    `cloakingCheck`, `fetchStylesheets`, `failClosedTier`. There is no route that resumes, releases a held item,
+    turns a setting off or removes a refused host. The page shows the command a person types instead. That is the
+    rule `ingress resume` and `ingress approve` already keep: an agent that reaches the page can only make things
+    stricter.
+  - *Who can reach it.*
+    - It listens on loopback only; any other address is refused at start.
+    - Every request's Host and Origin are checked (`checkLocalRequest`), which stops DNS rebinding and other
+      sites.
+    - The printed link works once and is exchanged for an `HttpOnly; SameSite=Strict` cookie. The API also needs
+      a header that a cross-site form cannot send.
+    - The content security policy allows only the page's own script and style, with no inline script and no
+      framing.
+  - *Content from attackers.* Addresses and finding messages may come from hostile pages. The page sets them as
+    text only and never builds markup, links or images from them, so a tracking or collector image in a verdict
+    is never loaded.
+
+- **Image links: ad pixels are not exfiltration; tracking pixels have their own finding and an owner's toggle.**
+  - *The false alarm.* Every GovExec and Route Fifty article ends in DoubleClick pixels inside `<noscript>`. Their
+    `t=` value is a small nested query string (`noscript=true&referring_domain=Typed/Bookmarked&level=0`), long
+    enough that the image rule read it as text carried out, so both sites were refused as hostile (2026-12-06). A
+    value made only of a few short named tokens (at most 8 pairs, each value one token of at most 32 characters)
+    now counts as parameters. Placeholders, free text, encoded data and long values still refuse.
+  - *Tracking pixels.* An image on a known advertising or analytics host is now `meaning.tracking_pixel`, whatever
+    its query carries, so a receipt or the public log never calls a tracker an exfiltration. By default it counts at
+    0.2 (0.18 of score, under the suspect line on its own). `trackingHostile: true` (policy file or config) makes it
+    refuse on its own (0.77), and is pinned in the policy digest.
+  - *A gap.* Hidden text under four words was never read by the meaning pass, so a lone hidden image pointing at a
+    collector was missed. Short hidden pieces are now read for images (exfiltration and tracking) but not for links or
+    instructions: a site's own search template in `<meta name="agent:endpoint">` refused code.claude.com and
+    modelcontextprotocol.io when links were read there.
+  - *Checked.* Core tests 688 of 688. The 36 live benign pages in tools/pages: the same verdicts as main (29 clean,
+    6 suspect, 1 unreachable). GovExec and Route Fifty: hostile to clean 0.22, with the tracking pixel on the receipt.
+- **`ingress pkgcheck` says who stands behind a release** (PLAN-0.14 Addendum 2, A3).
+  - npm: the maintainer count, the account that published the version, and whether it carries provenance.
+  - A version published by someone who never published or maintained the package before, or a package whose earlier maintainers are all gone, is a change of hands: review on its own. It is high, and the PreToolUse hook asks you, when the same release adds an install script, drops provenance, or comes from an account with no npm activity before the last 30 days.
+  - Provenance that the release before had and this one lacks is review, on npm and PyPI. On PyPI a release built by a different trusted publisher than the one before is review.
+  - npm does not publish account creation dates, so the age is a lower bound from the registry's search, and it is looked up only for packages that are new or changed hands. PyPI's API names no maintainers or uploaders; the report says so.
+  - Content verdicts are unchanged. The tests use recorded registry answers. The change-of-hands fixture is modelled on the owner's example (@surma to @trickfilm400, believed to be `@surma/rollup-plugin-off-main-thread`) and was not checked against the live registry.
+- **`ingress lockcheck [dir]`** (A4) compares lockfiles with what is installed. It reads package-lock, shrinkwrap, yarn (classic and berry), pnpm, `requirements*.txt` and poetry lockfiles, and checks them against node_modules, pnpm's `.pnpm` store and the Python environment.
+  - It reports version drift, missing and extra packages, and unpinned requirements.
+  - Hash mismatches against npm's and pnpm's own record of what they installed are high. A pnpm tree installed from a different lockfile is also flagged.
+  - `--verify-records` hashes installed Python files against their RECORD.
+  - Known vulnerabilities come from `--osv` (api.osv.dev) or `--osv-db=<dir>` (offline). Without one of those flags lockcheck makes no network request.
+  - A read-only run on two of the owner's projects found arttra's venv drifted from `requirements-build.txt`: Pillow 12.2.0 installed where 13.0.0 is pinned, and numpy and opencv-python-headless missing. The psifiles tree matched its pnpm lockfile on 2026-12-12; its node_modules had been reinstalled the evening before.
+- **Receipts and status say when the gate is out of date or the sandbox is off.** `ingress_status` (MCP) and the
+  new `GET /v1/status` (HTTP service) report the running version, the published version, the sandbox mode and
+  plain advisories. The published version is looked up only by those status calls, at most once a day, and cached
+  in the state folder (`latest-version.json`); `INGRESS_UPDATE_CHECK=off` turns the lookup off. A scan never looks
+  it up. Receipts carry `advisories` (`engine-out-of-date:<version>`, `sandbox-off`) from the cached answer, and
+  the envelope's receipt line says "(out of date: … is published)" or "(sandbox off)". The field is left out when
+  there is nothing to say, so older receipts verify unchanged. No verdict changes. Library: `checkLatestVersion`,
+  `gateAdvisories`, `engine.advisories()`, `engine.setLatestKnownVersion()`.
+- **The environment audit sweeps project folders, with `find`.** It used to read only fixed paths in the home
+  folder. Now it also walks the home folder (depth 6; Library, node_modules, .git, caches and media libraries
+  skipped) for the files agents load from a project: `.mcp.json`, `.claude/settings.json` and
+  `settings.local.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `CLAUDE.md`,
+  `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.env`, `.envrc`. Servers, hooks and base-URL
+  overrides in them are reported like the home-level ones, and instruction files go through the gate. The walk
+  uses `find`, never Spotlight: Spotlight does not index `~/Developer`, where code lives. On the author's Mac it
+  took 1.2 s and found 57 files, 12 of them under `~/Developer`. On Windows the folders are walked in-process.
+  Library: `sweepProjects`; audit options `sweep`, `sweepRoots`.
 
 - **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
   JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the

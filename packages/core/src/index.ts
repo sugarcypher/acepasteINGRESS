@@ -6,6 +6,8 @@ export { jsonDepth } from "./engine.js";
 export { FileVerdictMemory, MemoryVerdictMemory } from "./verdict-memory.js";
 export type { VerdictMemory, HostVerdict } from "./verdict-memory.js";
 export { sanitizeLine, needsSanitizing } from "./sanitize.js";
+export { checkLatestVersion, readLatestCache, compareVersions, gateAdvisories, receiptAdvisories, UPDATE_CACHE_FILE, type Advisory, type LatestVersion } from "./advisories.js";
+export { sweepProjects, findArgs, isSweepTarget, sweepKind, SWEEP_PRUNE, SWEEP_NAMES, type SweepResult, type FindRunner } from "./audit-sweep.js";
 export { signApproval, verifyApproval, parseApproval, approvalDigest, canonicalApproval, generateApprovalKeys, MemoryApprovalLedger, FileApprovalLedger, overrideModeFromEnv, approvalKeysFromEnv, MAX_APPROVAL_TTL_MS } from "./approval.js";
 export type { ApprovalRecord, ApprovalScope, ApprovalLedger, ApprovalFailure, ApprovalCheck, SignApprovalInput } from "./approval.js";
 export type { EngineDeps, IngressOptions, AssembledResult } from "./engine.js";
@@ -90,7 +92,7 @@ export * from "./types.js";
 
 /** @deprecated renamed to IngressEngine in 0.7.0 (AcePaste Gate -> AcePaste Ingress) */
 export { IngressEngine as GateEngine } from "./engine.js";
-export { ActionBroker, isSideEffectName, DEFAULT_BROKER_POLICY, canonicalJson, actionDigest, destinationsIn, exfilShapes, describeApproval } from "./broker.js";
+export { ActionBroker, isSideEffectName, DEFAULT_BROKER_POLICY, GMAIL_READ_TOOLS, canonicalJson, actionDigest, destinationsIn, exfilShapes, describeApproval } from "./broker.js";
 export type { ActionDecision, ActionRule, BrokerPolicy, ProposedAction, ApprovalRequest, Approver, BrokerVerdict, BrokerEvent, SerializedRun } from "./broker.js";
 export { macosDialogApprover, callbackApprover, denyAllApprover, presenceApprover, presenceHelperPath } from "./approvers.js";
 export { persistenceShapes, newCanary, canaryNotice, carriesCanary, BurstCounter, DEFAULT_BURST, actionKey, stopReason, engageStop, clearStop } from "./safeguards.js";
@@ -116,6 +118,8 @@ export type { OutcheckOptions, OutcheckResult, OutcheckFinding, OutputElement, E
 export { pkgcheck, formatPkgcheck, parsePkgcheckArgs, parsePkgArg, parseInstallCommands, similarPopular, editDistance, normalizePypi, pkgcheckHookReply, PKGCHECK_REGISTRIES } from "./pkgcheck.js";
 export type { PkgSpec, PkgReport, PkgFinding, PkgCheckOptions, PkgFetch, PkgGate, PkgSeverity, Ecosystem, InstallCommand } from "./pkgcheck.js";
 export { NPM_TOP, PYPI_TOP } from "./pkgcheck-top.js";
+export { lockcheck, formatLockcheck, parseLockcheckArgs, findLockfiles, parsePackageLock, parsePnpmLock, parseYarnLock, parseRequirements, parsePoetryLock, readNodeModules, readPnpmStore, findSitePackages, readSitePackages, verifyRecord, compareSemver, comparePep440, satisfiesPep440, osvAffects, loadOsvDb } from "./lockcheck.js";
+export type { LockEntry, Installed, LockFinding, LockfileReport, LockcheckReport, LockcheckOptions, LockcheckArgs, LockFetch, OsvRecord } from "./lockcheck.js";
 export { sessionExfilContext } from "./agent-hooks.js";
 export { toolDefinitionText, toolDefinitionItems, reviewToolDefinitions, heldDescription, confirmServerTools, describeServerTools } from "./tooldefs.js";
 export type { ToolDefinition, ToolHold, ToolReview, ServerToolReview, DefinitionGate } from "./tooldefs.js";
@@ -141,3 +145,7 @@ export { generateKeyFiles, generateApprovalKeyFiles, loadSigningKey, readKeyring
 export type { Keyring, KeyringEntry, KeyStatus, KeyringVerdict, LoadedKey, GeneratedKey, GeneratedApprovalKey, AtomicWriteFs } from "./keys.js";
 export { scanDeadlines, supervisedGate, startScanWorker, killGroup, ScanDeadlineError, DEADLINE_MARGIN_MS } from "./scan-supervisor.js";
 export type { ScanDeadlines, SupervisedGateOptions } from "./scan-supervisor.js";
+export { runSelftest, formatSelftest, parseSelftestArgs, findIngressHooks, matcherCovers, containCommand, echoesAttack, envelopeContent, SELFTEST_RESULTS, SELFTEST_FIXTURES, SELFTEST_USAGE } from "./selftest.js";
+export type { SelftestReport, SelftestCheck, SelftestResult, SelftestPath, SelftestOptions, SelftestIntegrations, OutboundCall, SelftestArgs } from "./selftest.js";
+export { startUi, tailJsonl, UI_SETTINGS } from "./ui.js";
+export type { UiOptions, UiHandle } from "./ui.js";

@@ -13,6 +13,7 @@ import { lookup } from "node:dns/promises";
 import { connect } from "node:tls";
 import { createHash } from "node:crypto";
 import { compareServed } from "./engine.js";
+import { sweepProjects, sweepKind, projectOf, SWEEP_MAX_DEPTH, type FindRunner } from "./audit-sweep.js";
 import {
   classifyHosts, classifyDnsmasq, classifyDnscryptRules, classifyResolvConf, classifyScutilDns, classifyScutilProxy, classifyProxyEnv,
   classifyChromiumSearch, classifyExtension, classifyChromiumPolicy, classifyTrustSettings, classifySystemExtensions, classifyMcpServers,
@@ -38,7 +39,16 @@ export interface AuditOptions {
   env?: Record<string, string | undefined>;
   /** override for tests */
   run?: (cmd: string, args: string[]) => Promise<string | undefined>;
+  /** walk for project agent files (.mcp.json, .claude/settings.json, CLAUDE.md, AGENTS.md, .env); default on */
+  sweep?: boolean;
+  /** where the sweep starts; default the home folder */
+  sweepRoots?: string[];
+  /** override for tests: runs find */
+  find?: FindRunner;
 }
+
+/** the gate reads at most this many project instruction files per audit */
+const SWEEP_MAX_GATED = 400;
 
 const read = (p: string) => { try { return readFileSync(p, "utf8"); } catch { return undefined; } };
 const json = (p: string) => { const t = read(p); if (t === undefined) return undefined; try { return JSON.parse(t); } catch { return undefined; } };
@@ -228,6 +238,35 @@ export async function auditEnvironment(o: AuditOptions = {}): Promise<AuditRepor
     findings.push({ area: "agent-instructions", severity: "info", title: `global agent instructions: ${p}`, detail: `${t.length} characters, fingerprint ${sha}${verdict}. Loaded into every session of that agent; check it says only what you wrote.`, where: p });
   }
   note("agent-instructions", "global instruction files (Claude, Codex, Gemini, Windsurf, Cursor)", "checked");
+
+  // ---------- project files agents load (audit-sweep.ts): found with find, never Spotlight ----------
+  if (o.sweep !== false) {
+    const roots = o.sweepRoots ?? [home];
+    const already = new Set<string>([...mcpConfigs.map(([, p]) => p), ...globalInstr, ...envFileLocations(home, os), join(home, ".claude/settings.local.json")]);
+    const sw = await sweepProjects(roots, { os, find: o.find });
+    const found = sw.paths.filter((p) => !already.has(p));
+    const counts = { "mcp-config": 0, settings: 0, instructions: 0, env: 0 };
+    let gated = 0;
+    for (const p of found) {
+      const kind = sweepKind(p);
+      counts[kind]++;
+      const where = `project file (${p})`;
+      if (kind === "env") { const t = read(p); if (t !== undefined) findings.push(...classifyEnvFile(t, p)); continue; }
+      if (kind === "mcp-config" || kind === "settings") {
+        const j = json(p);
+        if (j) findings.push(...classifyMcpServers(j, where), ...classifyHooks(j, where), ...classifyAgentEnv(j, where));
+        continue;
+      }
+      if (!o.gate || gated >= SWEEP_MAX_GATED) continue;
+      const t = read(p);
+      if (t === undefined) continue;
+      gated++;
+      const v = await o.gate(t, `file:${p}`);
+      if (v.tier !== "clean") findings.push({ area: "agent-instructions", severity: "high", title: `project agent instructions flagged: ${p}`, detail: `An agent working in that folder loads this file, and the gate rates it ${v.tier}: ${[...new Set(v.findings.map((f) => f.message))].slice(0, 3).join("; ")}.`, where: p });
+    }
+    const status = sw.note === "find is not available" ? "error" : "checked";
+    note("agent-config", `project agent files under ${roots.map((r) => projectOf(r, home)).join(", ")} with ${sw.method === "find" ? "find (not Spotlight, which skips ~/Developer)" : "a folder walk"}: ${counts["mcp-config"]} MCP config${counts["mcp-config"] === 1 ? "" : "s"}, ${counts.settings} settings file${counts.settings === 1 ? "" : "s"}, ${counts.env} .env file${counts.env === 1 ? "" : "s"}, ${counts.instructions} instruction file${counts.instructions === 1 ? "" : "s"}${o.gate ? ` (${gated} read by the gate)` : " (instruction files are read with a gate only)"}`, status, [sw.partial ? `partial: ${sw.note ?? "incomplete"}` : undefined, `depth ${SWEEP_MAX_DEPTH}; skipped: Library, node_modules, .git, caches, media libraries`].filter(Boolean).join("; "));
+  } else note("agent-config", "project agent files", "skipped", "sweep turned off");
 
   // ---------- what is attached to this machine, and what it exposes (audit-local.ts) ----------
   if (os === "darwin") {

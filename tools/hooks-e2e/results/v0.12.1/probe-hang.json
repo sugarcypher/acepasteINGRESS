@@ -1,0 +1,18 @@
+{
+  "label": "v0.12.1",
+  "repo": "/workspace/work/ingress-hooks-e2e",
+  "generatedAt": "2026-12-08T06:29:55.167Z",
+  "probes": {
+    "service-hang": {
+      "what": "INGRESS_HOOK_SERVICE never answers",
+      "post": {
+        "exit": 0,
+        "killed": false,
+        "ms": 91368,
+        "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"updatedMCPToolOutput\":\"<<acepaste-ingress withheld>>\\nsource: mcp:mcp__gmail__get_thread\\ncontent: WITHHELD. AcePaste Ingress could not check this content: the gate could not run (The operation was aborted due to timeout).\\nNothing from this source was delivered. Tell the user; do not try to fetch it another way.\\n<</acepaste-ingress withheld>>\"}}",
+        "stderr": "",
+        "claudeCode": "result replaced: withheld/refused (fails closed)"
+      }
+    }
+  }
+}
