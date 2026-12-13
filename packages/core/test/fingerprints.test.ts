@@ -70,7 +70,7 @@ test("known benign: a user entry that tries to clear what the text says is dropp
 
 test("known benign: on a page, only the matching script is cleared", async () => {
   const other = CODEGEN.replace("compile", "build");
-  // in the body: the HTML walker does not collect scripts in <head> (visibility.ts)
+  // in the body (scripts in <head> are collected too since #92)
   const page = `<!doctype html><html><head><title>t</title></head><body><p>Hello there.</p><script>${CODEGEN}</script><script>${other}</script></body></html>`;
   await withUserList([{ sha256: sha256Text(CODEGEN), name: "codegen-lib", clears: ["script.runtime_codegen"] }], async () => {
     const r = await on.scan(page, { kind: "html", url: "https://example.test/" });

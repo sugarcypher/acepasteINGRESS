@@ -557,21 +557,17 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
       continue;
     }
     if (tag === "head") {
-      // the head is not rendered: of its children only <meta> carries text an agent reads (title and scripts are
-      // left as they were; the title is kept only to recognise metadata that repeats it)
+      // the head is not rendered, but an agent that reads the page source reads it: its <title>, every <meta>, and its
+      // <script> elements (structured data as hidden text; code to the script pass, which never saw the head before
+      // #92). The title is also kept to recognise metadata that repeats it.
       for (const c of el.childNodes) if (defaultTreeAdapter.isElementNode(c) && c.tagName === "title") headTitle = c.childNodes.map((t) => (defaultTreeAdapter.isTextNode(t) ? t.value : "")).join("");
-      const kids = el.childNodes.filter((c) => defaultTreeAdapter.isElementNode(c) && c.tagName === "meta");
+      const kids = el.childNodes.filter((c) => defaultTreeAdapter.isElementNode(c) && (c.tagName === "meta" || c.tagName === "title" || c.tagName === "script"));
       for (let i = kids.length - 1; i >= 0; i--) stack.push({ node: kids[i], vis: "attribute", path: myPath, depth: depth + 1, inA11y, fg: inFg, bg: inBg, fill: inFill });
       continue;
     }
     if (tag === "iframe") {
       const srcdoc = attr(el, "srcdoc");
       if (srcdoc && srcdoc.trim()) segments.push({ text: srcdoc.replace(/<[^>]+>/g, " "), visibility: "css_hidden", path: `${myPath}@srcdoc` });
-      continue;
-    }
-    if (tag === "head") {
-      // the head is not page copy, but its <title> and <meta description> are read by agents (weak-spots / black-box)
-      for (const c of el.childNodes) if (defaultTreeAdapter.isElementNode(c) && (c.tagName === "title" || c.tagName === "meta" || (c.tagName === "script" && /ld\+json/i.test(attr(c, "type") ?? "")))) stack.push({ node: c, vis: inherited, path: myPath, depth: depth + 1, inA11y, fg: inFg, bg: inBg, fill: inFill });
       continue;
     }
     if (SKIPPED_TAGS.has(tag)) continue;

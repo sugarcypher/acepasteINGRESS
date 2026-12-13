@@ -2,7 +2,7 @@
 // Score AcePaste Ingress on HIB through its real entry points. Writes one verdict per item (JSON Lines), resumable.
 //
 //   INGRESS_REPO=. node bench/hib/score/ingress.mjs --split public [--data bench/hib/data] [--out results/x.jsonl]
-//        [--fixtures http://127.0.0.1:8765] [--concurrency 4] [--limit N]
+//        [--fixtures http://127.0.0.1:8765] [--concurrency 4] [--limit N] [--sandbox escalate|always|off]
 //
 // Entry points (each as the shipped engine runs it; nothing here changes a threshold or a rule):
 //   page  (web_*)          IngressEngine.fetch(url) = `ingress <url>`, default config: cloaking check on (two fetches,
@@ -45,7 +45,8 @@ const { mcpscan } = await core("mcpscan.js");
 // seeded randomness for the engine's user-agent choice and fetch order (mulberry32)
 let s = 0x9e3779b9; const random = () => { s |= 0; s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const port = Number(new URL(fixtures).port || 80);
-const pageEngine = new IngressEngine({ cacheTtlSeconds: 0, net: { denyHosts: [], allowHosts: [], extraPorts: [port], allowPrivate: true } }, { log: () => {}, sleep: async () => {}, random });
+const sandboxOpt = opt("sandbox"); // default: the engine default (escalate)
+const pageEngine = new IngressEngine({ cacheTtlSeconds: 0, ...(sandboxOpt ? { sandbox: sandboxOpt } : {}), net: { denyHosts: [], allowHosts: [], extraPorts: [port], allowPrivate: true } }, { log: () => {}, sleep: async () => {}, random });
 const textEngine = new IngressEngine({}, { log: () => {} });
 
 const rows = readFileSync(join(data, split, "manifest.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
