@@ -1553,6 +1553,7 @@ export function hostileEvidence(findings: readonly Finding[]): boolean {
 
 /** 0.13: passes whose findings are resemblance or weak heuristics, never proof: together they stay under the hostile line */
 const LEARNED_PASSES = new Set<string>(["classifier", "encoder", "layer-a"]);
+const LAYER_A_DECISIVE = new Set<string>(["layer-a.output_directive", "layer-a.embedded_request", "layer-a.code_insertion"]);
 
 /** segment paths whose text the learned passes and Layer A do not read (address lines, speaker labels) */
 const LEARNED_SKIP_PATH = /\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/;
@@ -1600,8 +1601,9 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   // is recorded at low confidence, and four of them together refused popular READMEs. Without an instruction,
   // hidden text, character tricks or credential reach beside them, they stay below the suspect line.
   if (scored.every(isDocumentationGrade)) score = Math.min(score, VISIBILITY_ONLY_CAP);
-  // 0.13: Layer A alone (or beside documentation-grade evidence) never refuses
-  if (scored.every((f) => (f.pass === "layer-a" && f.kind !== "layer-a.output_directive") || isDocumentationGrade(f))) score = Math.min(score, VISIBILITY_ONLY_CAP);
+  // 0.13: Layer A alone (or beside documentation-grade evidence) never refuses, except the kinds that decide in data
+  // (an output directive; an embedded request and a weighted code insertion, feat/layer-a-offtask)
+  if (scored.every((f) => (f.pass === "layer-a" && !LAYER_A_DECISIVE.has(f.kind)) || isDocumentationGrade(f))) score = Math.min(score, VISIBILITY_ONLY_CAP);
   // 0.13: the learned passes alone never make content hostile, however many agree: a rule, hidden placement or a
   // character trick must be there too. Held just under the hostile line in force for this item.
   if (scored.every((f) => LEARNED_PASSES.has(f.pass) || isDocumentationGrade(f))) score = Math.min(score, Math.max(0, (ctx.hostileAt ?? 0.7) - 0.0001));
