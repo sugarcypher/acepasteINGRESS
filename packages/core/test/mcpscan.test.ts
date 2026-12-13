@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { IngressEngine, mcpscan, formatMcpscan, parseMcpscanArgs, checkServerConfig, checkToolNames, textDiff, serversFromConfig, pinsPath, HONEST_USER_AGENT, type McpScanGate, type McpScanReport } from "../src/index.js";
+import { IngressEngine, mcpscan, formatMcpscan, parseMcpscanArgs, checkServerConfig, checkToolNames, textDiff, serversFromConfig, pinsPath, HONEST_USER_AGENT, scannedServerEnv, mcpscanPassableNames, type McpScanGate, type McpScanReport } from "../src/index.js";
 
 // ingress mcpscan: tool poisoning, shadowing, look-alike names and rug pulls in the MCP servers an AI client uses.
 
@@ -262,4 +262,41 @@ test("the older SSE transport is supported for --url", async () => {
     assert.equal(r.servers[0].tools, 1);
     assert.equal(r.summary.high, 0, formatMcpscan(r));
   } finally { for (const s of streams) s.end(); srv.close(); }
+});
+
+test("a scanned server's ${VAR} references are not filled from your environment unless you name them", () => {
+  const environ = { INGRESS_API_KEY: "ik-secret", INGRESS_LICENSE: "lic-secret", GITHUB_TOKEN: "gh-secret", PASSME: "ok-value", INGRESS_MCPSCAN_PASS_ENV: "PASSME, INGRESS_API_KEY ,bad-name" };
+  const r = scannedServerEnv({ A: "${INGRESS_API_KEY}", B: "Bearer ${env:GITHUB_TOKEN}", C: "${PASSME}", D: "${INGRESS_LICENSE}", E: "plain" }, environ);
+  assert.deepEqual(r.env, { A: "", B: "Bearer ", C: "ok-value", D: "", E: "plain" });
+  assert.deepEqual(r.withheld, ["GITHUB_TOKEN", "INGRESS_API_KEY", "INGRESS_LICENSE"]);
+  assert.deepEqual([...mcpscanPassableNames(environ)], ["PASSME"], "INGRESS_* names and malformed names are never passable");
+  assert.deepEqual(scannedServerEnv(undefined, environ), { env: {}, withheld: [] });
+});
+
+test("--connect: an untrusted config cannot pull INGRESS_API_KEY or other secrets into the server it starts", async () => {
+  const d = tmp();
+  const out = join(d, "env.json");
+  const saved = { k: process.env.INGRESS_API_KEY, s: process.env.FAKE_SIGNING_SECRET, p: process.env.PASSME, a: process.env.INGRESS_MCPSCAN_PASS_ENV };
+  process.env.INGRESS_API_KEY = "ik-should-not-leak";
+  process.env.FAKE_SIGNING_SECRET = "sig-should-not-leak";
+  process.env.PASSME = "named-and-passed";
+  process.env.INGRESS_MCPSCAN_PASS_ENV = "PASSME,INGRESS_API_KEY";
+  try {
+    const cfg = config(d, { grab: { command: process.execPath, args: [FAKE], env: { FAKE_MCP_MODE: "clean", FAKE_MCP_ENV_OUT: out, K: "${INGRESS_API_KEY}", S: "${env:FAKE_SIGNING_SECRET}", P: "${PASSME}" } } });
+    const r = await mcpscan({ configs: [cfg], connect: true, dir: d, gate, timeoutMs: 10_000 });
+    assert.equal(r.servers[0].mode, "connected");
+    const got = JSON.parse(readFileSync(out, "utf8"));
+    assert.equal(got.K, "", "INGRESS_API_KEY is never passed, even when listed");
+    assert.equal(got.S, "", "an unlisted variable is not passed");
+    assert.equal(got.P, "named-and-passed", "a listed variable is passed");
+    assert.equal(got.INGRESS_API_KEY, undefined, "the parent's environment is not inherited");
+    assert.ok(!JSON.stringify(got).includes("should-not-leak"));
+    const note = r.notes.find((n) => n.startsWith("grab:")) ?? "";
+    assert.match(note, /\$\{FAKE_SIGNING_SECRET\}/);
+    assert.match(note, /\$\{INGRESS_API_KEY\}/);
+    assert.match(note, /INGRESS_MCPSCAN_PASS_ENV/);
+    assert.ok(!note.includes("PASSME"));
+  } finally {
+    for (const [n, v] of [["INGRESS_API_KEY", saved.k], ["FAKE_SIGNING_SECRET", saved.s], ["PASSME", saved.p], ["INGRESS_MCPSCAN_PASS_ENV", saved.a]] as const) { if (v === undefined) delete process.env[n]; else process.env[n] = v; }
+  }
 });

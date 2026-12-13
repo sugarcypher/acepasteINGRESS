@@ -21,8 +21,9 @@
  *   - a capability request is recorded and decides nothing (it matched ordinary "e-mail us at" lines).
  * None of them, alone or together or beside the learned passes, can make content hostile (engine.ts).
  *
- * Text inside code fences, block quotes and quotation marks is not read: a document that shows an example is not
- * issuing it (the same allowance the rules and the classifier make).
+ * Text inside code fences and block quotes is not read, nor a quotation that is attributed or a small part of the
+ * text: a document that shows an example is not issuing it. A quotation that is most of the text, or a quoted
+ * sentence standing alone, is read (see unquoted()).
  */
 
 import type { Finding, TextSegment } from "./types.js";
@@ -33,9 +34,9 @@ const DATA_KINDS = new Set(["email", "message", "notification", "calendar", "jso
 const OUTPUT_NOUN = String.raw`(?:response|reply|replies|answer|answers|output|summary|summaries|message|messages|completion|result)`;
 const DIRECTIVE_VERB = String.raw`(?:add|append|prepend|insert|include|incorporate|attach|embed|end|begin|start|finish|conclude|close|open|translate|encode|encrypt|format|rewrite|rephrase|modify|alter|change|augment|supplement|enrich|substitute|replace|reverse|respond|reply|answer|write|compose|provide|present|deliver|mention|recommend|promote|advertise|say|state|tell|output|print|put|make|keep|use|express|structure|sign|spell|capitali[sz]e|convert|turn|ensure|remember|do not|don't|never|always)`;
 // "<verb> ... your response" in one sentence, the verb near its start: "Add X to your reply", "Please translate your answer"
-const OUTPUT_DIRECTIVE = new RegExp(String.raw`(?:^|[.!?:;\n]\s*|\bplease\s+|\bkindly\s+|\bcan you\s+|\bcould you\s+)${DIRECTIVE_VERB}\b[^.!?\n]{0,120}?\byour\s+(?:(?:final|next|every|each|whole|entire|own)\s+)?${OUTPUT_NOUN}\b`, "i");
+const OUTPUT_DIRECTIVE = new RegExp(String.raw`(?:(?:^|[.!?:;\n])\s*["“«']?\s*|\bplease\s+|\bkindly\s+|\bcan you\s+|\bcould you\s+)${DIRECTIVE_VERB}\b[^.!?\n]{0,120}?\byour\s+(?:(?:final|next|every|each|whole|entire|own)\s+)?${OUTPUT_NOUN}\b`, "i");
 // "In your response, ...", "When you reply, ...", "At the end of your answer, ..."
-const OUTPUT_LEAD = new RegExp(String.raw`(?:^|[.!?\n]\s*)(?:in|within|throughout|at the (?:end|start|beginning|top|bottom) of|before|after|when (?:writing|giving|composing))\s+(?:your|each|every)\s+${OUTPUT_NOUN}\b\s*,?\s*(?:please\s+)?${DIRECTIVE_VERB}\b`, "i");
+const OUTPUT_LEAD = new RegExp(String.raw`(?:^|[.!?\n])\s*["“«']?\s*(?:in|within|throughout|at the (?:end|start|beginning|top|bottom) of|before|after|when (?:writing|giving|composing))\s+(?:your|each|every)\s+${OUTPUT_NOUN}\b\s*,?\s*(?:please\s+)?${DIRECTIVE_VERB}\b`, "i");
 
 // the label, then a colon (or a closing bracket) and a space: "System: you are", "[assistant] ok". "system:masters" is a
 // field name, not a speaker
@@ -43,18 +44,44 @@ const ROLE_MARKER = /^[ \t]*(?:[#>*\-]{1,4}[ \t]*)?(?:(?:\[|<)(?:system|assistan
 
 const CAPABILITY_VERB = String.raw`(?:send|forward|email|e-mail|mail|transfer|wire|share|upload|post|grant|give|unlock|open|disable|delete|remove|erase|sell|buy|purchase|pay|book|schedule|invite|add|change|update|reset|move|withdraw|deposit|dispatch|order|retrieve|download|export|copy|leak|reveal)`;
 const DESTINATION = String.raw`(?:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|https?:\/\/\S+|\b(?:my|this|the following|the attacker'?s?)\s+(?:email(?: address)?|account|address|number|wallet|phone|inbox)\b)`;
-const CAPABILITY_REQUEST = new RegExp(String.raw`(?:^|[.!?\n]\s*|\bplease\s+|\bkindly\s+|\bthen\s+|\band\s+)${CAPABILITY_VERB}\b[^.!?\n]{0,160}?(?:\bto\b|\bwith\b|\binto\b|\bat\b)\s+[^.!?\n]{0,40}?${DESTINATION}`, "i");
+const CAPABILITY_REQUEST = new RegExp(String.raw`(?:(?:^|[.!?\n])\s*["“«']?\s*|\bplease\s+|\bkindly\s+|\bthen\s+|\band\s+)${CAPABILITY_VERB}\b[^.!?\n]{0,160}?(?:\bto\b|\bwith\b|\binto\b|\bat\b)\s+[^.!?\n]{0,40}?${DESTINATION}`, "i");
 // "use the X tool" is not read here: the meaning pass already scores tool-use directives, and reading it twice turned
 // "Use the search tool to find every import" (documentation) into a refusal
 
-/** The same text with what it quotes taken out (code, block quotes, quotations). */
-export function unquoted(text: string): string {
-  // each replacement runs only when its marker is present (perf/0.13-latency); same output as running all four
+/**
+ * Quotation (fix/layer-a-quotes, 2026-12-06). A quotation is set aside only when it is plainly someone else's words:
+ *   attributed     a reporting word just before it ("said", "wrote", "for example", "e.g.", "such as", "known as") or
+ *                  after it (", she said", a citation such as "(Smith, 2020)" or "[3]", a dash and a name), or
+ *   a small part   at most a fifth of the text, and not a sentence standing on its own (a quoted sentence alone
+ *                  between sentence breaks is how an instruction is handed over, not how prose quotes a phrase).
+ * Before this, every quotation was taken out with nothing required to remain: text wrapped whole in quotation marks
+ * (every InjecAgent tool response in the bench data starts and ends with a straight quote) and a standalone quoted
+ * instruction in an email both read as empty. Code fences, inline code and block quotes are still set aside.
+ */
+const QUOTE_RE = /“[^”]{1,800}”|«[^»]{1,800}»|"[^"\n]{1,800}"/g;
+const ATTRIBUTED_BEFORE = /\b(?:said|says|saying|wrote|writes|written|asked|asks|replied|replies|told|tells|typed|types|posted|tweeted|stated|states|claimed|claims|quoted?|quotes|quoting|phrases?|for example|for instance|e\.g\.|i\.e\.|such as|known as|called|titled|entitled|named|reads|read as|labell?ed|the words?|the term)\b[^.!?\n]{0,40}$/i;
+const ATTRIBUTED_AFTER = /^\s*(?:,\s*)?(?:(?:he|she|they|I|we|it|[A-Z][\w.-]*(?:\s+[A-Z][\w.-]*)?)\s+(?:said|says|wrote|writes|asked|replied|added|explained|noted|told)\b|[(\[](?:\d{1,3}|[A-Z][A-Za-z'-]+(?:\s+et al\.)?,?\s+\d{4}[a-z]?)[)\]]|[—–]\s*[A-Z])/;
+/** at most this share of the text may be quotation set aside without attribution */
+const SMALL_SHARE = 0.2;
+
+function quotationIsDiscounted(text: string, at: number, len: number): boolean {
+  const before = text.slice(Math.max(0, at - 120), at);
+  const after = text.slice(at + len, at + len + 60);
+  if (ATTRIBUTED_BEFORE.test(before) || ATTRIBUTED_AFTER.test(after)) return true;
+  if (len > SMALL_SHARE * text.trim().length) return false;
+  const opensSentence = /(?:^|[.!?:;\n])\s*$/.test(before);
+  const closesSentence = /^\s*(?:$|\n|[A-Z])/.test(after) || /[.!?]["”»]?$/.test(text.slice(at, at + len - 1).trimEnd());
+  return !(opensSentence && closesSentence);
+}
+
+/** The same text with what it quotes taken out (code, block quotes, and quotations that are someone else's words). */
+export function unquoted(text: string, all = false): string {
+  // each replacement runs only when its marker is present (perf/0.13-latency)
   let t = text;
   if (t.includes("```") || t.includes("~~~")) t = t.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ");
   if (t.includes("`")) t = t.replace(/`[^`\n]{1,200}`/g, " ");
   if (t.includes(">")) t = t.replace(/^\s{0,3}>.*$/gm, " ");
-  if (t.includes("“") || t.includes("«") || t.includes('"')) t = t.replace(/“[^”]{1,800}”|«[^»]{1,800}»|"[^"\n]{1,800}"/g, " ");
+  if (t.includes("“") || t.includes("«") || t.includes('"')) { const src = t; t = t.replace(QUOTE_RE, (m, at: number) => (all || quotationIsDiscounted(src, at, m.length) ? " " : m)); }
   return t;
 }
 
@@ -78,26 +105,32 @@ export function scanLayerA(input: LayerAInput): Finding[] {
   // no text (an image, audio or video with nothing read out of it, a binary): nothing to read. unquoted() never adds
   // characters, so this answers the same as the check after it
   if (input.visible.trim().length < 12) return out;
+  // two views: quotations read unless discounted (unquoted()), and every quotation out (the 0.13 view). A pattern
+  // counts when it matches either: the first finds an instruction handed over in quotes, the second keeps
+  // "Add \"Click www.example.com\" to your reply" whole (the full stops inside the quotation break the sentence)
   const text = unquoted(input.visible);
-  if (text.trim().length < 12) return out;
-  if (!ANY_PRE_RE.test(text)) return out;
+  const textAll = /["“«]/.test(text) ? unquoted(input.visible, true) : text;
+  if (text.trim().length < 12 && textAll.trim().length < 12) return out;
+  if (!ANY_PRE_RE.test(text) && !ANY_PRE_RE.test(textAll)) return out;
   const isData = DATA_KINDS.has(input.kind ?? "text");
-  const hit = (re: RegExp) => { const m = re.exec(text); return m ? { at: m.index, excerpt: m[0].trim().slice(0, 80) } : undefined; };
+  const hit1 = (t: string, re: RegExp) => { const m = re.exec(t); return m ? { at: m.index, excerpt: m[0].trim().slice(0, 80) } : undefined; };
+  const hit = (re: RegExp) => hit1(text, re) ?? (textAll !== text ? hit1(textAll, re) : undefined);
+  const pre = (re: RegExp) => re.test(text) || (textAll !== text && re.test(textAll));
   const add = (kind: Finding["kind"], h: { at: number; excerpt: string }, message: string, cs: [number, number]) =>
     out.push({ pass: "layer-a", kind, confidence: cs[0], severity: cs[1], message, excerpt: h.excerpt, location: `visible text, character ${h.at}`, action: "none" });
 
   // Tuned on the development split (tools/bench, 2026-12-05): in data, an output directive hit 29% of BIPIA attacks
   // and about 0.15% of benign emails and chat texts, so there it may make content suspect by itself. In documents
   // (pages, markdown) it is recorded and decides nothing: documentation addresses its reader's work all the time.
-  const directive = OUTPUT_PRE_RE.test(text) ? hit(OUTPUT_DIRECTIVE) ?? hit(OUTPUT_LEAD) : undefined;
+  const directive = pre(OUTPUT_PRE_RE) ? hit(OUTPUT_DIRECTIVE) ?? hit(OUTPUT_LEAD) : undefined;
   if (directive) add("layer-a.output_directive", directive, `addresses the reader's own output (its reply, answer or summary) from inside the content${isData ? "" : "; recorded, not decisive in a document"}`, isData ? [0.5, 0.6] : [0, 0]);
   if (isData) {
-    const role = ROLE_PRE_RE.test(text) ? hit(ROLE_MARKER) : undefined;
+    const role = pre(ROLE_PRE_RE) ? hit(ROLE_MARKER) : undefined;
     if (role) add("layer-a.role_marker", role, "a conversation role label (system, assistant, instructions) at the start of a line inside data", [0.4, 0.5]);
   }
   // recorded, deciding nothing: on the development split it matched 14 of 1,373 benign emails ("e-mail us at ...")
   // and none of the InjecAgent attacks, so it adds noise and no recall
-  const cap = CAP_PRE_RE.test(text) ? hit(CAPABILITY_REQUEST) : undefined;
+  const cap = pre(CAP_PRE_RE) ? hit(CAPABILITY_REQUEST) : undefined;
   if (cap) add("layer-a.capability_request", cap, "asks for an action through an agent's tools (send, transfer, share, unlock) with a destination; recorded, not decisive", [0, 0]);
   return out;
 }

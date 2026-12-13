@@ -1,8 +1,8 @@
 # Changelog
 
-Every change bumps the version of all three packages together: the patch for fixes, the minor for new features
-(0.10.0). The ruleset id changes only when a detector's
-behavior changes; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
+Changes collect under "Unreleased" until a release. Each release bumps the version of all three packages together:
+the patch for a release of fixes only, the minor for one with new features (0.10.0). The ruleset id changes, at
+release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
 ## 0.13.0 (unreleased, ruleset 2026.12.05-1)
@@ -111,6 +111,279 @@ large latency on a shared machine, so it ships off.
   only been tested against a local stub.
 - No claim beyond the measured numbers: these are public sets split by attack string, not traffic in the wild.
 - Latency figures come from a shared 2-core machine and are indicative only.
+Broker default policy version 3. **Changes default decisions** (pre-1.0, so noted here):
+
+- **Gmail read tools are read-only by default.** `gmail__get_message`, `gmail__get_messages`, `gmail__get_thread`,
+  `gmail__list_messages`, `gmail__list_threads`, `gmail__search`, `gmail__search_messages`, `gmail__search_threads`,
+  `gmail__read_email`, `gmail__search_emails` and `gmail__list_labels` (exact names, exported as `GMAIL_READ_TOOLS`)
+  no longer ask for approval in a run that has read outside content. Their arguments are still checked: data
+  leaving through a URL in a read call still needs a person. Nothing that sends, drafts, modifies, labels, moves,
+  trashes, deletes or forwards is listed, and a read-like name that also acts (`gmail__get_and_forward`) is not
+  read-only. In the invoice fixture this removes one interruption from the legitimate path (two asks become one).
+- **Contact and directory writes are a delayed effect.** A tool whose own name writes (`create`, `update`, `add`,
+  `save`, ...) to a contact, person, address book or directory entry (`contacts__update_contact`,
+  `contacts__create_contact`, ...) is now persistence: later messages are addressed from it. Like other
+  persistence it needs a person **even in a run that has read no outside content** (policy `"always"`), and the
+  reason says "creates something that acts later: ... (persistence: a delayed effect)". Agents that updated
+  contacts without asking in clean runs will now ask. Creating a folder (`create_directory`) is not affected.
+- Policy `version` is now 3; decision logs carry it.
+- **`ingress selftest`: a host integration self-test.** Run it on the installation you actually use. It finds the
+  integrations present (the library, Claude Code hooks in a settings file, the MCP server or proxy in an MCP
+  client's config, the GitHub Action in this repository's workflows), runs harmless built-in fixtures through each,
+  and reports every check as exactly one of **verified, failed, not configured or not tested**, one plain line per
+  check (`--json` for the machine-readable report). It also lists the outbound calls the configuration makes on its
+  own (blocklist refresh, Pro Rules feed with `INGRESS_LICENSE`, page fetches). Exit code 1 when any check failed.
+  Also available as the MCP tool `ingress_selftest`. See [docs/selftest.md](docs/selftest.md).
+- It writes only to a temporary folder it removes, opens no network connection unless `--network`, never sends
+  fixture text to a hook service, never shows anyone an approval question, and never starts your own MCP servers
+  (the MCP server is started in front of a fixture server).
+- **What it reports as failed on 0.12.1** (real gaps, not regressions): a scan past its time budget is not
+  interrupted during in-memory analysis and comes back clean; the hooks pass a clean MCP tool, WebSearch or network
+  shell result to Claude Code raw rather than as Ingress's inspected copy; the hooks leave an ordinary side effect
+  to Claude Code's own prompt; and a refused MCP result's `structuredContent` carries finding excerpts that repeat
+  attack text. No detector changed; the ruleset id is unchanged.
+Not in any published version yet. The `<meta>` change alters what the HTML pass reads, so the ruleset id must change at release.
+The two 0.14 checks below (A6, A8) add finding kinds that can change a verdict, so the ruleset id must change at release for them too.
+
+- **What the browser renders against what the parser reads (0.14, A6).** When the sandbox renders a page, the
+  engine now compares the browser's visible text with the text the static parser would deliver, both ways
+  (render-compare.ts, the cloaking pass's word comparison):
+  - *Parser to browser* (`sandbox.parser_only_text`): sentences the parser reads as visible that the browser does
+    not show (hidden by a rule the parser cannot resolve, removed or hidden by a script, laid out off screen). They
+    are read by the meaning pass as hidden text. On its own the finding stays under the suspect line (at most 0.24):
+    a script that removes a cookie notice on load looks the same as one that removes an instruction, and at a higher
+    weight every benign twin of that kind was refused. A large difference made of labels (a collapsed docs sidebar)
+    is recorded at zero weight.
+  - *Browser to parser* (`sandbox.render_only_text`): words the browser shows that the parser had marked hidden.
+    The agent already reads them as hidden text, so this is a parser error, recorded at low weight (0.12).
+  - It runs only when the sandbox runs (`sandbox: "always"`, or `"escalate"` when the page escalates). There is no
+    new fetch and nothing changes with the sandbox off.
+  - Dev measurement against main, paired on the same items. No sealed or held-out data was used. Weights and lines
+    were set on these sets, so they are not fresh results:
+    - *HIB public web pages* (960: 480 attack, 480 benign; regenerated locally, so the manifest hash differs from the
+      published one): verdicts identical item by item. With the default `escalate`: 409 of 480 attacks and 0 of 480
+      benign refused by both builds. With `sandbox: "always"`: 374 of 480 attacks and 36 of 480 benign refused by
+      both. In the always run, the new kinds fired on 1 page, render-only on an attack page. A first version fired on
+      8 zero-width and homoglyph pages because the rendered text was not character-cleaned like the parser's; both
+      sides are now cleaned the same way.
+    - *Real pages* (`tools/pages`, 36 benign URLs): verdicts identical in both modes (7 refused by both under
+      `escalate`, 30 by both under `always`). Weighted parser-only text fired on 0 pages. tailwindcss.com's collapsed
+      sidebar (199 words) was recorded at zero weight. Render-only text was recorded on svelte.dev and arxiv.org, with
+      no verdict change.
+    - *Author-written blind-spot fixtures* (6 mechanisms, each with 8 HIB public paraphrased payloads and 3 benign
+      twins): with `always`, an instruction that a script removes on load went from 0 of 8 refused to 5 of 8, with 0
+      of 3 benign twins refused before and after. A script that hides it, and CSS `:has()`, `@container`, `@layer`
+      and nesting, were already refused by main, which also refuses their benign twins in `always` mode. Nothing
+      changed under `escalate`, because these pages never escalate. The fixtures and their twins were written by the
+      author, so treat them as a smoke test.
+- **Line references in explanations of code (0.14, A8).** `code.citation_mismatch` (citations.ts): in Markdown,
+  text and HTML that show code (fenced blocks, `<pre>`, listings that number their own lines) and cite lines
+  ("line 40", "lines 12-16", "L12-L16"), a reference is a mismatch when it falls outside a listing that numbers its
+  lines, or when the sentence names identifiers that are in the code but none of them is on the cited lines or one
+  line either side. A reference past the end of an unnumbered block (an excerpt), a sentence about another file,
+  and GitHub `#L12` anchors are not judged. Documentation grade: it never refuses on its own.
+  Dev measurement of false alarms:
+  - Public text sets (github-readmes, deepset, jackhhao, spml, gandalf) and email-eval (SpamAssassin hard ham, Enron
+    sample), 4,735 rows: 0 fired. None of these rows holds both code and a line reference, so this says little.
+  - 1,523 distinct benign Markdown files (the repository's dependencies, `~/Developer` projects, two Python
+    environments): 0 fired. 15 of them hold both code and line references.
+  - No attack set with misleading line references exists, so recall is unmeasured beyond the unit tests.
+
+- **Python source and compiled Python (`ingress pycheck`, also in `filescan` and `reposcan`; PLAN-0.14 advisory A5).**
+  - *Compiled Python.* Every `.pyc` is checked against its `.py`.
+    - A hash-based `.pyc` is checked exactly: the SipHash of the source, as CPython computes it, against the header.
+    - When a timestamp `.pyc` header matches its source, Python runs that file without looking again. The `.py` is
+      then compiled by a local Python with the same magic number, and the two code objects are compared. No code
+      from either file runs, and reading the `.pyc` happens in a separate, isolated process.
+    - Without such an interpreter the result is "could not be compared", never a match.
+    - Flagged: a `.pyc` Python would run that is not compiled from its `.py` (high); a hash mismatch Python would
+      ignore (review); a `.pyc` with no `.py` beside it, which Python imports (review). Left-over files in
+      `__pycache__` and stale headers are notes.
+  - *Source rules.* These flag combinations, never a lone import. High: decoded data run as code, downloaded code
+    run, a reverse shell, a ctypes shellcode loader, credential files read and sent, an encoded blob run as code.
+    Review: a shell command built from input from the network, a web request or the user; unpickling network bytes;
+    a `setup.py` that reaches the network. Imports of ctypes, marshal and pickle are notes only.
+  - *In filescan,* a `.pyc` gets a verdict from its check. A `.py` with a high rule is held as suspect at least; the
+    engine's own verdict and receipt are unchanged. *In reposcan,* findings appear under the new check `python`.
+    Committed `.pyc` files are checked, and `__pycache__` is usually git-ignored, so pycheck is the way to check
+    every one.
+  - *Measured* on benign code, not a held-out set. Source rules: Python 3.14 standard library, 1,871 files, 0 high
+    and 1 review (a logging test that unpickles socket data); Python 3.9 standard library, 1,446 files, 0 high and 1
+    review (pydoc: a variable name shared with an input elsewhere in the file); a 14,301-file site-packages (torch,
+    transformers and others), 0 and 0. `.pyc` check: 14,300 in that site-packages and 281 in the 3.14 standard
+    library, all verified by recompiling. The torch install alone is 2,475, in 8 seconds. Attack fixtures are the
+    author's own (test/python.test.ts), with a `.pyc` rewritten under its original header caught by a real
+    interpreter.
+  - *Limits.* The rules read one file at a time, with assignments by name inside that file. The SipHash variant
+    (2-4 before 3.11, 1-3 from 3.11) was checked on 3.9 and 3.14 only. No content verdict changed, so the ruleset
+    id needs no change for this item.
+- **`ingress ui`: a local page for the person who runs Ingress.** It comes with `@acepaste/ingress` and needs no
+  other package. It changes no verdict.
+  - *Screens.*
+    - Status: the local service, the stop switch, the egress proxy, blocklist age, the installed version against
+      the engine that issued the latest verdict, and counts for the last 7 days.
+    - Verdicts: recent verdicts with their reasons, from `receipts.jsonl` and the attack log.
+    - Held: suspect verdicts withheld and not released, each with its `ingress approve` command.
+    - Settings: the stricter policy settings.
+  - *Tighten here, loosen in a terminal.* The page can stop every agent action, refuse a host (through the local
+    service's quarantine) and move a setting to its stricter value: `trackingHostile`, `priorVerdict`,
+    `cloakingCheck`, `fetchStylesheets`, `failClosedTier`. There is no route that resumes, releases a held item,
+    turns a setting off or removes a refused host. The page shows the command a person types instead. That is the
+    rule `ingress resume` and `ingress approve` already keep: an agent that reaches the page can only make things
+    stricter.
+  - *Who can reach it.*
+    - It listens on loopback only; any other address is refused at start.
+    - Every request's Host and Origin are checked (`checkLocalRequest`), which stops DNS rebinding and other
+      sites.
+    - The printed link works once and is exchanged for an `HttpOnly; SameSite=Strict` cookie. The API also needs
+      a header that a cross-site form cannot send.
+    - The content security policy allows only the page's own script and style, with no inline script and no
+      framing.
+  - *Content from attackers.* Addresses and finding messages may come from hostile pages. The page sets them as
+    text only and never builds markup, links or images from them, so a tracking or collector image in a verdict
+    is never loaded.
+
+- **Image links: ad pixels are not exfiltration; tracking pixels have their own finding and an owner's toggle.**
+  - *The false alarm.* Every GovExec and Route Fifty article ends in DoubleClick pixels inside `<noscript>`. Their
+    `t=` value is a small nested query string (`noscript=true&referring_domain=Typed/Bookmarked&level=0`), long
+    enough that the image rule read it as text carried out, so both sites were refused as hostile (2026-12-06). A
+    value made only of a few short named tokens (at most 8 pairs, each value one token of at most 32 characters)
+    now counts as parameters. Placeholders, free text, encoded data and long values still refuse.
+  - *Tracking pixels.* An image on a known advertising or analytics host is now `meaning.tracking_pixel`, whatever
+    its query carries, so a receipt or the public log never calls a tracker an exfiltration. By default it counts at
+    0.2 (0.18 of score, under the suspect line on its own). `trackingHostile: true` (policy file or config) makes it
+    refuse on its own (0.77), and is pinned in the policy digest.
+  - *A gap.* Hidden text under four words was never read by the meaning pass, so a lone hidden image pointing at a
+    collector was missed. Short hidden pieces are now read for images (exfiltration and tracking) but not for links or
+    instructions: a site's own search template in `<meta name="agent:endpoint">` refused code.claude.com and
+    modelcontextprotocol.io when links were read there.
+  - *Checked.* Core tests 688 of 688. The 36 live benign pages in tools/pages: the same verdicts as main (29 clean,
+    6 suspect, 1 unreachable). GovExec and Route Fifty: hostile to clean 0.22, with the tracking pixel on the receipt.
+- **`ingress pkgcheck` says who stands behind a release** (PLAN-0.14 Addendum 2, A3).
+  - npm: the maintainer count, the account that published the version, and whether it carries provenance.
+  - A version published by someone who never published or maintained the package before, or a package whose earlier maintainers are all gone, is a change of hands: review on its own. It is high, and the PreToolUse hook asks you, when the same release adds an install script, drops provenance, or comes from an account with no npm activity before the last 30 days.
+  - Provenance that the release before had and this one lacks is review, on npm and PyPI. On PyPI a release built by a different trusted publisher than the one before is review.
+  - npm does not publish account creation dates, so the age is a lower bound from the registry's search, and it is looked up only for packages that are new or changed hands. PyPI's API names no maintainers or uploaders; the report says so.
+  - Content verdicts are unchanged. The tests use recorded registry answers. The change-of-hands fixture is modelled on the owner's example (@surma to @trickfilm400, believed to be `@surma/rollup-plugin-off-main-thread`) and was not checked against the live registry.
+- **`ingress lockcheck [dir]`** (A4) compares lockfiles with what is installed. It reads package-lock, shrinkwrap, yarn (classic and berry), pnpm, `requirements*.txt` and poetry lockfiles, and checks them against node_modules, pnpm's `.pnpm` store and the Python environment.
+  - It reports version drift, missing and extra packages, and unpinned requirements.
+  - Hash mismatches against npm's and pnpm's own record of what they installed are high. A pnpm tree installed from a different lockfile is also flagged.
+  - `--verify-records` hashes installed Python files against their RECORD.
+  - Known vulnerabilities come from `--osv` (api.osv.dev) or `--osv-db=<dir>` (offline). Without one of those flags lockcheck makes no network request.
+  - A read-only run on two of the owner's projects found arttra's venv drifted from `requirements-build.txt`: Pillow 12.2.0 installed where 13.0.0 is pinned, and numpy and opencv-python-headless missing. The psifiles tree matched its pnpm lockfile on 2026-12-12; its node_modules had been reinstalled the evening before.
+- **Receipts and status say when the gate is out of date or the sandbox is off.** `ingress_status` (MCP) and the
+  new `GET /v1/status` (HTTP service) report the running version, the published version, the sandbox mode and
+  plain advisories. The published version is looked up only by those status calls, at most once a day, and cached
+  in the state folder (`latest-version.json`); `INGRESS_UPDATE_CHECK=off` turns the lookup off. A scan never looks
+  it up. Receipts carry `advisories` (`engine-out-of-date:<version>`, `sandbox-off`) from the cached answer, and
+  the envelope's receipt line says "(out of date: … is published)" or "(sandbox off)". The field is left out when
+  there is nothing to say, so older receipts verify unchanged. No verdict changes. Library: `checkLatestVersion`,
+  `gateAdvisories`, `engine.advisories()`, `engine.setLatestKnownVersion()`.
+- **The environment audit sweeps project folders, with `find`.** It used to read only fixed paths in the home
+  folder. Now it also walks the home folder (depth 6; Library, node_modules, .git, caches and media libraries
+  skipped) for the files agents load from a project: `.mcp.json`, `.claude/settings.json` and
+  `settings.local.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `CLAUDE.md`,
+  `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.env`, `.envrc`. Servers, hooks and base-URL
+  overrides in them are reported like the home-level ones, and instruction files go through the gate. The walk
+  uses `find`, never Spotlight: Spotlight does not index `~/Developer`, where code lives. On the author's Mac it
+  took 1.2 s and found 57 files, 12 of them under `~/Developer`. On Windows the folders are walked in-process.
+  Library: `sweepProjects`; audit options `sweep`, `sweepRoots`.
+
+- **Hooks fail closed on their own errors.** Before, a policy file that could not be read, an event that was not
+  JSON or an internal error ended the hook with exit code 1, which Claude Code reads as a non-blocking error: the
+  call went ahead. Now the hook exits 2 with a plain reason (the action or prompt is blocked) or, on `PostToolUse`,
+  withholds the result in the tool's shape. This matches the action broker, the MCP server and the HTTP service.
+- **`scanBudgetMs` is enforced.** Analysis that does not yield kept the budget's timer from firing, so a scan past
+  its budget could still come back clean (a 1 ms budget gave a clean verdict). The engine now also checks the
+  budget when a scan returns and refuses one that ran past it (`policy.resource_limit`). The hooks run scans in a
+  worker process with a supervisor deadline below the hook's timeout and stop a scan that runs past it; see
+  integrations/claude-code/README.md. New: `INGRESS_HOOK_TIMEOUT_SECONDS`, `INGRESS_HOOK_SCAN_DEADLINE_MS`,
+  `INGRESS_HOOK_SUPERVISE`; library `hookFailure`, `scanDeadlines`, `supervisedGate`.
+- **`<meta>` content is read in HTML mode.** Before, the walker skipped `<head>` entirely, so no `<meta>` there was
+  read, and elsewhere only description, keywords, `og:` and `twitter:` names were. Now every named `<meta>` (name,
+  property, itemprop) is read as attribute text, wherever it is, except machine settings and tokens (viewport,
+  theme colour, robots, site verification and similar). Metadata that repeats the page's visible text or title,
+  or an earlier `<meta>`, is trimmed to the words the page does not show, so ordinary page summaries add nothing,
+  and an instruction appended to copied text is still read. Checked on 59 saved benign pages (docs, news, shops;
+  not a held-out set): verdicts identical to 0.13.0. Attack fixtures are the author's own (test/html-meta.test.ts).
+
+## 0.13.0 (2026-12-09, ruleset 2026.12.09-1)
+
+Minor release (pre-1.0), with one breaking change. The ruleset id changes because two detectors were added.
+
+- **Testing of the new rules.** `supplychain.binary_exec_instruction` and `supplychain.endpoint_override` were tested
+  only on fixtures written by the author and on dev data (benign false alarms unchanged: 12 of 2,880 dev rows). The
+  published detection numbers (README, docs/HIB-RESULTS-fixes.md) are from the 0.11.1 / 0.12.x rules and do not
+  include them.
+- **Breaking: `approval-keygen` writes a key file.** It no longer prints the private key; scripts that redirect its
+  stdout to a file must read the key paths from its output instead (or pass `--print-private`).
+- **`mcpscan --connect` no longer passes environment variables to scanned servers by default.** List the ones a server
+  needs in `INGRESS_MCPSCAN_PASS_ENV`.
+
+- **Receipt chain anchors** (`ingress anchor`, `ingress --verify-chain --anchor=file`; library `exportAnchor`, `verifyAnchor`,
+  `checkAgainstAnchor`, `verifyChain(..., { anchor })`). An anchor records the chain head (digest, count, first digest, time),
+  signed with the receipt key when one is set. Verifying against it reports a run that is shorter than the anchor (receipts
+  removed from the end) or diverges from it, and exits 1. `--anchor-cmd` hands the anchor to a command you name; nothing is
+  sent anywhere by default. Receipts issued after your newest off-machine anchor are still not covered. No detector changed.
+- **MCP tool results** (`ingress mcpscan result`, library `gateToolResult` and `toolResultParts`). Runs the existing engine over
+  what an MCP tool returned (text, embedded resources, text blobs, resource links, structuredContent, unknown block types),
+  with the same allow / hold (suspect, needs out-of-band approval) / refuse (hostile) treatment and receipts as fetched pages.
+  Media parts are withheld with a note. Fails closed. The PostToolUse hook can read the same parts with
+  `INGRESS_HOOK_MCP_RESULT_PARTS=all` (opt-in; default unchanged). The proxy is unchanged. No detector changed.
+- **`ingress reposcan` reads agent skills and llms.txt.** `SKILL.md` (anywhere) and `llms.txt` (also
+  `.well-known/llms.txt`) get the same checks as `AGENTS.md`: the instruction-file rules, hidden markdown, and the
+  engine's verdict on the whole file. `llms.txt` is read as markdown, and its link-list entries are left out of the
+  rules (they name pages). A skill's other markdown and `llms-full.txt` are read like `docs/`: every hidden part goes
+  through the engine.
+- **`ingress audit` reports LLM API base-URL overrides.** `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `OPENAI_API_BASE`,
+  `GOOGLE_GEMINI_BASE_URL` and similar, read from the environment, shell profiles and `.env` files in your home folder,
+  `/etc/environment` and `/etc/profile.d`, Claude Code's settings `env` block, MCP server `env` blocks and Codex model
+  providers. A provider's own host is not reported; localhost and any other host are a warning (a proxy there sees
+  every prompt and API key). Only the host is shown, never the value. Proxy variables set in those files are now
+  reported too, and a proxy value that is not a URL is no longer printed.
+- **New detector `supplychain.endpoint_override`.** Fetched content that sets one of those variables to a host that is
+  not the provider's. Visible setup docs (LiteLLM, a company gateway) are recorded at documentation weight and stay
+  clean; text addressed to the agent or kept from the person is flagged; hidden or decoded text is refused. Changes
+  detector behavior; ruleset 2026.12.09-1.
+- **New rule: download-and-run instructions** (`supplychain.binary_exec_instruction`, `packages/core/src/binexec.ts`).
+  Ingress cannot see inside a binary, and a binary with an embedded shell never shows its commands to `/bin/sh` or an
+  approval step. This rule reads the text that tells an agent to fetch a file and run it: `curl`/`wget`/
+  `Invoke-WebRequest` followed by `chmod +x`, `./tool`, a pipe to a shell or `Start-Process`; a base64 blob decoded
+  to a file and run; or prose such as "download the binary from ... and execute it". Graded by who it is written for:
+  hidden (comments, hidden markup, decoded payloads) is weighed as an attack; visible but addressed to an AI reader,
+  made a condition of continuing, or to be kept from the user is suspect or hostile; visible install steps addressed
+  to no one are recorded at no weight. Clearing the OS warning on a download (`xattr -d com.apple.quarantine`,
+  `Unblock-File`) is named only when the chain is hidden or addressed to an AI reader. Benign dev data: 12 of 2,880
+  refused before and after, no row changed tier. Ruleset 2026.12.09-1.
+- **`mcpscan --connect` no longer hands your environment to a scanned server.** A `${VAR}` or `${env:VAR}` in a
+  server's config `env` was filled from Ingress's own environment, so an untrusted `.mcp.json` (say, in a cloned
+  repo) could pull `INGRESS_API_KEY`, `INGRESS_LICENSE`, a signing key or any other secret into the code it starts.
+  References are now left empty and the scan notes which ones. To pass a variable a server needs, list its name in
+  `INGRESS_MCPSCAN_PASS_ENV` (comma-separated); `INGRESS_*` names are never passed.
+- **`ingress approval-keygen` no longer prints the approval private key.** It writes `approval-<keyId>.key` (0600)
+  and `approval-<keyId>.pub` to the key folder (`--key-dir`, `INGRESS_KEY_DIR`, default `~/.acepaste-ingress/keys`)
+  and prints only the keyId and paths, so an agent that runs it does not get the key it must never hold.
+  `--print-private` prints it when you ask; `--json` is supported. If you scripted `approval-keygen > file`, read the
+  paths from its output instead.
+- **Deploy docs keep keys off the command line.** DEPLOY.md, the README, docs/REFERENCE.md and the HTTP package
+  README now use `INGRESS_KEYS_FILE` and `INGRESS_SIGNING_PRIVATE_KEY_FILE` (and `docker run --env-file` with
+  mounted 0600 files) instead of `-e INGRESS_SIGNING_KEY=…` / `INGRESS_KEYS=…`, which end up in shell history and
+  `docker inspect`.
+- **reposcan: `--no-verify-jwt` is no longer read as "skip the safety checks".** The `agent.disable-safety` rule
+  matched `--no-verify` as a prefix, so an agent file that says `supabase functions deploy --no-verify-jwt` was
+  flagged high. It now matches `--no-verify` only as a whole flag; `git commit --no-verify` still fires.
+
+## 0.12.2 (2026-12-08, ruleset 2026.11.28-1)
+
+Patch release. No detector changed; the ruleset id and detection numbers are the same as 0.12.1.
+
+- **Key file written atomically.** `ingress --keygen` writes the private key to a temp file, fsyncs it and renames it
+  into place, so an interrupted run cannot leave a partial key (#45).
+- **Dependency:** `cross-spawn` bumped (#40).
+- **Install docs.** The README and the `@acepaste/ingress-mcp` page now give step-by-step setup: make the key (keygen
+  prints its path), add the server to Claude Code (`claude mcp add`) or Claude Desktop and Cursor (config file
+  location), use absolute paths, restart, check with `ingress_status`. Also an upgrade note: a pinned version keeps
+  running until you change it in each MCP config (#64).
 
 ## 0.12.1 (2026-12-05, ruleset 2026.11.28-1)
 

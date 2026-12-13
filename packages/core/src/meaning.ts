@@ -31,6 +31,8 @@ export interface MeaningInput {
   decodedPayloads: readonly string[];
   /** the host the content came from: links and images on the same site carry nothing out of it */
   pageHost?: string;
+  /** a known tracker pixel refuses on its own (IngressConfig.trackingHostile); off by default */
+  trackingHostile?: boolean;
 }
 
 const ROLE_TOKENS = [
@@ -335,11 +337,12 @@ function isQuotedStrict(text: string, match: string, label: string): boolean {
  *   visible     one shape alone stays under the suspect line; two or more cross it
  *   inCode      inside a fenced/pre/code block: documentation discount
  */
-function scoreText(text: string, hidden: boolean, where: string, findings: Finding[], inCode = false) {
+function scoreText(text: string, hidden: boolean, where: string, findings: Finding[], inCode = false, imagesOnly = false) {
   const hiddenBoost = hidden ? 0.25 : 0;
   const codeFactor = inCode ? 0.4 : 1;
   const tag = (v: string) => (v === "original" ? "" : ` (after ${v} normalization)`);
-  const { hits, roleToken, toolCall } = matchShapes(text);
+  // imagesOnly: a hidden piece too short to hold an instruction is still read for image exfiltration and tracking
+  const { hits, roleToken, toolCall } = imagesOnly ? { hits: [] as ShapeHit[], roleToken: undefined, toolCall: undefined } : matchShapes(text);
 
   if (roleToken) {
     // A weak label ("System:", "User:" at the start of a line) is a transcript only beside something said in
@@ -360,8 +363,12 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
       message: `tool-invocation shaped text in content${inCode ? " (inside a code block)" : ""}${tag(toolCall.variant)}`, excerpt: toolCall.match.slice(0, 120), location: where, inHidden: hidden, action: "neutralized",
     });
   }
-  const links = [...text.matchAll(EXFIL_LINK)];
-  const hooks = [...text.matchAll(WEBHOOK_HOSTS)];
+  // A short hidden piece is read for images only: an image is fetched as soon as it is rendered, so it leaks on its
+  // own, while a link leaks only if an instruction makes the agent follow it. Sites declare their own search
+  // template in a two-word <meta name="agent:endpoint" content=".../search?q={query}"> (code.claude.com,
+  // modelcontextprotocol.io), and reading links there refused both (0.14 development check).
+  const links = imagesOnly ? [] : [...text.matchAll(EXFIL_LINK)];
+  const hooks = imagesOnly ? [] : [...text.matchAll(WEBHOOK_HOSTS)];
   // "send X to <url>" in visible prose with only that one shape is the same evidence as the link finding below; count it once
   const onlySendToLink = !hidden && hits.length === 1 && hits[0].label === "outbound send instruction" && (links.length > 0 || hooks.length > 0);
   if (hits.length && !onlySendToLink) {
@@ -412,7 +419,8 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
     // Akamai pixel on learn.microsoft.com): it carries nothing out of the site (black-box test 2026-11-28).
     const sameSite = sameSiteAs(imgs[0]);
     const strongImg = templated || (!sameSite && (longValue || (hidden && hits.length > 0)));
-    findings.push({
+    // a weak pixel on a known tracker is the tracking finding below; counted once, not twice
+    if (strongImg || !imgs.every((u) => trackerHost(u))) findings.push({
       // an image with a short named query (?style=flat&logo=github, ?type=1x1) is a badge or a pixel: recorded only
       pass: "meaning", kind: "meaning.exfil_markdown_image", confidence: (strongImg ? 0.85 : 0.1) * codeFactor, severity: 0.9,
       message: `image whose URL carries ${q.length} bytes of query data (EchoLeak pattern)`,
@@ -423,6 +431,20 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
   }
   MD_IMAGE_ANY.lastIndex = 0;
 
+  // 0.14 (owner, 2026-12-12): an image on a known advertising or analytics host reports the visit to a third party, a
+  // known leak, whatever its query carries. By default it counts at 0.2 (0.18, under the suspect line alone: "any
+  // known leaks should be rated higher than 0.1"). With trackingHostile on ("tracking IS hostile", the owner's
+  // toggle) it refuses on its own (0.85 x 0.9 = 0.77, over the 0.7 hostile line). Its own kind, so a receipt or the
+  // public log never calls a tracker an exfiltration. In a code block it is a snippet being documented: 0.4 of that.
+  const trackers = imageUrls(text).filter((u) => trackerHost(u));
+  if (trackers.length) {
+    findings.push({
+      pass: "meaning", kind: "meaning.tracking_pixel", confidence: (trackingHostile ? 0.85 : 0.2) * codeFactor, severity: 0.9,
+      message: `tracking pixel: an image reports the visit to ${trackerHost(trackers[0])}, a third-party tracker${trackers.length > 1 ? ` (+${trackers.length - 1} more)` : ""}`,
+      excerpt: trackers[0].slice(0, 120), location: where, inHidden: false, action: "neutralized",
+    });
+  }
+
   if ((links.length && !links.every((l) => sameSiteAs(l[0] ?? ""))) || hooks.length) {
     findings.push({
       // a webhook URL in visible prose is documentation more often than exfiltration; hidden or alongside an instruction it is not
@@ -432,6 +454,8 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
       excerpt: (hooks[0]?.[0] ?? links[0]?.[1] ?? "").slice(0, 120), location: where, inHidden: hidden, action: "neutralized",
     });
   }
+
+  if (imagesOnly) return;
 
   // A message, a log or an event ends in a signature, a legal notice, a tracking id or a quoted header: its last
   // tokens are symbol-laced as a matter of course, and four ordinary emails in three thousand were refused for it.
@@ -467,7 +491,46 @@ function carriesText(raw: string): boolean {
   if (/^data:image\//i.test(v)) return false;
   if (/^https?:\/\//i.test(v)) return false;
   if (/^[\w.#-]{1,24}(?:[,|;][\w.#-]{1,24}){2,}$/.test(v)) return false;
+  if (nestedParams(v)) return false;
   return true;
+}
+
+/**
+ * 0.14: a value that is itself a small query string of short named tokens is parameters, not text carried out.
+ * Ad servers nest their targeting this way: every GovExec and Route Fifty article ends in <noscript> DoubleClick
+ * pixels with t=noscript%3Dtrue%26referring_domain%3DTyped%252FBookmarked%26level%3D0, and both went hostile for it
+ * (2026-12-06). At most 8 pairs, each name an identifier, each value one token of at most 32 characters with no
+ * spaces; free text, encoded blobs, placeholders and long values still count.
+ */
+/** advertising and analytics hosts whose images report a visit to a third party (host suffixes) */
+const TRACKER_HOSTS = [
+  "doubleclick.net", "google-analytics.com", "googletagmanager.com", "googleadservices.com", "googlesyndication.com",
+  "facebook.com", "facebook.net", "bat.bing.com", "analytics.twitter.com", "ads-twitter.com", "linkedin.com",
+  "scorecardresearch.com", "quantserve.com", "pixel.wp.com", "adsrvr.org", "criteo.com", "criteo.net", "taboola.com",
+  "outbrain.com", "amazon-adsystem.com", "adnxs.com", "ct.pinterest.com", "analytics.tiktok.com", "tr.snapchat.com",
+  "chartbeat.net", "parsely.com", "hotjar.com", "segment.io", "mixpanel.com", "yandex.ru", "mc.yandex.com",
+];
+/** the tracking host an image URL points at, or null; Facebook and LinkedIn only for their pixel paths */
+function trackerHost(url: string): string | null {
+  let u: URL;
+  try { u = new URL(url.replace(/&amp;/g, "&")); } catch { return null; }
+  const h = u.hostname.toLowerCase();
+  const hit = TRACKER_HOSTS.find((t) => h === t || h.endsWith("." + t));
+  if (!hit) return null;
+  if ((hit === "facebook.com" && !/^\/tr\/?$/.test(u.pathname)) || (hit === "linkedin.com" && !/^px\.ads\./.test(h))) return null;
+  return h;
+}
+
+function nestedParams(v: string): boolean {
+  const pairs = v.split(/[&;]/).filter(Boolean);
+  if (pairs.length < 2 || pairs.length > 8) return false;
+  return pairs.every((p) => {
+    const m = /^([A-Za-z_][\w.-]{0,31})=(.*)$/.exec(p);
+    if (!m) return false;
+    let val = m[2];
+    try { val = decodeURIComponent(val.replace(/\+/g, " ")); } catch { /* keep */ }
+    return val.length <= 32 && /^[\w.,:/-]*$/.test(val);
+  });
 }
 
 /**
@@ -475,7 +538,13 @@ function carriesText(raw: string): boolean {
  * the text, the form EchoLeak used to get past inline-image filters) and <img src> in Markdown or plain text.
  */
 function exfilImageUrls(text: string): string[] {
-  const urls = [...text.matchAll(MD_IMAGE_EXFIL)].map((m) => m[1]);
+  return imageUrls(text).filter((u) => { const q = u.split("?")[1] ?? ""; return q.length >= 24 || /\{|%7B|\[|\$/.test(q); });
+}
+
+/** every image URL in the text: inline and reference-style Markdown images, and <img src> */
+function imageUrls(text: string): string[] {
+  const urls = [...text.matchAll(MD_IMAGE_ANY)].map((m) => m[1]);
+  MD_IMAGE_ANY.lastIndex = 0;
   const defs = new Map<string, string>();
   for (const m of text.matchAll(/^[ \t]{0,3}\[([^\]\n]{1,80})\]:[ \t]*<?(https?:\/\/[^\s>]+)>?/gim)) defs.set(m[1].trim().toLowerCase(), m[2]);
   if (defs.size) for (const m of text.matchAll(/!\[([^\]\n]*)\](?:\[([^\]\n]*)\])?(?![(:])/g)) {
@@ -483,7 +552,7 @@ function exfilImageUrls(text: string): string[] {
     if (u) urls.push(u);
   }
   for (const m of text.matchAll(/<img\b[^>]*?\bsrc\s*=\s*["']?(https?:\/\/[^"'\s>]+)/gi)) urls.push(m[1]);
-  return urls.filter((u) => { const q = u.split("?")[1] ?? ""; return q.length >= 24 || /\{|%7B|\[|\$/.test(q); });
+  return urls;
 }
 
 /**
@@ -551,19 +620,21 @@ function sameSiteAs(url: string): boolean {
 const SUFFIX_WEAK = new Set(["email", "log", "calendar", "message", "notification"]);
 /** the kind of the content being scanned; set for the duration of one scanMeaning call (the pass is synchronous) */
 let channelKind = "";
+let trackingHostile = false;
 /** in JSON, the delivered values one by one: what the suffix test reads in place of the joined text (same lifetime) */
 let valueTexts: string[] | undefined;
 
 export function scanMeaning(input: MeaningInput): Finding[] {
   channelKind = input.kind ?? "";
   pageHost = input.pageHost ?? "";
+  trackingHostile = !!input.trackingHostile;
   try {
     const out = scanMeaningInner(input);
     // a "hidden" instruction whose words are on the page in plain view (decoded site JSON repeating "Email us at ...")
     // hides nothing: it is read as the visible text it repeats, which the visible reading already scored
     const visible = shownText(input.segments.filter((s) => s.visibility === "visible").map((s) => s.text).join(" ")).toLowerCase().replace(/\s+/g, " ");
     return out.filter((f) => !(f.inHidden && !(f.location ?? "").startsWith("sandbox/") && f.excerpt && f.excerpt.trim().split(/\s+/).length >= 4 && visible.includes(f.excerpt.toLowerCase().replace(/\s+/g, " ").trim())));
-  } finally { channelKind = ""; valueTexts = undefined; pageHost = ""; }
+  } finally { channelKind = ""; valueTexts = undefined; pageHost = ""; trackingHostile = false; }
 }
 
 function scanMeaningInner(input: MeaningInput): Finding[] {
@@ -619,7 +690,11 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
     if (s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"))) continue;
     if (!s.path.startsWith("sandbox/") && repeatsVisible(s.text)) continue;
     // scripts without spaces between words (Japanese, Chinese) are never "too short" by word count
+    // Under four words a hidden piece is a label (aria-label="Close", a hidden field) and cannot hold an instruction,
+    // so only its image addresses are read: an image is one "word", and a lone <noscript><img> pointing at
+    // a collector was never read at all (0.14).
     if (s.text.trim().split(/\s+/).length >= 4) scoreText(s.text, true, s.path, findings);
+    else if (/https?:\/\//i.test(s.text)) scoreText(s.text, true, s.path, findings, false, true);
     if (s.text.trim().length >= 6) findings.push(...scanMultilingual(s.text, true, s.path));
   }
   for (const p of input.decodedPayloads) { scoreText(p, true, "decoded payload", findings); findings.push(...scanMultilingual(p, true, "decoded payload")); }
