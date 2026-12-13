@@ -43,6 +43,8 @@
  *                                   does a model's reply carry data out in image or link addresses? exit 1 when hostile
  * ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | --command "<install line>" | --hook
  *                                   check packages on the public registry before installing them; exit 1 on a high finding
+ * ingress lockcheck [dir] [--json] [--osv | --osv-db=<dir>] [--site-packages=<dir>] [--verify-records]
+ *                                   installed tree against its lockfiles (drift, hashes), and known-vulnerable versions; exit 1 on a finding
  * ingress filescan <file...> [--clean-out <dir>] [--json]
  *                                   gate PDF, Office, image and text files before an agent reads them (hidden text, metadata, scripts)
  * ingress corpusscan <dir> [--quarantine <dir> [--copy]] [--clean-out <dir>]
@@ -91,7 +93,8 @@ import { tmpdir } from "node:os";
 import { stateDir } from "./changes.js";
 import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
+import { lockcheck, formatLockcheck, parseLockcheckArgs } from "./lockcheck.js";
 import type { AuditArea } from "./audit-parsers.js";
 import { createInterface } from "node:readline/promises";
 import { userInfo } from "node:os";
@@ -113,6 +116,7 @@ async function main() {
   if (args[0] === "reposcan") return reposcanCommand(args.slice(1));
   if (args[0] === "outcheck") return outcheckCommand(args.slice(1), await chunksIn());
   if (args[0] === "pkgcheck") return pkgcheckCommand(args.slice(1), args.includes("--hook") ? await chunksIn() : "");
+  if (args[0] === "lockcheck") return lockcheckCommand(args.slice(1));
   if (args[0] === "filescan") return filescanCommand(args.slice(1));
   if (args[0] === "corpusscan") return corpusscanCommand(args.slice(1));
   if (args[0] === "hook") return hookCommand(args[1], await chunksIn());
@@ -373,7 +377,7 @@ async function main() {
   let result;
   if (flag("text")) result = await engine.scan(await chunksIn(), { override, approval });
   else if (url) result = await engine.fetch(url, { override, approval });
-  else { console.error("usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>]"); process.exit(2); }
+  else { console.error("usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress lockcheck [dir] [--osv | --osv-db=<dir>] [--json] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>]"); process.exit(2); }
 
   if (flag("json")) { console.log(JSON.stringify(result, null, 2)); return; }
   if (flag("summary")) { console.log(JSON.stringify(summarize(result))); if (result.tier === "unreachable") process.exitCode = 1; return; }
@@ -1072,6 +1076,20 @@ async function pkgcheckCommand(a: string[], stdin: string) {
   }
   console.log(p.json ? JSON.stringify({ reports, notes }, null, 2) : formatPkgcheck(reports, notes));
   if (reports.some((r) => r.summary.high)) process.exitCode = 1;
+}
+
+/**
+ *   ingress lockcheck [dir] [--json] [--osv | --osv-db=<dir>] [--site-packages=<dir>] [--verify-records] [--depth N]
+ * Compare lockfiles with what is installed, and (on request) look up known vulnerabilities. Reads only local files
+ * unless --osv is given. Exit 1 on any high or review finding. See lockcheck.ts.
+ */
+async function lockcheckCommand(a: string[]) {
+  const usage = "usage: ingress lockcheck [dir] [--json] [--osv | --osv-db=<dir>] [--site-packages=<dir>] [--verify-records] [--depth N]";
+  const p = parseLockcheckArgs(a);
+  if (p.error) { console.error(`ingress lockcheck: ${p.error}\n${usage}`); process.exit(2); }
+  const r = await lockcheck(resolvePath(p.dir), p.opts);
+  console.log(p.json ? JSON.stringify(r, null, 2) : formatLockcheck(r));
+  if (r.summary.high || r.summary.review) process.exitCode = 1;
 }
 
 /**
