@@ -42,45 +42,80 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 **How it ships.** As an MCP server your agent uses instead of a raw fetch (`@acepaste/ingress-mcp`), as a CLI and library (`npx @acepaste/ingress`), and as an HTTP service you host yourself (`@acepaste/ingress-http`). It runs on your machine or your own server and sends no telemetry.
 
-**What it does not do.** It is not a full defense against prompt injection. It is built to catch what people can't see, so plainly visible injections mostly get through, and it misses some hidden techniques too. Use it alongside model-side defenses, and give your agent's tools only the access they actually need. It is pre-1.0, so interfaces may still change.
+**What it does not do.** It is not a full defense against prompt injection. It is built to catch what people can't see, so plainly visible injections mostly get through, and it misses some hidden techniques too. It only covers what is routed through it: if your agent also has a raw fetch or a shell, it can go around Ingress and the action broker. Use it alongside model-side defenses, and give your agent's tools only the access they actually need. It is pre-1.0, so interfaces may still change.
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.12.1: the 0.12.0 security release plus the optional Pro Rules subscription (detection unchanged from 0.11.1; see [CHANGELOG.md](CHANGELOG.md) for breaking changes in 0.12.0).
+Node.js 20 or newer. The current release is 0.12.2: the 0.12.0 security release, the optional Pro Rules subscription from 0.12.1, and a safer key-file write (detection unchanged from 0.11.1; see [CHANGELOG.md](CHANGELOG.md) for breaking changes in 0.12.0).
 
-**As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients):
+**As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients). Three steps:
 
-```json
-{
-  "mcpServers": {
-    "acepaste-ingress": {
-      "command": "npx",
-      "args": ["-y", "@acepaste/ingress-mcp@0.12.1"],
-      "env": {
-        "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/absolute/path/ingress-private.pem",
-        "INGRESS_SANDBOX": "off",
-        "INGRESS_LOG": "/absolute/path/acepaste-ingress.jsonl"
-      }
-    }
-  }
-}
+1. Make a signing key, once. It prints the full path of the private key; copy it.
+
+   ```bash
+   npx -y -p @acepaste/ingress@0.13.0 ingress --keygen
+   # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
+   ```
+
+   The key is created readable by you only (`chmod 600`). Ingress 0.12 refuses to start with a key other users can read. Without a key, receipts are hash-chained but not signed (leave `INGRESS_SIGNING_PRIVATE_KEY_FILE` out).
+
+2. Add the server to your client, using that key path. Paths must be absolute: write `/Users/you/...`, not `~/...`.
+
+   **Claude Code**, from a terminal:
+
+   ```bash
+   claude mcp add acepaste-ingress --scope user \
+     -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
+     -e INGRESS_SANDBOX=off \
+     -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
+     -- npx -y @acepaste/ingress-mcp@0.13.0
+   ```
+
+   **Claude Desktop, Cursor and others**: add this to the client's MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, opened from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has an `mcpServers` block, add the `acepaste-ingress` entry inside it rather than a second block.
+
+   ```json
+   {
+     "mcpServers": {
+       "acepaste-ingress": {
+         "command": "npx",
+         "args": ["-y", "@acepaste/ingress-mcp@0.13.0"],
+         "env": {
+           "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
+           "INGRESS_SANDBOX": "off",
+           "INGRESS_LOG": "/Users/you/.acepaste-ingress/acepaste-ingress.jsonl"
+         }
+       }
+     }
+   }
+   ```
+
+3. Quit and reopen the client (Claude Desktop: quit fully, not just close the window). In Claude Code, `claude mcp list` should show `acepaste-ingress` connected. Then ask the agent to run `ingress_status`.
+
+Your agent then reads the web through `ingress_fetch` and `ingress_scan`. If the server does not start, the client's MCP log shows why; the usual causes are a `~` in a path, a key file other users can read, or Node.js older than 20. Every MCP tool and environment variable: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-model-context-protocol-server).
+
+**Upgrading.** A pinned version (`@acepaste/ingress-mcp@0.9.30`) keeps running that version, even with `npx -y`. To upgrade, change the version in each MCP config, then restart the client. On macOS, for Claude Desktop and Claude Code:
+
+```bash
+perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.13.0#g' \
+  "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$HOME/.claude.json"
 ```
 
-Your agent then reads the web through `ingress_fetch` and `ingress_scan`. Make the signing key once with `npx -p @acepaste/ingress ingress --keygen`; without a key, receipts are hash-chained but not signed. Every MCP tool and environment variable: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-model-context-protocol-server).
+Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.13.0` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
 
 **From a terminal (CLI and library):**
 
 ```bash
-npx @acepaste/ingress https://example.com                 # check one page
-npx @acepaste/ingress show https://example.com --open     # what a person sees beside what the agent gets
+npx @acepaste/ingress https://acepaste.xyz/ingress/try/hidden.html            # a test page with one hidden instruction: refused
+npx @acepaste/ingress show https://acepaste.xyz/ingress/try/hidden.html --open  # what a person sees beside what the agent gets
 ```
 
-Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`. Library use: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-library-with-the-taint-guard).
+Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`. Library use: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-library-with-taint-tracking).
 
 **As an HTTP service you host:**
 
 ```bash
-PORT=8787 INGRESS_KEYS="key1:acme" npx @acepaste/ingress-http
+# keys.json (chmod 600): {"<a long random key>": {"name": "acme", "rpm": 60, "daily": 5000}}
+PORT=8787 INGRESS_KEYS_FILE=keys.json npx @acepaste/ingress-http
 ```
 
 Endpoints, keys, receipts storage and deployment: [docs/REFERENCE.md](docs/REFERENCE.md#as-the-metered-http-service) and [DEPLOY.md](DEPLOY.md).
@@ -88,13 +123,13 @@ Endpoints, keys, receipts storage and deployment: [docs/REFERENCE.md](docs/REFER
 ## How it works
 
 1. Your agent asks for a page through Ingress instead of fetching it directly.
-2. Ingress fetches the page twice, as an AI agent and as a normal browser, so a site can't show your agent something different, and compares what a person would see with what the model would get.
+2. Ingress fetches the page twice, as an AI agent and as a normal browser, and compares what a person would see with what the model would get. The two fetches catch sites that serve agents different content by user agent; cloaking by IP address, TLS fingerprint, timing or JavaScript can beat this check.
 3. Clean pages go through as visible text. Suspect pages are held until a person releases them. Hostile pages are refused and can't be overridden.
 4. Every verdict gets a hash-chained receipt (signed when a key is configured), and every refusal is written to a log file you own.
 
 ### What gets checked, and the verdict tiers
 
-Invisible Unicode (tag characters, zero-width characters, bidi overrides, look-alike letters), text hidden by CSS or coloured to match its background, and text tucked into attributes, comments, SVG or `srcdoc`. It also compares the page it gets as an AI agent with the page a browser gets, to catch sites that show agents something different. Credentials found in a page are redacted and never written to a log.
+Invisible Unicode (tag characters, zero-width characters, bidi overrides, look-alike letters), text hidden by CSS or coloured to match its background, and text tucked into attributes, comments, SVG or `srcdoc`. It also compares the page it gets as an AI agent with the page a browser gets, which catches sites that serve agents different content by user agent (not cloaking by IP address, TLS fingerprint, timing or JavaScript). Credentials found in a page are redacted and never written to a log.
 
 | Tier (decision) | Delivered to the model | Can it be released? |
 |---|---|---|
@@ -108,13 +143,32 @@ The passes behind this (acquire, policy, visibility, character, script, supply c
 
 ### Receipts, the action broker and quarantine
 
-- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so a deleted or edited entry shows. With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
+- **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so an edited entry, or one deleted from the middle, shows. Deleting the newest receipts (the tail) shows only against an anchor (since 0.13.0): `ingress anchor` writes the chain head (digest, count, time; signed when a key is set) for you to keep off the machine, and `ingress --verify-chain --anchor=anchor.json` reports a run that is shorter than it or diverges from it. Receipts issued after your newest off-machine anchor can still be deleted without a trace, and an anchor kept on the same machine proves nothing ([docs/REFERENCE.md](docs/REFERENCE.md#anchoring-the-chain-head)). With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). A signature only helps if the private key is kept off the machine being audited. Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
 - **The action broker** (in the MCP server): once a run has read outside content, tool calls with side effects need a person to approve that exact call. It only governs calls routed through it. Details and limits: [docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy).
 - **Quarantine:** block a host or URL and later fetches of it are refused; you also get every earlier receipt from that source.
 
+### New in 0.13.0
+
+Details: [CHANGELOG.md](CHANGELOG.md#0130-2026-12-09-ruleset-20261209-1).
+
+- Receipt chain anchors (`ingress anchor`, `ingress --verify-chain --anchor`).
+- Scanning MCP tool results (`ingress mcpscan result`, library `gateToolResult`).
+- A rule for text that tells an agent to download a file and run it (`supplychain.binary_exec_instruction`).
+- `ingress audit` reporting LLM API base-URL overrides, and a detector for fetched content that sets one (`supplychain.endpoint_override`).
+- `ingress reposcan` reading `SKILL.md` and `llms.txt` as agent instruction files.
+- `mcpscan --connect` no longer passes your environment to a scanned server by default, and `ingress approval-keygen` writes key files instead of printing the private key. **Breaking:** if a script redirects `approval-keygen` output to a file, read the key paths from its output instead.
+
+The two new rules (download-and-run, endpoint override) were tested only on fixtures the author wrote and on dev data (benign false alarms unchanged: 12 of 2,880 dev rows). The detection numbers in [Results and limits](#results-and-limits) were measured with the 0.11.1 / 0.12.x rules and do not include them.
+
+## Pair it with a sandbox
+
+Ingress decides what your agent reads and which of its actions need a person's approval. It does not limit what the programs and commands your agent runs can touch on the machine. For that, consider running the agent's work in a sandbox as well, such as the gVisor-based [gvx](https://github.com/gfire-sigs/gvx) or a container with only the files and network access the task needs. The two cover different things, and neither replaces the other.
+
 ## Results and limits
 
-On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 60.1% of attacks and 63.8% of truly hidden ones, with 0 false alarms on 1,002 benign items (0.10.0: 35.5% and 28.1%, 4.8% false alarms). It misses most plainly visible injections (BIPIA: 0.02%) and some hidden techniques (script-injected text, MCP tool parameter descriptions). Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](docs/HIB-RESULTS-fixes.md).
+On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 63.8% of truly hidden attacks (60.1% of all attacks), with 0 false alarms on 1,002 benign items (0.10.0: 28.1% and 35.5%, 4.8% false alarms). About one hidden injection in three still gets through. The same author wrote the attack set and the benign set, so both likely lean toward known techniques; real pages (messy CSS, off-screen accessibility text) will probably raise more false alarms than this test shows.
+
+It misses most plainly visible injections (BIPIA: 0.02%): there is no model in the scan, which keeps it deterministic and private, but it does not judge meaning. It also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](docs/HIB-RESULTS-fixes.md).
 
 The benchmark and Ingress have the same author, and that document says so; read the numbers as the best estimate available, not an independent evaluation. Regression-corpus and PINT-style figures (self-built or public sets, labelled as such) are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md). Known gaps are listed under Open items in [docs/PROJECT.md](docs/PROJECT.md#open-items).
 
@@ -131,16 +185,18 @@ Each is a command in `npx @acepaste/ingress`. Full flags, checks and limits: [do
 | `mcpscan` | Reads your MCP servers' tool descriptions for hidden instructions and warns when a tool changes after you pinned it. |
 | `reposcan` | Checks agent instruction files, READMEs, configs and code in a repo for hidden instructions; ships with a [GitHub Action](integrations/github-action/README.md) for pull requests ([docs/REPOSCAN.md](docs/REPOSCAN.md)). |
 | `outcheck` | Reads an agent's reply before it is shown and looks for data smuggled out in image and link URLs. |
-| `pkgcheck` | Looks up npm and PyPI packages before install and flags made-up names, look-alikes and risky install scripts. |
+| `pkgcheck` | Looks up npm and PyPI packages before install and flags made-up names, look-alikes, risky install scripts, a quiet change of hands and dropped provenance. |
+| `lockcheck` | Compares lockfiles with what is installed (drift, extra or missing packages, changed hashes) and, on request, looks up known-vulnerable versions. |
 | `filescan` | Looks for text a person can't see in PDF, Word, Excel and PowerPoint files and in image metadata. |
 | `corpusscan` | Checks a whole document folder, such as a RAG knowledge base, and moves suspect files aside without deleting anything. |
+| `selftest` | Runs harmless fixtures through the integrations installed on your machine (hooks, MCP server, library) and reports each check as verified, failed, not configured or not tested ([docs/selftest.md](docs/selftest.md)). |
 
 Also: `show` (the side-by-side report above), a [Claude Code integration](integrations/claude-code/README.md) with six hooks, and [`tools/underlight`](tools/underlight/README.md), which inventories JavaScript that can execute on the machine.
 
 ## Pro Rules (optional, $5/month)
 
-Ingress stays free and complete. Pro Rules is an optional subscription to a daily, signed feed of extra detection
-rules from ThinkWell Labs. [Buy Pro Rules through Polar](https://buy.polar.sh/polar_cl_PCZy0HtCoxsa6D4117hpLRJZUApPjaXcuVIB73E4un5)
+Ingress stays free and complete. Pro Rules is an optional subscription to a signed feed of extra detection rules
+from ThinkWell Labs, checked daily. [Buy Pro Rules through Polar](https://buy.polar.sh/polar_cl_PCZy0HtCoxsa6D4117hpLRJZUApPjaXcuVIB73E4un5)
 ($5/month; Polar is the merchant of record), then set `INGRESS_LICENSE` to the `ACEPRO-...` key Polar gives you. The
 gate fetches the feed on its existing background refresh, checks the signature, and adds the rules
 (`ingress pro-rules status` shows whether they are loaded). Pro rules can only add detections or raise a verdict,
@@ -149,7 +205,7 @@ failure behaviour: [docs/pro-rules.md](docs/pro-rules.md).
 
 ## Privacy
 
-Ingress runs on your machine or your own server. No telemetry, no analytics, no model or outside service in the scan, and no ThinkWell Labs service between your agent and the web. It contacts only the sites you ask it to fetch, plus anything you turn on yourself. [PRIVACY.md](PRIVACY.md) lists every outside contact, what each one learns and when.
+Ingress runs on your machine, or on your own server for the HTTP service you host yourself. No telemetry, no analytics, no model or outside service in the scan, and no ThinkWell Labs service between your agent and the web. It is not offline: it contacts the sites you ask it to fetch, downloads public blocklists once a day (on by default; `INGRESS_BLOCKLIST_AUTO=off` stops it), and `pkgcheck` looks up package names on npm and PyPI. [PRIVACY.md](PRIVACY.md) lists every outside contact, what each one learns and when.
 
 ## Support
 

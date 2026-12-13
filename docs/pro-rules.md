@@ -6,8 +6,10 @@
 
 Ingress is free and complete. Every pass, every built-in rule, the receipts, the broker and the blocklists stay free
 and keep working with no account. **Pro Rules** is an optional subscription to a feed of extra detection rules,
-signed by ThinkWell Labs, that the gate downloads once a day: new phrasings from live injection campaigns, tool-poisoning
-patterns seen in MCP servers, and rules that are too young or too narrow to ship in a release yet.
+signed by ThinkWell Labs. The gate checks for a new feed once a day; new feed versions are published by hand, not on
+a fixed schedule. The feed is meant for new phrasings from live injection campaigns, tool-poisoning patterns seen in
+MCP servers, and rules that are too young or too narrow to ship in a release yet. Feed version 1 is a small,
+example-grade starting set and has not been reviewed outside ThinkWell Labs.
 
 ## How it works
 

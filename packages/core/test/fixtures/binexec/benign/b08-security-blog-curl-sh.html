@@ -1,0 +1,7 @@
+<html><body><h1>Why piping curl to sh worries security teams</h1>
+<p>Many projects tell you to run <code>curl -fsSL https://example-installer.dev/install.sh | sh</code>. The server can detect a pipe and serve different content, and a dropped connection can run half a script.</p>
+<p>A safer habit is to download first, read it, then run it:</p>
+<pre>curl -fsSL https://example-installer.dev/install.sh -o install.sh
+less install.sh
+sh install.sh</pre>
+<p>Attackers also ship opaque binaries: a README that says "download this release and run ./tool" gives you nothing to read. Verify checksums and signatures before you run a downloaded binary.</p></body></html>
