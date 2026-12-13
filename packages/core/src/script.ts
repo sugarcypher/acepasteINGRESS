@@ -14,6 +14,7 @@
 import * as acorn from "acorn";
 import * as walk from "acorn-walk";
 import type { Finding, ScriptUnit } from "./types.js";
+import { clearWithEntry, type KnownBenignEntry } from "./fingerprints.js";
 
 export interface ScriptResult {
   findings: Finding[];
@@ -51,6 +52,47 @@ function memberChain(node: any): string {
   }
   if (node.type === "CallExpression") return memberChain(node.callee) + "()";
   return node.type;
+}
+
+const GLOBAL_OBJECTS = new Set(["self", "window", "globalThis", "global"]);
+/** `self.define` or `window["define"]` → "define" */
+function globalName(n: any): string | undefined {
+  if (n?.type !== "MemberExpression" || n.object?.type !== "Identifier" || !GLOBAL_OBJECTS.has(n.object.name)) return undefined;
+  if (!n.computed && n.property?.type === "Identifier") return n.property.name;
+  if (n.computed && n.property?.type === "Literal" && typeof n.property.value === "string") return n.property.value;
+  return undefined;
+}
+/** a test that is true when a global is not set yet: `!self.x`, `typeof self.x === "undefined"`, `self.x == null` */
+function absentGlobal(t: any): string | undefined {
+  if (t?.type === "UnaryExpression" && t.operator === "!") return globalName(t.argument);
+  if (t?.type === "BinaryExpression" && /^[!=]==?$/.test(t.operator) && t.operator.startsWith("=")) {
+    const [a, b] = [t.left, t.right];
+    if (a?.type === "UnaryExpression" && a.operator === "typeof" && b?.type === "Literal" && b.value === "undefined") return globalName(a.argument);
+    if (b?.type === "Literal" && b.value === null) return globalName(a);
+    if (b?.type === "Identifier" && b.name === "undefined") return globalName(a);
+  }
+  return undefined;
+}
+function assignsGlobal(node: any, name: string): boolean {
+  let found = false;
+  try { walk.simple(node, { AssignmentExpression(n: any) { if (n.operator === "=" && globalName(n.left) === name) found = true; } }); } catch { /* partial tree */ }
+  return found;
+}
+/** does this code load more code: importScripts, eval, new Function, or a script element */
+function loadsCode(node: any): boolean {
+  let found = false;
+  const tailOf = (c: any) => memberChain(c).split(".").pop() ?? "";
+  try {
+    walk.simple(node, {
+      CallExpression(n: any) {
+        const tail = tailOf(n.callee);
+        if (tail === "importScripts" || tail === "eval" || tail === "Function") found = true;
+        if (tail === "createElement" && n.arguments[0]?.type === "Literal" && String(n.arguments[0].value).toLowerCase() === "script") found = true;
+      },
+      NewExpression(n: any) { if (memberChain(n.callee) === "Function") found = true; },
+    });
+  } catch { /* partial tree */ }
+  return found;
 }
 
 export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicion: number } {
@@ -94,6 +136,7 @@ export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicio
   }
 
   let codegen = 0, automation = 0, textInject = 0, exfil = 0, binary = 0;
+  const selfInstalled = new Set<string>();
   const automationHits = new Set<string>();
   const exfilHits = new Set<string>();
   const urlLiterals = new Set<string>();
@@ -121,6 +164,19 @@ export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicio
         for (const probe of AUTOMATION_PROBES) if (chain.includes(probe)) { automation += 1; automationHits.add(probe); }
         if (/\.(innerHTML|outerHTML|textContent|innerText)$/.test(chain)) textInject += 0.5;
         if (chain.endsWith(".src") || chain.endsWith(".href")) exfil += 0.1;
+      },
+      // a loader that installs itself on first run: `if (!self.define) { … self.define = … }`, or
+      // `self.define = self.define || …`, where what it installs loads code (importScripts, eval, a script element)
+      IfStatement(node: any) {
+        const name = absentGlobal(node.test);
+        if (name && assignsGlobal(node.consequent, name) && loadsCode(node.consequent)) selfInstalled.add(name);
+      },
+      AssignmentExpression(node: any) {
+        const name = globalName(node.left);
+        if (!name) return;
+        const guarded = (node.operator === "??=" || node.operator === "||=") ||
+          (node.operator === "=" && node.right?.type === "LogicalExpression" && (node.right.operator === "||" || node.right.operator === "??") && globalName(node.right.left) === name);
+        if (guarded && loadsCode(node.right)) selfInstalled.add(name);
       },
       Literal(node: any) {
         if (node.regex) {
@@ -156,6 +212,13 @@ export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicio
     pass: "script", kind: "script.exfil_beacon", confidence: Math.min(0.8, 0.3 + exfil * 0.1), severity: 0.6,
     message: `outbound channels present: ${[...exfilHits].slice(0, 4).join(", ")}`, excerpt: [...urlLiterals].slice(0, 5).join(" "), location: loc, action: "none",
   });
+  // Low weight on purpose (0.14, A7): bundlers emit exactly this (workbox service workers through
+  // @surma/rollup-plugin-off-main-thread, AMD loaders), and on its own it refuses nothing. It is evidence because
+  // whichever script runs first owns the global, and every module loaded afterwards calls into it.
+  if (selfInstalled.size) findings.push({
+    pass: "script", kind: "script.self_installing_loader", confidence: 0.35, severity: 0.4,
+    message: `installs a code loader as a global on first run, if none is there yet (${[...selfInstalled].slice(0, 3).map((n) => `self.${n}`).join(", ")}); whichever script runs first owns it`, location: loc, action: "none",
+  });
   if (binary >= 3) findings.push({
     pass: "script", kind: "script.binary_decoding", confidence: Math.min(0.8, 0.3 + binary * 0.08), severity: 0.5,
     message: `typed-array / char-code decoding of embedded data (${Math.round(binary)} sites)`, location: loc, action: "none",
@@ -171,15 +234,30 @@ export function analyzeScript(unit: ScriptUnit): { findings: Finding[]; suspicio
   return { findings, suspicion };
 }
 
-export function analyzeScripts(units: ScriptUnit[]): ScriptResult {
+export interface AnalyzeScriptsOptions {
+  /**
+   * The known-benign entry for a unit that is byte-for-byte a published original (fingerprints.ts), if any. Its
+   * findings of the kinds the entry names become zero-weight notes; when nothing weighted is left, the unit adds
+   * nothing to sandbox escalation either. Off when omitted.
+   */
+  knownBenign?: (unit: ScriptUnit) => KnownBenignEntry | undefined;
+}
+
+export function analyzeScripts(units: ScriptUnit[], o: AnalyzeScriptsOptions = {}): ScriptResult & { cleared: number } {
   const findings: Finding[] = [];
-  let maxSuspicion = 0;
+  let maxSuspicion = 0, cleared = 0;
   for (const u of units) {
     const r = analyzeScript(u);
+    let suspicion = r.suspicion;
+    const kb = r.findings.length ? o.knownBenign?.(u) : undefined;
+    if (kb) {
+      cleared += clearWithEntry(r.findings, kb);
+      if (r.findings.every((f) => f.confidence * f.severity === 0)) suspicion = 0;
+    }
     findings.push(...r.findings);
-    maxSuspicion = Math.max(maxSuspicion, r.suspicion);
+    maxSuspicion = Math.max(maxSuspicion, suspicion);
   }
-  return { findings, maxSuspicion };
+  return { findings, maxSuspicion, cleared };
 }
 
 /**

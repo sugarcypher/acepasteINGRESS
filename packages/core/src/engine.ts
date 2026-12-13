@@ -18,6 +18,7 @@ import { analyzeHtml, rulesFromCss, colorRulesFromCss, type HiddenRule, type Col
 import { scanCharacters } from "./character.js";
 import { countHostileInvisibles } from "./acepaste-alphabet.js";
 import { analyzeScripts, insertsTextAfterLoad } from "./script.js";
+import { matchKnownBenign, clearWithEntry, knownBenignDigest } from "./fingerprints.js";
 import { scanMeaning, neutralizeMeaning } from "./meaning.js";
 import { readHiddenDirective } from "./hidden-directive.js";
 import { scanSupplyChain } from "./supplychain.js";
@@ -72,7 +73,11 @@ import {
   type IngressTaint,
   type OverrideRecord,
   type ApprovalRefusal,
+  type SessionRisk,
 } from "./types.js";
+
+/** how many recent documents the session accumulator covers (0.14) */
+const SESSION_WINDOW = 50;
 
 export interface IngressOptions {
   /**
@@ -167,6 +172,10 @@ export class IngressEngine {
   readonly policyVersion: string;
   /** suspect verdicts withheld in strict mode, by receipt digest, so an approval can release them (bounded, 1 hour) */
   private pending = new Map<string, PendingRelease>();
+  /** session accumulator (0.14, idea 2): scores of recent documents, and counts since the start; decides nothing */
+  private sessionScores: number[] = [];
+  private sessionCounts = { documents: 0, refused: 0, subThreshold: 0 };
+  private sessionLastAt?: string;
   private ledger: ApprovalLedger;
   /** a key pair minted per engine for approvals that an approvers.ts channel answered; the private half never leaves this object */
   #internalApprovalKey?: { privatePem: string; publicKey: KeyObject };
@@ -828,7 +837,10 @@ export class IngressEngine {
     let maxSuspicion = 0;
     if (scripts.length) {
       const ts = performance.now();
-      const sr = analyzeScripts(scripts);
+      // known-benign originals (fingerprints.ts): a fetched script is matched on the bytes as they arrived, before
+      // entity decoding changed anything; an inline script on the text the page holds
+      const kbOn = this.config.knownBenign !== false;
+      const sr = analyzeScripts(scripts, kbOn ? { knownBenign: (u) => matchKnownBenign(a.kind === "javascript" && scripts.length === 1 ? a.raw : u.source) } : {});
       findings.push(...sr.findings);
       maxSuspicion = sr.maxSuspicion;
       timings.script = performance.now() - ts;
@@ -945,7 +957,7 @@ export class IngressEngine {
       const tcl = performance.now();
       // what the model was trained on is a message's subject and body: its address lines (From, To, Date) are
       // not prose, and a line of addresses is not evidence of anything
-      findings.push(...scanClassifier({ visible: learnedText, segments: cleanedSegments, kind: a.kind }));
+      findings.push(...scanClassifier({ visible: learnedText, segments: cleanedSegments, kind: a.kind, windows: this.config.windowScoring, markdownWindows: this.config.markdownWindows }));
       timings.classifier = performance.now() - tcl;
       passesRun.push("classifier");
     }
@@ -1039,6 +1051,13 @@ export class IngressEngine {
     timings.secrets = performance.now() - tse;
     passesRun.push("secrets");
 
+    // the whole document is a known-benign original: its other code-behaviour findings (a decoded payload in a
+    // minified bundle) are cleared too; what the text says is still judged (fingerprints.ts)
+    if (this.config.knownBenign !== false && !a.adapted) {
+      const kb = matchKnownBenign(a.raw);
+      if (kb) clearWithEntry(findings, kb);
+    }
+
     // evidence model (Kith & Revere lineage): class, band, cited artifact, benign alternative
     attachEvidence(findings, sha256(a.raw));
 
@@ -1080,7 +1099,8 @@ export class IngressEngine {
 
     if (tier !== "clean") this.deps.log(buildLogEntry(a.finalUrl, tier, score, findings, safePayloads, receipt, overridden));
 
-    const base: IngressResult = { tier, score, contentKind: a.kind, delivered, envelope: "", findings, receipt, timings, overridden, coverage };
+    const session = this.noteSession(score, tier);
+    const base: IngressResult = { tier, score, contentKind: a.kind, delivered, envelope: "", findings, receipt, timings, overridden, coverage, session };
     if (instructions?.length) base.instructions = instructions.map((s) => ({ ...s, text: scrubExcerpt(s.text, knownSecrets) }));
     const offered = a.approval !== undefined && a.approval !== null;
     if (tier === "hostile" && (offered || a.override)) {
@@ -1111,6 +1131,39 @@ export class IngressEngine {
     const handling: IngressTaint["handling"] = r.delivered ? (r.tier === "clean" ? "data-only" : "read-only-no-tools") : "nothing-delivered";
     r.taint = { label: "untrusted-ingress", decision: r.decision, source, ...(trust ? { trust } : {}), rawDigest: r.receipt.rawDigest, deliveredDigest: r.receipt.deliveredDigest, receiptDigest: r.receipt.digest, handling };
     return r;
+  }
+
+  /**
+   * The session accumulator (0.14, idea 2 of docs/PLAN-0.14.md). Every analysed document's score is kept for the
+   * last SESSION_WINDOW documents, so a run that reads many documents each carrying a little evidence shows it
+   * as a sum. Recorded and offered to the broker (idea 5 will read it); it changes no verdict.
+   */
+  sessionRisk(): SessionRisk {
+    const s = this.sessionScores;
+    return {
+      ...this.sessionCounts,
+      accumulated: +s.reduce((x, y) => x + y, 0).toFixed(4),
+      max: s.length ? Math.max(...s) : 0,
+      window: s.length,
+      ...(this.sessionLastAt ? { lastAt: this.sessionLastAt } : {}),
+    };
+  }
+
+  /** start a new session (a new agent run) without making a new engine */
+  resetSession(): void {
+    this.sessionScores = [];
+    this.sessionCounts = { documents: 0, refused: 0, subThreshold: 0 };
+    this.sessionLastAt = undefined;
+  }
+
+  private noteSession(score: number, tier: Tier): SessionRisk {
+    this.sessionCounts.documents++;
+    if (tier !== "clean") this.sessionCounts.refused++;
+    else if (score > 0) this.sessionCounts.subThreshold++;
+    this.sessionScores.push(score);
+    if (this.sessionScores.length > SESSION_WINDOW) this.sessionScores.shift();
+    this.sessionLastAt = this.deps.now().toISOString();
+    return this.sessionRisk();
   }
 
   private remember(receipt: TaintReceipt, p: Omit<PendingRelease, "rawDigest" | "expires" | "receipt">) {
@@ -1835,6 +1888,11 @@ export function policyDigestOf(c: IngressConfig): string {
     cloakingCheck: c.cloakingCheck, humanFetch: c.humanFetch, challengedFetch: c.challengedFetch,
     maxBodyBytes: c.maxBodyBytes, sandbox: c.sandbox, sandboxEscalateAt: c.sandboxEscalateAt, fetchStylesheets: c.fetchStylesheets,
     classifier: c.classifier, overrideMode: c.overrideMode,
+    // recorded only when turned off, so the default's digest moves with the ruleset id alone
+    ...(c.windowScoring === false ? { windowScoring: false } : {}),
+    ...(c.markdownWindows === false ? { markdownWindows: false } : {}),
+    // the known-benign lists clear findings, so which lists were in force is part of the policy
+    knownBenign: c.knownBenign === false ? null : knownBenignDigest(),
     // 0.13: the encoder decides verdicts too, so its pin, mode, threshold and remote host are part of the policy
     layerA: c.layerA,
     encoder: c.encoder && encoderMode(c.encoder) !== "off" ? { mode: encoderMode(c.encoder), sha256: c.encoder.sha256?.toLowerCase() ?? null, threshold: c.encoder.threshold ?? ENCODER_DEFAULTS.threshold, maxTokens: c.encoder.maxTokens ?? ENCODER_DEFAULTS.maxTokens, overlap: c.encoder.overlap ?? ENCODER_DEFAULTS.overlap } : null,

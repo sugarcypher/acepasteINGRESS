@@ -206,6 +206,7 @@ export type FindingKind =
   // learned pass
   | "classifier.injection_likely"
   | "classifier.notice_set_aside"
+  | "classifier.window_sub_threshold"
   // script pass
   | "script.obfuscation"
   | "script.runtime_codegen"
@@ -213,6 +214,7 @@ export type FindingKind =
   | "script.post_load_text_injection"
   | "script.exfil_beacon"
   | "script.binary_decoding"
+  | "script.self_installing_loader"
   // supply-chain pass (underlight lineage)
   | "supplychain.lifecycle_script"
   | "supplychain.url_dependency"
@@ -495,6 +497,8 @@ export interface IngressResult {
   instructions?: import("./window-scan.js").InstructionSpan[];
   /** what was inspected, and what was not (code languages, units skipped). Unknown is not clean. */
   coverage?: { code?: import("./codepass.js").CodeCoverage; image?: import("./image.js").ImageCoverage; audio?: import("./audio.js").AudioCoverage; video?: import("./video.js").VideoCoverage };
+  /** this engine's session after this scan (see SessionRisk); not on the receipt, decides nothing */
+  session?: SessionRisk;
 }
 
 export type ApprovalRefusal = import("./approval.js").ApprovalFailure | "approval.hostile_not_overridable" | "override.in_band_ignored" | "approval.unknown_receipt" | "approval.not_suspect";
@@ -584,6 +588,23 @@ export interface IngressConfig {
    */
   classifier: boolean;
   /**
+   * Read long text a few sentences at a time as well as whole, and count stretches that each stay under their
+   * line together (0.14). Off reproduces 0.13's learned-pass verdicts.
+   */
+  windowScoring: boolean;
+  /**
+   * Also window the prose of markdown documents (code fences and link lists left out) at a stricter line
+   * (0.14). On by default since its development check (tools/eval-0.14-windows/README.md); off restores 0.13,
+   * where the learned pass decides nothing on markdown.
+   */
+  markdownWindows: boolean;
+  /**
+   * Clear the findings a published original is known to set off, when a script or a whole document is
+   * byte-for-byte that file (fingerprints.ts; 0.14). Rules are unchanged; only code-behaviour kinds are cleared,
+   * and they stay on the receipt as notes. Off reproduces 0.13 verdicts for those files.
+   */
+  knownBenign?: boolean;
+  /**
    * 0.13: the optional encoder pass (a local ONNX model, pinned by sha256) and the opt-in remote detector.
    * Unset: off. See encoder.ts for required / prefer and what a fault does.
    */
@@ -596,6 +617,27 @@ export interface IngressConfig {
    * refuses the page on its own. Pinned in the policy digest when on.
    */
   trackingHostile: boolean;
+}
+
+/**
+ * What one engine has read in this session (0.14). Recorded and offered to the broker; it decides nothing by
+ * itself. `accumulated` adds every document's score, so evidence spread thinly over many documents still shows.
+ */
+export interface SessionRisk {
+  /** documents scanned by this engine since it was made or last reset */
+  documents: number;
+  /** of those, how many were refused (suspect or hostile) */
+  refused: number;
+  /** how many were clean but carried some evidence (score over 0) */
+  subThreshold: number;
+  /** sum of the scores of the last `window` documents */
+  accumulated: number;
+  /** the highest score among them */
+  max: number;
+  /** how many recent documents `accumulated` and `max` cover */
+  window: number;
+  /** when the last document was scanned (ISO 8601), if any */
+  lastAt?: string;
 }
 
 export const DEFAULT_CONFIG: IngressConfig = {
@@ -628,6 +670,9 @@ export const DEFAULT_CONFIG: IngressConfig = {
   detectors: [],
   chainReceipts: true,
   classifier: true,
+  windowScoring: true,
+  markdownWindows: true,
+  knownBenign: true,
   layerA: true,
   trackingHostile: false,
 };
