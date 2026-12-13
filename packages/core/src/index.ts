@@ -6,6 +6,8 @@ export { jsonDepth } from "./engine.js";
 export { FileVerdictMemory, MemoryVerdictMemory } from "./verdict-memory.js";
 export type { VerdictMemory, HostVerdict } from "./verdict-memory.js";
 export { sanitizeLine, needsSanitizing } from "./sanitize.js";
+export { checkLatestVersion, readLatestCache, compareVersions, gateAdvisories, receiptAdvisories, UPDATE_CACHE_FILE, type Advisory, type LatestVersion } from "./advisories.js";
+export { sweepProjects, findArgs, isSweepTarget, sweepKind, SWEEP_PRUNE, SWEEP_NAMES, type SweepResult, type FindRunner } from "./audit-sweep.js";
 export { signApproval, verifyApproval, parseApproval, approvalDigest, canonicalApproval, generateApprovalKeys, MemoryApprovalLedger, FileApprovalLedger, overrideModeFromEnv, approvalKeysFromEnv, MAX_APPROVAL_TTL_MS } from "./approval.js";
 export type { ApprovalRecord, ApprovalScope, ApprovalLedger, ApprovalFailure, ApprovalCheck, SignApprovalInput } from "./approval.js";
 export type { EngineDeps, IngressOptions, AssembledResult } from "./engine.js";
