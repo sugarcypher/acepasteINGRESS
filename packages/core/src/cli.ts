@@ -37,6 +37,7 @@
  *                                   1 hold (suspect) or refuse (hostile); prints what the model should be given (see toolresult.ts)
  * ingress show <url|file> [--out report.html] [--open]   what a person sees beside what your AI agent receives (one static HTML page)
  * ingress show --term <url|file>    the same in the terminal, hidden spans in red brackets
+ * ingress ui [--port=N] [--no-open] a local page (127.0.0.1 only): status, verdicts and why, held items, settings
  * ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] [--max-files N]
  *                                   repo gate for coding agents: hidden Unicode, hidden markdown, poisoned agent files, install scripts
  * ingress outcheck [--session <id>] [--json] [--safe] [--allow-hosts=a,b] < reply.md
@@ -88,6 +89,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { exportAnchor, type ChainAnchor } from "./anchor.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { startUi } from "./ui.js";
 import { stateDir } from "./changes.js";
 import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -124,6 +126,7 @@ async function main() {
   if (args[0] === "run") return runCommand(args.slice(1));
   if (args[0] === "provenance") return provenanceCommand(args.slice(1));
   if (args[0] === "vision") return visionCommand(args.slice(1));
+  if (args[0] === "ui") return uiCommand();
   // ingress presence [build|check]: the helper that asks macOS to confirm a person is at the machine (Touch ID or password)
   if (args[0] === "presence") {
     if (args[1] === "build") {
@@ -381,6 +384,26 @@ async function main() {
   console.error(`\n[timings] ${Object.entries(result.timings).map(([k, v]) => `${k}=${v!.toFixed(1)}ms`).join(" ")}`);
 }
 main().catch((e) => { console.error(e); process.exit(1); });
+
+/**
+ *   ingress ui [--port=N] [--no-open] [--policy=file]
+ * A local page: status, recent verdicts and their reasons, held items, settings (ui.ts). 127.0.0.1 only. The link it
+ * prints works once, in one browser. Tightening can be done from the page; loosening is typed by a person.
+ */
+async function uiCommand() {
+  const port = opt("port") !== undefined ? Number(opt("port")) : 0;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) { console.error("usage: ingress ui [--port=N] [--no-open] [--policy=file]"); process.exit(2); }
+  const h = await startUi({ port, policyFile: optFull("policy") });
+  console.log(`AcePaste Ingress UI: ${h.url}`);
+  console.error("The link works once, in one browser. Press Ctrl-C to stop.");
+  if (!flag("no-open")) {
+    const opener = process.platform === "darwin" ? ["open", [h.url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", h.url]] : ["xdg-open", [h.url]];
+    try { execFileSync(opener[0] as string, opener[1] as string[], { stdio: "ignore", timeout: 10_000 }); } catch { console.error("could not open a browser; open the link above"); }
+  }
+  const stop = () => { void h.close().then(() => process.exit(0)); };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+}
 
 /**
  *   ingress egress-proxy               run the egress proxy on 127.0.0.1 (see egress-proxy.ts and docs/EGRESS.md)

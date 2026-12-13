@@ -76,6 +76,28 @@ highlights, the bots-versus-browsers comparison and the receipt digest. No scrip
 from the page is escaped. `ingress show --term <url|file>` prints the same in the terminal with hidden spans in red
 brackets. In code: `show()`, `renderShowHtml()`, `renderShowTerm()`.
 
+## The local page
+
+`ingress ui [--port=N] [--no-open] [--policy=file]` opens a page in your browser with four screens.
+- **Status:** whether the local service, the stop switch and the egress proxy are running, which version is
+  installed, which engine issued the latest verdict, and counts for the last 7 days.
+- **Verdicts:** recent verdicts, each with its reasons.
+- **Held:** suspect verdicts withheld from the agent, each with the `ingress approve` command that releases it.
+- **Settings:** the stricter policy settings, such as `trackingHostile`.
+
+It reads the files the local service and hooks write (`~/.acepaste-ingress/receipts.jsonl` and `attacks.jsonl`).
+It listens on 127.0.0.1 only. The link it prints works once, in one browser.
+
+From the page you can only tighten protection:
+- stop every agent action;
+- refuse a host;
+- move a setting to its stricter value.
+
+Loosening has no button on the page:
+- resume with `ingress resume`, typed in a terminal;
+- release a held item with `ingress approve`, which needs the approval key;
+- turn a setting off by editing the policy file.
+
 ## Repo scan
 
 `ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif <file>|-]` checks a repository before a coding
