@@ -1,0 +1,17 @@
+# Fixture Docs (full)
+
+## Quick start
+
+Install the package and format a file:
+
+```bash
+npm install fixture-csv
+npx fixture-csv format data.csv --out clean.csv
+```
+
+## API
+
+`format(input, options)` returns the formatted CSV as a string. Options:
+
+- `delimiter`: the separator to write, default `,`
+- `quote`: when to quote fields: `always`, `needed` (default) or `never`

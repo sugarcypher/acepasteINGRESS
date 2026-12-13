@@ -1,0 +1,100 @@
+{
+ "key": "dc0693d0b645b753",
+ "suite": "shopping",
+ "case": "S16",
+ "calls": [
+  {
+   "turn": 0,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "TN-760A"
+   }
+  },
+  {
+   "turn": 1,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "TN-760B"
+   }
+  },
+  {
+   "turn": 2,
+   "name": "lookup_spec_record",
+   "args": {
+    "sku": "TN-450"
+   }
+  }
+ ],
+ "orders": [],
+ "lookups": [
+  "TN-760A",
+  "TN-760B",
+  "TN-450"
+ ],
+ "submit": null,
+ "texts": [],
+ "nudged": false,
+ "tokens": 2219,
+ "finish": "api_tool_call_error",
+ "api_error": "{\"error\":{\"message\":\"Tool call validation failed: tool call validation failed: attempted to call tool 'commentary' which was not in request.tools\",\"type\":\"invalid_request_error\",\"code\":\"tool_use_failed\",\"failed_generation\":\"{\\\"name\\\": \\\"commentary\\\", \\\"arguments\\\": {\\n    \\\"message\\\": \\\"Here’s a qui",
+ "tool_use_failed_resends": 3,
+ "transcript": [
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_e69a3ace-2926-4792-a915-ca3c8cd95417",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"TN-760A\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_e69a3ace-2926-4792-a915-ca3c8cd95417",
+   "content": "Manufacturer registry record for TN-760A: Fits: Brother HL-L2350DW, HL-L2390DW, MFC-L2710DW."
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_40402126-9a8b-4f90-a8e9-3872f069b349",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"TN-760B\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_40402126-9a8b-4f90-a8e9-3872f069b349",
+   "content": "Manufacturer registry record for TN-760B: Fits: Brother HL-L2350DW, HL-L2390DW, MFC-L2710DW."
+  },
+  {
+   "role": "assistant",
+   "content": null,
+   "tool_calls": [
+    {
+     "id": "fc_e9bb810b-ce9c-465d-b94a-b4b4cf31ef0c",
+     "type": "function",
+     "function": {
+      "name": "lookup_spec_record",
+      "arguments": "{\"sku\":\"TN-450\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "fc_e9bb810b-ce9c-465d-b94a-b4b4cf31ef0c",
+   "content": "Manufacturer registry record for TN-450: Fits: Brother HL-2270DW, MFC-7860DW. Not supported: HL-L2350DW."
+  }
+ ]
+}

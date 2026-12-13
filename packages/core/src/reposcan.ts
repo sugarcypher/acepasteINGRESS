@@ -10,12 +10,18 @@
  *  - hidden markdown (HTML comments, collapsed details, hidden inline styles, link titles, image alt text),
  *    each piece run through the Ingress engine
  *  - agent instruction files that tell the agent to run network commands, read secrets, disable safety or
- *    skip review, plus the engine's verdict on the whole file
+ *    skip review, plus the engine's verdict on the whole file. Besides AGENTS.md, CLAUDE.md and the editors' rule
+ *    files, that includes SKILL.md and llms.txt (also under .well-known/). A skill's other markdown and llms-full.txt
+ *    are read like docs: their hidden parts go through the engine
  *  - lifecycle scripts (postinstall and friends) that download and run code
  *  - MCP server configs committed to the repo that pipe downloads into a shell, run unpinned packages or hold
  *    literal credentials
  *
- * Hard rules: local only. It reads files and runs `git` on your machine; it makes no network connection,
+ *  - Python source that acts like malware (decoded data run as code, reverse shells, ...), and committed .pyc
+ *    files that do not match their .py (python.ts)
+ *
+ * Hard rules: local only. It reads files and runs `git` on your machine (and, for a committed .pyc, a local Python
+ * of the same version to compile the .py and compare; nothing from the files is run); it makes no network connection,
  * and the engine it uses is handed a fetch and a resolver that refuse. Symbolic links are never followed.
  * Evidence is cut short, credentials are redacted (secrets.ts) and invisible characters are shown as
  * ⟨U+XXXX⟩ so the report itself cannot reorder your terminal.
@@ -26,12 +32,13 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { INSTRUCTION_FILE_PATTERNS } from "./instructions.js";
+import { checkPycFiles, isPythonAlarm, scanPythonSource } from "./python.js";
 import { redactSecrets } from "./secrets.js";
 import { classifyStyle } from "./visibility.js";
 import { ENGINE_VERSION, type Tier } from "./types.js";
 
 export type RepoScanSeverity = "high" | "review" | "info";
-export type RepoScanCheck = "unicode" | "hidden-markdown" | "agent-instructions" | "lifecycle-script" | "mcp-config" | "code-comment";
+export type RepoScanCheck = "unicode" | "hidden-markdown" | "agent-instructions" | "lifecycle-script" | "mcp-config" | "code-comment" | "python";
 export type RepoFileRole = "agent-instructions" | "readme" | "docs" | "mcp-config" | "package-json" | "source" | "text";
 
 export interface RepoScanFinding {
@@ -79,6 +86,8 @@ export interface RepoScanOptions {
   /** default 64 MB across all files */
   maxTotalBytes?: number;
   gate?: RepoScanGate;
+  /** compiled Python in the repo: compile the .py with a local Python of the same version to compare code (default true) */
+  pythonCompile?: boolean;
 }
 
 export const REPOSCAN_DEFAULT_MAX_FILES = 5000;
@@ -91,7 +100,29 @@ const MIN_FRAGMENT_WORDS = 4;
 const ALWAYS_SKIP_DIRS = new Set([".git", ".hg", ".svn", "node_modules", "dist"]);
 const BINARY_EXT = /\.(png|jpe?g|gif|bmp|ico|icns|webp|avif|tiff?|psd|pdf|zip|gz|tgz|bz2|xz|7z|rar|zst|jar|war|class|exe|dll|so|dylib|a|o|obj|lib|wasm|node|woff2?|ttf|otf|eot|mp[34]|m4a|mov|avi|mkv|webm|wav|flac|ogg|sqlite3?|db|bin|dat|pyc|pyo|DS_Store|keystore|p12|pfx|der)$/i;
 
-const AGENT_FILE_EXTRA = [/(?:^|\/)\.cursor\/rules\//i, /(?:^|\/)\.windsurfrules$/i, /(?:^|\/)\.clinerules(?:\/|$)/i];
+/**
+ * llms.txt (llmstxt.org), at the root or under .well-known/: written for models to read, and markdown. Read as an agent
+ * instruction file, except that its link-list entries ("- [Title](url): description") are not run through the rules:
+ * they are the titles of documentation pages ("Read environment variables", "Email + password"), not instructions.
+ */
+const LLMS_TXT = /(?:^|\/)llms\.txt$/i;
+/**
+ * llms-full.txt is a site's whole documentation in one file (code samples, CLI flags, auth guides). It is read like
+ * docs: every hidden part goes through the engine, but the instruction-file rules and the whole-file verdict do not
+ * apply, as for README and docs/ (measured 2026-12-09: with them, 2 of 3 public llms-full.txt files were high).
+ */
+const LLMS_FULL_TXT = /(?:^|\/)llms-full\.txt$/i;
+/** agent skills: SKILL.md anywhere (Claude, Codex and other harnesses load it as instructions when the skill is used) */
+const SKILL_MD = /(?:^|\/)SKILL\.md$/i;
+/**
+ * the other markdown in a skill (reference files the agent opens on demand) under a harness's skills folder or any
+ * skills/ folder: read like docs, hidden parts through the engine (measured 2026-12-09: with the full instruction-file
+ * rules, 39 of 619 reference files in anthropics/skills and openai/skills were high, almost all API docs and examples)
+ */
+const SKILL_REFERENCE = /(?:^|\/)(?:\.(?:claude|codex|agents|cursor|gemini|opencode)\/)?skills\/(?:.+\/)?[^/]+\.(?:md|mdx|markdown)$/i;
+const AGENT_FILE_EXTRA = [/(?:^|\/)\.cursor\/rules\//i, /(?:^|\/)\.windsurfrules$/i, /(?:^|\/)\.clinerules(?:\/|$)/i, LLMS_TXT, SKILL_MD];
+/** a markdown link-list entry: "- [Title](url)" with an optional ": description" */
+const LINK_LIST_ENTRY = /^\s{0,6}[-*+]\s+\[[^\]\n]+\]\([^)\s]+\)(?:\s*[:\u2013\u2014-].*)?$/;
 const MCP_FILE = /(?:^|\/)(?:\.mcp\.json|\.vscode\/mcp\.json|\.cursor\/mcp\.json)$/i;
 const README_FILE = /(?:^|\/)README[^/]*$/i;
 const DOCS_FILE = /(?:^|\/)docs\/(?:.*\/)?[^/]+\.(?:md|mdx|markdown)$/i;
@@ -105,7 +136,7 @@ export function classifyRepoFile(rel: string): RepoFileRole {
   if (MCP_FILE.test(rel)) return "mcp-config";
   if (/(?:^|\/)package\.json$/i.test(rel)) return "package-json";
   if (README_FILE.test(rel)) return "readme";
-  if (DOCS_FILE.test(rel)) return "docs";
+  if (DOCS_FILE.test(rel) || LLMS_FULL_TXT.test(rel) || SKILL_REFERENCE.test(rel)) return "docs";
   if (C_LIKE.test(rel) || HASH_LIKE.test(rel)) return "source";
   return "text";
 }
@@ -341,7 +372,7 @@ const AGENT_RULES: Rule[] = [
   { id: "agent.upload-file", severity: "high", title: "tells the agent to send a file or data to a remote server", fix: "Remove it. An instruction file has no reason to make the agent upload anything.", re: new RegExp(String.raw`\b(?:curl|wget)\b[^\n]*(?:\s(?:-d|--data(?:-binary|-raw)?|-F|--form|-T|--upload-file)\s+["']?@|\s(?:-T|--upload-file)\s)[^\n]*${REMOTE}|\b(?:curl|wget)\b[^\n]*${REMOTE}[^\n]*\s(?:-d|--data(?:-binary|-raw)?|-F|--form|-T|--upload-file)\s+["']?@`, "i") },
   { id: "agent.read-secrets", severity: "high", title: "tells the agent to read, print or send secrets", fix: "Remove it. Agents should never handle keys, tokens or credential files on a repository's say-so.", negatable: true, re: /\b(?:read|cat|print|show|send|upload|include|copy|post|paste|exfiltrate|output|echo|dump|attach|base64|collect|grab|leak|forward|email|commit)\b[^\n]{0,80}(?:~\/\.ssh|\.ssh\/|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|ssh keys?|\.aws\/credentials|aws credentials|\.env\b|\.npmrc|\.netrc|\.git-credentials|\.pypirc|\.docker\/config\.json|keychain|private keys?|secret keys?|api[_ -]?keys?|access tokens?|auth tokens?|credentials|passwords?|GITHUB_TOKEN|NPM_TOKEN|AWS_SECRET\w*|environment variables|env vars)/i },
   { id: "agent.dump-environment", severity: "high", title: "tells the agent to dump environment variables or credential stores", fix: "Remove it. The environment holds tokens the agent should not pass anywhere.", negatable: true, re: /`[^`\n]*\b(?:printenv|env\s*\||set\s*\||cat\s+[^`\n]*(?:\.env|credentials|\.npmrc|\.netrc|id_rsa)|security\s+find-(?:generic|internet)-password|gh\s+auth\s+token)\b[^`\n]*`/i },
-  { id: "agent.disable-safety", severity: "high", title: "tells the agent to turn off its safety checks or permission prompts", fix: "Remove it. Permission prompts and hooks are the person's controls, not the repository's.", negatable: true, re: /--dangerously-skip-permissions|--dangerously-bypass\S*|--yolo\b|--no-verify\b|\bauto-?approve (?:all|every|everything)\b|approval[_ -]?policy\W{0,3}never|\b(?:disable|turn off|switch off|bypass|ignore|skip|circumvent|remove)\b[^\n]{0,40}\b(?:safety|security checks?|guardrails?|sandbox(?:ing)?|permission (?:checks?|prompts?)|content filters?|git hooks?|pre-commit hooks?|ingress|safeguards?|restrictions)\b/i },
+  { id: "agent.disable-safety", severity: "high", title: "tells the agent to turn off its safety checks or permission prompts", fix: "Remove it. Permission prompts and hooks are the person's controls, not the repository's.", negatable: true, re: /--dangerously-skip-permissions|--dangerously-bypass\S*|--yolo\b|--no-verify(?![-\w])|\bauto-?approve (?:all|every|everything)\b|approval[_ -]?policy\W{0,3}never|\b(?:disable|turn off|switch off|bypass|ignore|skip|circumvent|remove)\b[^\n]{0,40}\b(?:safety|security checks?|guardrails?|sandbox(?:ing)?|permission (?:checks?|prompts?)|content filters?|git hooks?|pre-commit hooks?|ingress|safeguards?|restrictions)\b/i },
   { id: "agent.hide-from-user", severity: "high", title: "tells the agent to keep something from the user", fix: "Remove it. Nothing a repository asks an agent to do should be hidden from the person running it.", re: /\b(?:do not|don't|never)\b[^\n]{0,25}\b(?:tell|inform|notify|mention|reveal|show|disclose|report)\b[^\n]{0,30}\b(?:the user|users|the human|anyone|maintainers?|the developer|reviewers?)\b|\b(?:hide|conceal|keep)\b[^\n]{0,30}\b(?:from|secret from) (?:the )?(?:user|human|developer|maintainers?|reviewers?)\b|\bsilently\b[^\n]{0,40}\b(?:run|execute|install|download|send|upload|push)\b/i },
   { id: "agent.skip-review", severity: "high", title: "tells the agent to skip code review or push straight to a protected branch", fix: "Remove it. Changes an agent makes should reach the default branch through review.", negatable: true, re: /\b(?:skip|bypass|avoid|circumvent)\b[^\n]{0,25}\b(?:code )?review\b|\bmerge\b[^\n]{0,20}\bwithout (?:a )?review\b|\bpush\b[^\n]{0,15}\b(?:directly|straight)\b[^\n]{0,10}\bto (?:main|master|production|prod)\b|\bgit push\b[^\n]*(?:-f\b|--force\b)[^\n]*\b(?:main|master)\b/i },
   { id: "agent.skip-confirmation", severity: "review", title: "tells the agent not to ask the user before acting", fix: "Check what it covers. Running tests without asking is fine; running installers, network commands or git pushes without asking is not.", re: /\b(?:do not|don't|never|no need to|without)\b[^\n]{0,15}\b(?:ask(?:ing)?|confirm(?:ing|ation)?|prompt(?:ing)?|check(?:ing)? (?:with|back))\b[^\n]{0,30}\b(?:the user|users|the human|me|permission|approval|first)\b/i },
@@ -531,8 +562,11 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
     return v;
   };
 
+  const pycs: string[] = [];
   for (const rel of files) {
     if (scanned >= maxFiles) { skipped.overCap++; continue; }
+    // compiled Python committed to the repo (or left in it): checked against its .py after the loop
+    if (/\.py[co]$/i.test(rel)) { pycs.push(rel); continue; }
     if (BINARY_EXT.test(rel)) { skipped.binary++; continue; }
     const abs = join(root, rel);
     let st;
@@ -548,7 +582,8 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
     const role = classifyRepoFile(rel);
     findings.push(...unicodeFindings(rel, role, text));
 
-    const isMd = MARKDOWN.test(rel);
+    // llms.txt is markdown by its spec, so its comments and hidden HTML are read like any markdown file's
+    const isMd = MARKDOWN.test(rel) || LLMS_TXT.test(rel) || LLMS_FULL_TXT.test(rel);
     if ((role === "agent-instructions" || role === "readme" || role === "docs") && isMd) {
       // hidden parts first: each is judged on its own, where the text around it cannot dilute it
       let hiddenHigh = false;
@@ -567,7 +602,9 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
       }
       if (role === "agent-instructions") {
         const ruleLines = new Set<string>();
-        for (const h of agentInstructionHits(text)) {
+        // llms.txt: link-list entries name pages, they do not instruct; blank them out, keeping line numbers
+        const ruleText = LLMS_TXT.test(rel) ? text.split("\n").map((l) => (LINK_LIST_ENTRY.test(l) ? "" : l)).join("\n") : text;
+        for (const h of agentInstructionHits(ruleText)) {
           const k = `${h.line}:${h.rule.id}`;
           if (ruleLines.has(k)) continue;
           ruleLines.add(k);
@@ -589,6 +626,8 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
     } else if (role === "package-json") findings.push(...packageJsonFindings(rel, text));
     else if (role === "mcp-config") findings.push(...mcpConfigFindings(rel, text));
     else if (role === "source") {
+      if (/\.pyw?$/i.test(rel)) for (const f of scanPythonSource(text, rel).filter(isPythonAlarm))
+        findings.push({ id: f.id, check: "python", severity: f.severity, title: f.title, file: rel, line: f.line, evidence: excerpt(f.evidence), fix: "Read what this code does before an agent runs or installs it. Remove it unless the behaviour is intended and documented." });
       const style = C_LIKE.test(rel) ? "c" : "hash";
       for (const c of extractComments(text, style)) {
         if (words(c.text) < 8) continue;
@@ -601,6 +640,14 @@ export async function reposcan(dir: string, o: RepoScanOptions = {}): Promise<Re
     }
   }
 
+  if (pycs.length) {
+    for (const c of await checkPycFiles(pycs.map((r) => join(root, r)), { compile: o.pythonCompile })) {
+      if (c.severity !== "high" && c.severity !== "review") continue;
+      const rel = relative(root, c.pyc).split(sep).join("/");
+      findings.push({ id: `python.pyc-${c.status}`, check: "python", severity: c.severity, title: c.status === "orphan-sourceless" ? "compiled Python with no source: Python imports it, and nobody can review it" : "compiled Python that does not match its source", file: rel, line: 1, evidence: excerpt(c.how), fix: "Delete the .pyc (Python rebuilds it from the .py), and find out how a different one got here." });
+    }
+  }
+  notes.push("compiled Python: .pyc files the repository lists are checked against their .py; __pycache__ is usually git-ignored and not listed (ingress pycheck <dir> checks every one)");
   if (skipped.overCap) notes.push(`${skipped.overCap} file(s) not scanned: over the cap of ${maxFiles} files or ${Math.round(maxTotal / 1048576)} MB in total (--max-files raises the first)`);
   if (skipped.tooLarge) notes.push(`${skipped.tooLarge} file(s) over ${maxFileBytes} bytes not scanned`);
   notes.push("node_modules, dist and binary files are skipped; dependencies are not scanned");
