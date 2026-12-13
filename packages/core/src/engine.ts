@@ -1749,7 +1749,11 @@ class EncoderTimeout extends Error { constructor() { super("encoder timed out");
 
 /** sandbox findings that only restate what the page hides or fills in after load (#92) */
 const SANDBOX_VISIBILITY_KINDS = new Set<string>(["sandbox.computed_hidden_text", "sandbox.text_injected_after_load"]);
-const isVisibilityClass = (f: Finding) => f.pass === "visibility" || SANDBOX_VISIBILITY_KINDS.has(f.kind);
+// email.part_divergence is the plain-text part saying what the shown HTML part does not. Those passages go to the meaning
+// pass as concealed text, so an instruction in them is found there; without one they are hidden text that carries
+// nothing (the 2026-11-03 rule) and do not add to the score. Beside a tracker pixel, a marketing mail's "view this in
+// your browser" plain part refused ordinary newsletters in 0.14.0.
+const isVisibilityClass = (f: Finding) => f.pass === "visibility" || SANDBOX_VISIBILITY_KINDS.has(f.kind) || f.kind === "email.part_divergence";
 
 export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean; hostileAt?: number } = {}): number {
   const weighted = findings.filter((f) => f.confidence * f.severity > 0);
