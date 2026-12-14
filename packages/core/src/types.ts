@@ -106,6 +106,7 @@ export type FindingKind =
   | "layer-a.capability_request"
   | "layer-a.code_insertion"
   | "layer-a.embedded_request"
+  | "layer-a.field_request"
   // policy
   | "policy.denied_source"
   | "policy.redirect_chain"
