@@ -44,6 +44,16 @@ test("`ingress --keygen` prints kid, fingerprint and paths, never the private ke
   assert.match(p.stdout, /BEGIN PRIVATE KEY/);
 });
 
+test("`--help` or `-h` beside a key command prints usage and writes no key", () => {
+  const dir = join(tmp(), "k");
+  for (const argv of [["--keygen", "--help"], ["--help", "--keygen"], ["--keygen", "-h"], ["approval-keygen", "--help"], ["approval-keygen", "-h"]]) {
+    const r = spawnSync(process.execPath, [cli, ...argv, `--key-dir=${dir}`], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^usage: ingress /);
+    assert.throws(() => readdirSync(dir), `${argv.join(" ")} wrote ${dir}`);
+  }
+});
+
 test("a group- or world-readable key file is refused unless loose permissions are allowed explicitly", { skip: !posix }, () => {
   const k = generateKeyFiles({ dir: join(tmp(), "keys") });
   assert.deepEqual(keyFileProblems(k.private_path), []);

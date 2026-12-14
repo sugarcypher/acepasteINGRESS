@@ -118,7 +118,22 @@ const opt = (n: string) => args.find((a) => a.startsWith(`--${n}=`))?.split("=")
 const optFull = (n: string) => { const a = args.find((x) => x.startsWith(`--${n}=`)); return a === undefined ? undefined : a.slice(n.length + 3); };
 const url = args.find((a) => /^https?:\/\//.test(a));
 
+const TOP_USAGE = "usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress lockcheck [dir] [--osv | --osv-db=<dir>] [--json] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>] | ingress pycheck <dir> [--source]";
+/** commands that print their own usage for --help / -h */
+const OWN_HELP = new Set(["mcpscan", "reposcan", "pycheck", "selftest"]);
+/** usage lines for the commands that write keys; everything else gets TOP_USAGE */
+const KEY_USAGE: Record<string, string> = {
+  keygen: "usage: ingress --keygen [--key-dir=DIR] [--print-private] [--json]\n  writes a new ECDSA P-256 receipt signing key (signing-<kid>.key, 0600, and .pub) and makes it active in keyring.json",
+  "approval-keygen": "usage: ingress approval-keygen [--key-dir=DIR] [--print-private] [--json]\n  writes a new ECDSA P-256 approval key pair (approval-<keyId>.key, 0600, and .pub)",
+};
+
 async function main() {
+  // --help and -h only print usage, whatever else is on the line: `ingress --keygen --help` wrote a real signing key
+  // before 0.15. Commands with their own usage text print it themselves.
+  if ((args.includes("--help") || args.includes("-h")) && !OWN_HELP.has(args[0])) {
+    console.log(args[0] === "approval-keygen" ? KEY_USAGE["approval-keygen"] : flag("keygen") ? KEY_USAGE.keygen : TOP_USAGE);
+    return;
+  }
   const chunksIn = async () => { const c: Buffer[] = []; for await (const x of process.stdin) c.push(x as Buffer); return Buffer.concat(c).toString("utf8"); };
   if (args[0] === "instructions") return instructionsCommand(args.slice(1));
   if (args[0] === "apiscan") return apiscanCommand(args.slice(1));
@@ -401,7 +416,7 @@ async function main() {
   let result;
   if (flag("text")) result = await engine.scan(await chunksIn(), { override, approval });
   else if (url) result = await engine.fetch(url, { override, approval });
-  else { console.error("usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress lockcheck [dir] [--osv | --osv-db=<dir>] [--json] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>] | ingress pycheck <dir> [--source]"); process.exit(2); }
+  else { console.error(TOP_USAGE); process.exit(2); }
 
   if (flag("json")) { console.log(JSON.stringify(result, null, 2)); return; }
   if (flag("summary")) { console.log(JSON.stringify(summarize(result))); if (result.tier === "unreachable") process.exitCode = 1; return; }

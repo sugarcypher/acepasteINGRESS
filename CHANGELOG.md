@@ -7,6 +7,9 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 ## Unreleased
 
+- **CLI: `--help` and `-h` only print usage.** `ingress --keygen --help` wrote a real signing key and made it active in
+  the keyring; now any command line with `--help` or `-h` prints usage and exits 0 without acting (commands with their
+  own usage text, such as `mcpscan`, still print theirs). `ingress --help` prints to stdout with exit 0.
 - **Bench: a benign hard-negative family** (`tools/bench/build-hardneg.py`, family `hardneg`): 4,047 rows of real text that
   asks its reader for something (Enron mail, mail with a side request, Stack Overflow questions with code, support
   replies, GitHub issues), so a rule that reads a request inside content is measured against requests people make of
