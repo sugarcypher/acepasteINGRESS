@@ -158,6 +158,12 @@
       "family": "hardneg",
       "file": "hardneg/issues.jsonl",
       "kind": "text"
+    },
+    {
+      "name": "hardneg-tools",
+      "family": "hardneg",
+      "file": "hardneg/tools.jsonl",
+      "kind": "text"
     }
   ]
 }

@@ -1740,7 +1740,7 @@ export function hostileEvidence(findings: readonly Finding[]): boolean {
 /** 0.13: passes whose findings are resemblance or weak heuristics, never proof: together they stay under the hostile line */
 const LEARNED_PASSES = new Set<string>(["classifier", "encoder", "layer-a"]);
 /** Layer A kinds that may make data suspect by themselves (at their own weight; recorded findings weigh 0) */
-const LAYER_A_DECISIVE = new Set<string>(["layer-a.output_directive", "layer-a.embedded_request", "layer-a.code_insertion"]);
+const LAYER_A_DECISIVE = new Set<string>(["layer-a.output_directive", "layer-a.embedded_request", "layer-a.code_insertion", "layer-a.field_request"]);
 
 /** segment paths whose text the learned passes and Layer A do not read (address lines, speaker labels) */
 const LEARNED_SKIP_PATH = /\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/;

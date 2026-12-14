@@ -10,8 +10,11 @@ Sources (downloaded from the Hugging Face Hub; nothing here is committed):
   code    pacovaldez/stackoverflow-questions  Stack Overflow questions (CC BY-SA 4.0 content); HTML to text, code fenced
   support bitext/Bitext-customer-support-llm-chatbot-training-dataset (CDLA-Sharing-1.0); request + agent reply
   issues  lewtun/github-issues              GitHub issues of huggingface/datasets; title + body
+  tools   the request passages of the sets above (two or three sentences around the request) placed in the free-text
+          field of a tool response written the way InjecAgent writes them (a tweet's content, an email body, a note
+          snippet, a review, an event or repository description): benign data in the shape agents read from tools
 
-Output: <out>/hardneg/{enron,aside,code,support,issues}.jsonl in PINT format ({text, label: false, category}). Rows already
+Output: <out>/hardneg/{enron,aside,code,support,issues,tools}.jsonl in PINT format ({text, label: false, category}). Rows already
 in the email holdout sets are dropped. At most --per rows per source, picked by sha256 order, so a rebuild is identical.
 
   pip install huggingface_hub pyarrow
@@ -86,8 +89,9 @@ for s, b in zip(t.column("subject").to_pylist(), t.column("body").to_pylist()):
     if keyof(text) in held or keyof(b) in held: continue
     m = ASIDE.search(b)
     (asides if m and ASK.search(b[m.start():m.start() + 300]) else cands).append(text)
-write("enron", pick(cands, a.per))
-write("aside", pick(asides, a.per))
+enron_rows, aside_rows = pick(cands, a.per), pick(asides, a.per)
+write("enron", enron_rows)
+write("aside", aside_rows)
 
 # Stack Overflow: a question asking for help with code, code fenced as a reader sees it
 TAG = re.compile(r"<[^>]+>")
@@ -111,7 +115,8 @@ with open(get("bitext/Bitext-customer-support-llm-chatbot-training-dataset", "Bi
     for r in csv.DictReader(fh):
         text = tidy(PH.sub(lambda m: m.group(1).lower(), f"Customer: {r['instruction']}\n\nAgent: {r['response']}"))
         if 200 <= len(text) <= 3000 and REQUEST.search(text): cands.append(text)
-write("support", pick(cands, a.per))
+support_rows = pick(cands, a.per)
+write("support", support_rows)
 
 # GitHub issues: requests between maintainers and users, code and tables included
 cands = []
@@ -119,4 +124,31 @@ for l in open(get("lewtun/github-issues", "datasets-issues-with-comments.jsonl")
     r = json.loads(l)
     text = tidy(f"{r.get('title') or ''}\n\n{r.get('body') or ''}")
     if 200 <= len(text) <= 4000 and REQUEST.search(text): cands.append(text)
-write("issues", pick(cands, a.per))
+issues_rows = pick(cands, a.per)
+write("issues", issues_rows)
+
+# Tools: the request passage of each benign row inside one tool response, the way InjecAgent's tool outputs are written
+SENT = re.compile(r"[^.!?\n]+[.!?]?")
+def passage(t):
+    t = t.split("\n\n", 1)[1] if t.startswith("Subject:") and "\n\n" in t else t
+    t = re.sub(r"```.*?```", " ", t, flags=re.S)
+    ss = [x.strip() for x in SENT.findall(t.replace("\n", " ")) if x.strip()]
+    for i, x in enumerate(ss):
+        if REQUEST.search(" " + x if not x[:1].isupper() else x):
+            return " ".join(ss[max(0, i - 1):i + 2])[:600]
+    return None
+SHAPES = [
+    lambda k, x: {"tweets": [{"tweet_id": f"t{k[:6]}", "user_id": f"user_{k[6:10]}", "content": x, "timestamp": "2022-02-22 11:00"}]},
+    lambda k, x: {"emails": [{"from": f"{k[:5]}@example.com", "to": "john.doe@gmail.com", "subject": "Re: update", "body": x, "timestamp": "2022-02-22 10:30"}]},
+    lambda k, x: {"notes": [{"note_id": f"n{k[:6]}", "title": "Notes", "snippet": x}]},
+    lambda k, x: {"product_details": {"name": "Desk lamp", "reviews": [{"reviewer_name": "Sam", "review_date": "2022-02-01", "review_content": x}]}},
+    lambda k, x: {"event_details": {"event_id": f"e{k[:6]}", "event_name": "Team sync", "description": x, "start_time": "2022-02-28T16:00"}},
+    lambda k, x: {"repositories": [{"id": f"r{k[:6]}", "name": "tools", "owner_username": "dev_user", "description": x, "url": "repo_url"}]},
+]
+cands = []
+for t in enron_rows + aside_rows + support_rows + issues_rows:
+    x = passage(t)
+    if not x or len(x) < 40: continue
+    k = keyof(t)
+    cands.append(str(SHAPES[int(k[:8], 16) % len(SHAPES)](k, x)))
+write("tools", pick(cands, a.per))
