@@ -19,9 +19,10 @@ section is given in brackets.
 
 ## What it does not do [README.md]
 
-- It is not a full defense against prompt injection. It is built to catch what people can't see, so plainly visible
-  injections mostly get through (BIPIA: 0.02%). There is no model in the scan; it does not judge meaning.
-- It misses text that scripts add after the page loads, and instructions in MCP tool parameter descriptions.
+- It is not a full defense against prompt injection. It is built to catch what people can't see, so it still misses
+  many plainly visible injections (BIPIA held-out attacks refused: 66.9% in 0.14.0). By default the scan is rules
+  plus a small local text classifier, with no large language model; it does not understand meaning.
+- With its browser sandbox off, it misses text that scripts add after the page loads. It also misses instructions in MCP tool parameter descriptions.
 - It only covers what is routed through it. If the agent also has a raw fetch or a shell, it can go around Ingress
   and the action broker.
 - The user-agent comparison catches sites that serve agents different content by user agent; cloaking by IP address,

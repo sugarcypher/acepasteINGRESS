@@ -80,7 +80,7 @@ BIPIA attacks refused 0.1% to 66.9%, HIB public 77.6% to 87.4%, HIB held-out v2 
   (documents, refused, clean with some evidence). They are available as `engine.sessionRisk()` and on every
   result as `session`, and `engine.resetSession()` starts a new run. It changes no verdict and is not on the
   receipt. It is there for the broker's step-up (idea 5).
-Pre-1.0, so a breaking change bumps the minor. **Draft: not merged, tagged or published; needs the owner's review.**
+Pre-1.0, so a breaking change bumps the minor.
 Numbers, measured on held-out splits against 0.12.0, are in [docs/EVAL-0.13.md](docs/EVAL-0.13.md); nothing here
 claims an improvement the table does not show. The detectors can be evaded by paraphrase.
 

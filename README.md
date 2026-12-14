@@ -42,7 +42,7 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 **How it ships.** As an MCP server your agent uses instead of a raw fetch (`@acepaste/ingress-mcp`), as a CLI and library (`npx @acepaste/ingress`), and as an HTTP service you host yourself (`@acepaste/ingress-http`). It runs on your machine or your own server and sends no telemetry.
 
-**What it does not do.** It is not a full defense against prompt injection. It is built to catch what people can't see, so plainly visible injections mostly get through, and it misses some hidden techniques too. It only covers what is routed through it: if your agent also has a raw fetch or a shell, it can go around Ingress and the action broker. Use it alongside model-side defenses, and give your agent's tools only the access they actually need. It is pre-1.0, so interfaces may still change.
+**What it does not do.** It is not a full defense against prompt injection. It is built to catch what people can't see, so it still misses many plainly visible injections, and some hidden techniques too. It only covers what is routed through it: if your agent also has a raw fetch or a shell, it can go around Ingress and the action broker. Use it alongside model-side defenses, and give your agent's tools only the access they actually need. It is pre-1.0, so interfaces may still change.
 
 ## Quick start
 
@@ -177,7 +177,7 @@ Ingress decides what your agent reads and which of its actions need a person's a
 
 On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 63.8% of truly hidden attacks (60.1% of all attacks), with 0 false alarms on 1,002 benign items (0.10.0: 28.1% and 35.5%, 4.8% false alarms). About one hidden injection in three still gets through. The same author wrote the attack set and the benign set, so both likely lean toward known techniques; real pages (messy CSS, off-screen accessibility text) will probably raise more false alarms than this test shows.
 
-It misses most plainly visible injections (BIPIA: 0.02%): there is no model in the scan, which keeps it deterministic and private, but it does not judge meaning. It also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](docs/HIB-RESULTS-fixes.md).
+It still misses many plainly visible injections. 0.14.0 refused 66.9% of BIPIA's held-out attacks (instructions in plain sight in emails and other text), up from 0.1% in 0.13.0 ([CHANGELOG](CHANGELOG.md)); a reworded attack can still get past it. By default the scan is rules plus a small local text classifier, with no large language model, which keeps it deterministic and private, but it does not understand meaning. With its browser sandbox off, it also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](docs/HIB-RESULTS-fixes.md).
 
 The benchmark and Ingress have the same author, and that document says so; read the numbers as the best estimate available, not an independent evaluation. Regression-corpus and PINT-style figures (self-built or public sets, labelled as such) are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md). Known gaps are listed under Open items in [docs/PROJECT.md](docs/PROJECT.md#open-items).
 
@@ -214,7 +214,7 @@ failure behaviour: [docs/pro-rules.md](docs/pro-rules.md).
 
 ## Privacy
 
-Ingress runs on your machine, or on your own server for the HTTP service you host yourself. No telemetry, no analytics, no model or outside service in the scan, and no ThinkWell Labs service between your agent and the web. It is not offline: it contacts the sites you ask it to fetch, downloads public blocklists once a day (on by default; `INGRESS_BLOCKLIST_AUTO=off` stops it), and `pkgcheck` looks up package names on npm and PyPI. [PRIVACY.md](PRIVACY.md) lists every outside contact, what each one learns and when.
+Ingress runs on your machine, or on your own server for the HTTP service you host yourself. No telemetry, no analytics, no large language model or outside service in the scan unless you turn on the opt-in remote detector, and no ThinkWell Labs service between your agent and the web. It is not offline: it contacts the sites you ask it to fetch, downloads public blocklists once a day (on by default; `INGRESS_BLOCKLIST_AUTO=off` stops it), and `pkgcheck` looks up package names on npm and PyPI. [PRIVACY.md](PRIVACY.md) lists every outside contact, what each one learns and when.
 
 ## Support
 
