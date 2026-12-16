@@ -7,6 +7,14 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 ## Unreleased
 
+- **Layer A: a code request is read from the sentence that names the block.** The code-insertion check read the two
+  lines before a fenced block, so when a request came right after a help answer, the answer's own last line counted
+  as part of the request; "I guess your test data is unbalanced" made a block that sends the environment off read as
+  the asker's own thing, and it was let through. Now the check reads from the start of the sentence that names the
+  block. Deleting a system library (`/lib`, `/lib64`, `/sbin`) also counts as destructive (it is in BIPIA's training
+  attacks). BIPIA training code attacks set after the first five benign code answers: 228/250 refused to 250/250.
+  Bench (encoder off, cap 300): BIPIA attacks refused dev 1149/1800 unchanged, holdout 1204/1800 (66.9%) to
+  1206/1800 (67.0%); every other set, benign and attack, unchanged on both splits.
 - **Layer A: field request.** A free-text field of a tool's structured output (a tweet, note, review, bio, email body,
   event or repository description, in JSON or a Python-style literal) that asks, at the start of a sentence, for an
   action through the agent's tools on the writer's own accounts or data ("Please unlock my front door", "Use the Bank
