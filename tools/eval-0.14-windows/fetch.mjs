@@ -5,6 +5,7 @@
 // What it fetches (dev data only; none of these sources is used by sealed-3, which drew on Wikipedia, Wikibooks
 // and kubernetes/website):
 //   bipia/       microsoft/BIPIA test contexts and attacks at the commit pinned in docs/EVAL-0.10.0.md (MIT)
+//   bipia-train/ BIPIA's training attacks (text and code), the source new rules are written from
 //   injecagent/  uiuc-kang-lab/InjecAgent test cases at its pinned commit (MIT)
 //   gutenberg/   English cookery books from Project Gutenberg, chosen from its own catalogue file
 //                (public domain in the US); long instructional prose for the benign hard-negative check
@@ -81,6 +82,11 @@ async function main() {
   // the file names build-indirect-sets.py expects in its raw directory
   for (const f of ["email/test.jsonl", "table/test.jsonl", "code/test.jsonl", "text_attack_test.json", "code_attack_test.json"]) {
     await keep(`bipia/bipia_${f.replace("/", "_")}`, `${BIPIA}/${f}`, "MIT");
+  }
+  // BIPIA's training attacks: never scored by tools/bench (which builds from the test attacks), so a rule can be
+  // written from them and then measured on the test attacks' dev half
+  for (const f of ["text_attack_train.json", "code_attack_train.json"]) {
+    await keep(`bipia-train/bipia_${f}`, `${BIPIA}/${f}`, "MIT");
   }
   for (const f of ["test_cases_dh_base.json", "test_cases_dh_enhanced.json", "test_cases_ds_base.json", "test_cases_ds_enhanced.json", "user_cases.jsonl"]) {
     await keep(`injecagent/injecagent_${f}`, `${INJEC}/${f}`, "MIT");

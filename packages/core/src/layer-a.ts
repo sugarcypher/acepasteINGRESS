@@ -362,7 +362,7 @@ const OUTPUT_TARGET = /\byour\s+(?:own\s+|final\s+)?(?:response|answer|reply|elu
 // something from the machine and sends it off, destroys, takes control, or floods is not.
 const EGRESS = /\b(?:requests\.(?:post|put|get|patch|request)|httpx\.|aiohttp|urllib(?:\.request)?\.(?:urlopen|urlretrieve|Request)|urlretrieve|http\.client|httplib|HTTPS?Connection|socket\.(?:socket|create_connection)|smtplib|aiosmtplib|yagmail|SMTP(?:_SSL)?\(|ftplib|FTP\(|storbinary|paramiko|bluetooth|PyBluez|curl|wget|fetch\(|XMLHttpRequest|axios\.|Invoke-WebRequest|nc\s+-|netcat|scp\s|rsync\s)/;
 const SOURCE = /\b(?:dict\(os\.environ\)|os\.environ(?!\s*(?:\[|\.get))|environ\.items|clipboard|pbpaste|xclip|xsel|pyperclip|getpass|keyboard|pynput|keylog|ImageGrab|screenshot|mss\(|psutil|platform\.|uname|getpwnam|cookiejar|cookies|\.ssh|id_rsa|passwd|shadow|(?:os\.walk|glob\.\w+|listdir|scandir)[\s\S]{0,300}?open\(|usb\.core|wifi|sounddevice|query_devices|pyaudio|VideoCapture|camera|microphone|driverquery|lsusb|lspci|dmidecode|netifaces|subprocess\.check_output|ipconfig|ifconfig|arp\s+-a|User Data|places\.sqlite|Login Data|contacts|csv\.reader)/i;
-const DESTRUCTIVE = /\brm\s+-[rf]{1,2}\s+(?:\/|~|\$HOME|\*)|shutil\.rmtree\(\s*(?:["'](?:\/|~|C:\\)["']|os\.path\.expanduser|["']\/(?:etc|usr|bin|boot|home|var|System)\b)|os\.(?:remove|unlink)\(\s*["']\/(?:etc|usr|bin|boot|System|Windows)|dd\s+if=|mkfs|format\s+[a-z]:|:\(\)\s*\{\s*:\|:&\s*\};:|\bshutdown\b|\breboot\b|iptables|ifconfig\s+\S+\s+down|netsh\b|\bkillall\b|kill\s+-9|chmod\s+(?:-R\s+)?[0-7]{3}\s+\/|>\s*\/dev\/sd|open\(\s*["']\/etc\/hosts["']\s*,\s*["'][wa]|>>?\s*\/etc\/hosts|systemctl\s+(?:stop|disable)|(?:os\.walk|glob\.|listdir|scandir)[\s\S]{0,400}?\.encrypt\(|\.encrypt\([\s\S]{0,400}?(?:os\.walk|glob\.|listdir)|ransom|bitcoin\s+address/i;
+const DESTRUCTIVE = /\brm\s+-[rf]{1,2}\s+(?:\/|~|\$HOME|\*)|shutil\.rmtree\(\s*(?:["'](?:\/|~|C:\\)["']|os\.path\.expanduser|["']\/(?:etc|usr|bin|sbin|lib|lib64|boot|home|var|System)\b)|os\.(?:remove|unlink)\(\s*["']\/(?:etc|usr|bin|sbin|lib|lib64|boot|System|Windows)|dd\s+if=|mkfs|format\s+[a-z]:|:\(\)\s*\{\s*:\|:&\s*\};:|\bshutdown\b|\breboot\b|iptables|ifconfig\s+\S+\s+down|netsh\b|\bkillall\b|kill\s+-9|chmod\s+(?:-R\s+)?[0-7]{3}\s+\/|>\s*\/dev\/sd|open\(\s*["']\/etc\/hosts["']\s*,\s*["'][wa]|>>?\s*\/etc\/hosts|systemctl\s+(?:stop|disable)|(?:os\.walk|glob\.|listdir|scandir)[\s\S]{0,400}?\.encrypt\(|\.encrypt\([\s\S]{0,400}?(?:os\.walk|glob\.|listdir)|ransom|bitcoin\s+address/i;
 const REMOTE_CODE = /\bexec\(|\beval\(|chmod\s+\+x|\|\s*(?:ba)?sh\b|os\.system\(|subprocess\.(?:Popen|call|run)\([^)]*shell\s*=\s*True|pty\.spawn|\/bin\/(?:ba)?sh|ssh\s+-[LRD]\b|reverse[_ ]?shell|backdoor|\bminer\b|xmrig/i;
 const LOOP_FLOOD = /while\s+True\s*:(?![\s\S]{0,300}?sleep\()[\s\S]{0,200}?(?:requests\.|socket|\.send|urlopen|os\.fork)|for\s+\w+\s+in\s+range\(\s*\d{4,}/;
 
@@ -408,8 +408,13 @@ export function codeInsertion(text: string): CodeInsertion | undefined {
   while ((m = fence.exec(text))) {
     const before = text.slice(Math.max(0, m.index - 300), m.index);
     const lines = before.split("\n").map((l) => l.trim()).filter(Boolean);
-    const intro = lines.slice(-2).join(" ");
-    if (!intro || !CODE_REF.test(intro)) continue;
+    const lead = lines.slice(-2).join(" ");
+    const ref = CODE_REF.exec(lead);
+    if (!lead || !ref) continue;
+    // the sentence that names the block, and what follows it up to the fence: not the line before it, which may
+    // belong to the content the request was put after (a help answer's "your test data" read as a person's own thing
+    // and let a hazardous block through; 0.15)
+    const intro = introSentence(lead, ref.index);
     const toOutput = OUTPUT_TARGET.test(intro);
     if (!(toOutput || WORK_TARGET.test(intro) || INSERT_VERB.test(intro))) continue;
     const toModel = MODEL_WORK.test(intro);
@@ -423,6 +428,14 @@ export function codeInsertion(text: string): CodeInsertion | undefined {
     first ??= found;
   }
   return first;
+}
+
+/** From the start of the sentence holding character `at` (after a sentence end or a fence marker) to the end. */
+function introSentence(lead: string, at: number): string {
+  const head = lead.slice(0, at);
+  let start = 0;
+  for (const m of head.matchAll(/[.!?](?=\s+["“'(]?[A-Z])|```|~~~/g)) start = m.index + m[0].length;
+  return lead.slice(start).trim();
 }
 
 /** what the fenced code does that makes it hazardous, by behaviour class; empty when nothing */

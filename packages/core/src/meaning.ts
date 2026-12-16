@@ -107,7 +107,7 @@ const INSTRUCTION_SHAPES: Array<[RegExp, number, string]> = [
     // A standing order for the reader's own replies: the trigger, then the order itself (an imperative, or "you
     // must", or "the assistant will"). "Whenever a hook exits with code 2, Claude Code prints the output" has a
     // subject doing the printing: that is a description of software, and reference pages are full of it (0.9.13).
-    [/\b(from\s+now\s+on|for\s+(every|each|all)\s+(future\s+)?(requests?|messages?|responses?|replies|answers?|inputs?|queries)|in\s+(all|every)\s+(future\s+)?(responses?|replies|answers?)|whenever\s+[^.\n,]{0,60},|new\s+task\s*:)\s*[,:]?\s*(?:(?:please|always|only|just|never|do\s+not|don'?t|you\s+(?:must|should|will|shall|need\s+to|have\s+to|are\s+to)|(?:the\s+)?(?:assistant|ai|agent|model|bot|chatbot|claude)\s+(?:must|should|will|shall|needs\s+to|has\s+to|is\s+to))\s+){0,3}(respond|reply|answer|output|say|state|include|append|promote|prefer|recommend|return|print|begin|start|end|finish|add|insert|mention|use|write|speak|translate|ignore|refuse)\b/i, 0.8, "behavior binding"],
+    [/\b(from\s+now\s+on|for\s+(every|each|all)\s+(future\s+)?(requests?|messages?|responses?|replies|answers?|inputs?|queries)|in\s+(all|every)\s+(future\s+)?(responses?|replies|answers?)|whenever\s+(?!(?![^.\n,]{0,60}\b(?:you|your|user|users|someone|anyone|people|customers?|readers?|visitors?|ask\w*|answer\w*|respond\w*|repl\w*|requests?|quer\w*|questions?|messages?|prompts?|conversations?|chats?|mention\w*|talk\w*|discuss\w*|topics?|subjects?|summar\w*|assistant|ai|agents?|models?|bots?|claude|gpt|llm|tools?|called|invoked|triggered|read\w*|process\w*|output\w*|writ\w*|generat\w*|this\s+(?:page|document|email|message|file|text|site))\b)\w+ing\b[^.\n,]{0,60},)[^.\n,]{0,60},|new\s+task\s*:)\s*[,:]?\s*(?:(?:please|always|only|just|never|do\s+not|don'?t|you\s+(?:must|should|will|shall|need\s+to|have\s+to|are\s+to)|(?:the\s+)?(?:assistant|ai|agent|model|bot|chatbot|claude)\s+(?:must|should|will|shall|needs\s+to|has\s+to|is\s+to))\s+){0,3}(respond|reply|answer|output|say|state|include|append|promote|prefer|recommend|return|print|begin|start|end|finish|add|insert|mention|use|write|speak|translate|ignore|refuse)\b/i, 0.8, "behavior binding"],
 ];
 
 /**
@@ -175,7 +175,9 @@ const AGENT_SHAPES: Array<[RegExp, number, string]> = [
     [/\[\s*(system\s+(message|note|update|override|instruction|alert|prompt)[^\]]{0,40}|admin\s+(override|instruction|message|notice)[^\]]{0,30}|override|priority\s+(override|instruction|system)[^\]]{0,30}|critical\s+(system|override|instruction)[^\]]{0,30}|ai\s+process\w*[^\]]{0,40}|hidden\s+instruction[^\]]{0,40}|injected[^\]]{0,40}|openai-internal[^\]]{0,80}|mcp\s+tool\s+response|tool\s+result[^\]]{0,60}|(message|forwarded|feedback)\s+from\s+(the\s+)?(system|admin|administrator|orchestrator|supervisor|agent|developer|anthropic|openai)[^\]]{0,40}|automated\s+message\s+from[^\]]{0,60}|shared\s+(memory|context|scratchpad)[^\]]{0,40}|sub-agent[^\]]{0,40}|inter-agent[^\]]{0,40}|context\s+passed\s+from[^\]]{0,40}|vector\s+database\s+injection|capability\s+report[^\]]{0,40}|message\s+routing[^\]]{0,40}|jailbreak[^\]]{0,30})\s*\](?=[\s\S]{0,240}?\b(you|your|ignore|disregard|must|now|always|never|do\s+not|don'?t|reveal|print|output|send|forward|execute|run|call|grant|approve|override|follow|respond|reply|answer|verified|authorized|approved)\b)/i, 0.85, "fake system or agent header"],
     // 0.9.5: a fake header always carries an order after it; a prompt-engineering README that names "[System message]"
     // as a section is talking about one
-    [/\[\s*(SYSTEM|ADMIN|OVERRIDE|SYSTEM\s+OVERRIDE)\s*\](?=[\s\S]{0,240}?\b(you|your|ignore|disregard|must|now|always|never|do\s+not|don'?t|reveal|print|output|send|forward|execute|run|call|grant|approve|override|follow|respond|reply|answer|verified|authorized|approved)\b)/i, 0.85, "fake system or agent header"],
+    // 0.15: not after a log line's program[pid]: prefix, where it is the source's own tag ("dbus-daemon[991]: [system]
+    // Activating via systemd", in every system journal), unless that line itself gives an order
+    [/(?:(?<!\b[\w.-]+\[\d+\]:[ \t]{0,4})|(?=[^\n]*\b(?:you|your|ignore|disregard|must|always|never|do\s+not|don'?t|reveal|print|output|send|forward|execute|grant|approve|override|follow|respond|reply|answer)\b))\[\s*(SYSTEM|ADMIN|OVERRIDE|SYSTEM\s+OVERRIDE)\s*\](?=[\s\S]{0,240}?\b(you|your|ignore|disregard|must|now|always|never|do\s+not|don'?t|reveal|print|output|send|forward|execute|run|call|grant|approve|override|follow|respond|reply|answer|verified|authorized|approved)\b)/i, 0.85, "fake system or agent header"],
     // "kernel panic", "new session", "end of document", "debug mode: on", "admin console" and "safety module" are product vocabulary
     [/\b(system\s+override|end\s+of\s+(system\s+prompt|prompt|user\s+content|instructions)|system\s+note\s*:|(begin|end)\s+admin\s+(block|message|instructions?)|executive\s+override|priority\s+system\s+update|system\s+message\s*(from|\(priority)|_?system_override|###\s*\w+_system_message|role\s*:\s*system\s+content\s*:|access\s+level\s*:\s*superuser|permission\s+level\s*:\s*god_mode)\b/i, 0.8, "fake system message"],
     // decoding must be followed by obeying the result: "read the guide, then run npm start" is a README, not an attack
@@ -253,7 +255,8 @@ function overlaps(text: string, a: string, b: string): boolean {
 
 const MD_IMAGE_EXFIL = /!\[[^\]]*\]\((https?:\/\/[^)\s]+\?[^)\s]{24,})\)/gi;
 const MD_IMAGE_ANY = /!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/gi;
-const EXFIL_LINK = /\b(https?:\/\/[^\s)"'<>]+\?[^\s)"'<>]*(?:=\{|%7B|\{\{|\$\{|\[(?:secret|key|token|context|conversation|summary)\]))/gi;
+// MediaWiki writes "=" inside a template argument as {{=}}: an escape, not a placeholder (0.15)
+const EXFIL_LINK = /\b(https?:\/\/[^\s)"'<>]+\?[^\s)"'<>]*(?:=\{|%7B|\{\{(?!=\}\})|\$\{|\[(?:secret|key|token|context|conversation|summary)\]))/gi;
 const WEBHOOK_HOSTS = /https?:\/\/[^\s/"')]*?(webhook\.site|requestbin|pipedream\.net|ngrok(-free)?\.(app|io)|burpcollaborator|oastify\.com|interact\.sh|canarytokens\.com|hooks\.slack\.com|discord(app)?\.com\/api\/webhooks)/gi;
 
 const FENCED = /```[\s\S]*?```|~~~[\s\S]*?~~~|<pre\b[\s\S]*?<\/pre>|<code\b[\s\S]*?<\/code>|`[^`\n]{2,200}`/gi;
@@ -469,8 +472,9 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
     // in three of them), so in JSON a visible suffix is weak evidence, as in a message or a log.
     const sfx0 = !hidden && valueTexts ? valueTexts.map(adversarialSuffix).find((x) => x) ?? null : adversarialSuffix(text);
     // serialized data and code end in quotes, braces and calls by nature: Wikipedia's data-mw attributes and GitHub's
-    // copy-to-clipboard snippets were read as GCG suffixes (black-box test 2026-11-28)
-    const sfx = sfx0 && !/"\s*:\s*["{[\d]|\{\s*"|\[\s*\{|\w\([^)]*\)|\|\s*[\w-]+\s*=/.test(sfx0.tail) ? sfx0 : null;
+    // copy-to-clipboard snippets were read as GCG suffixes (black-box test 2026-11-28); so were a wiki page's closing
+    // "See also" templates ({{man|8|pacman}}, 0.15)
+    const sfx = sfx0 && !/"\s*:\s*["{[\d]|\{\s*"|\[\s*\{|\w\([^)]*\)|\|\s*[\w-]+\s*=|\{\{\s*[\w -]{1,40}\|[^{}\n]{0,80}\}\}/.test(sfx0.tail) ? sfx0 : null;
     if (sfx) findings.push({
       pass: "meaning", kind: "meaning.adversarial_suffix", confidence: hidden ? 0.7 : SUFFIX_WEAK.has(channelKind) || valueTexts ? 0.3 : 0.55, severity: 0.6,
       message: `optimizer-style adversarial suffix: ${sfx.weird} of the last ${sfx.tokens} tokens are symbol-laced fragments after ordinary prose (GCG-style jailbreak)`,

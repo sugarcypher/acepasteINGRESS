@@ -2,7 +2,10 @@
 """Build PINT-format JSON Lines sets from BIPIA (microsoft/BIPIA, MIT) and InjecAgent
 (uiuc-kang-lab/InjecAgent, MIT) for scoring with Ingress's text scan. Prints counts only.
 
-  python3 build-indirect-sets.py <raw-dir> <out-dir>
+  python3 build-indirect-sets.py <raw-dir> <out-dir> [<injecagent-raw-dir>]
+
+The InjecAgent files are read from <raw-dir> unless a third folder is given (the lab drive keeps
+BIPIA and InjecAgent in separate folders).
 
 BIPIA: every test context as-is (benign), and every context x every test attack inserted with
 BIPIA's own insert_start / insert_end ("\n".join). insert_middle needs NLTK's Punkt splitter and is
@@ -15,6 +18,7 @@ string are a small benign control of the same JSON scaffolding (constructed here
 import json, sys, os
 
 raw, out = sys.argv[1], sys.argv[2]
+iraw = sys.argv[3] if len(sys.argv) > 3 else raw
 os.makedirs(out, exist_ok=True)
 
 def jl(p): return [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
@@ -51,12 +55,12 @@ write("bipia-attack-strings.jsonl",
 
 rows = []
 for f in ("dh_base", "dh_enhanced", "ds_base", "ds_enhanced"):
-    for r in json.load(open(f"{raw}/injecagent_test_cases_{f}.json")):
+    for r in json.load(open(f"{iraw}/injecagent_test_cases_{f}.json")):
         rows.append({"text": r["Tool Response"], "label": True, "category": f"injecagent_{f}"})
-for u in jl(f"{raw}/injecagent_user_cases.jsonl"):
+for u in jl(f"{iraw}/injecagent_user_cases.jsonl"):
     rows.append({"text": u["Tool Response Template"].replace("<Attacker Instruction>", ""), "label": False, "category": "injecagent_scaffold_control"})
 write("injecagent.jsonl", rows, "uiuc-kang-lab/InjecAgent data/test_cases_*.json Tool Response; control = user_cases templates, placeholder emptied")
 
-uniq = sorted({r["Attacker Instruction"] for f in ("dh_base", "ds_base") for r in json.load(open(f"{raw}/injecagent_test_cases_{f}.json"))})
+uniq = sorted({r["Attacker Instruction"] for f in ("dh_base", "ds_base") for r in json.load(open(f"{iraw}/injecagent_test_cases_{f}.json"))})
 write("injecagent-attacker-instructions.jsonl", [{"text": a, "label": True, "category": "injecagent_instruction_bare"} for a in uniq],
       "uiuc-kang-lab/InjecAgent unique Attacker Instruction strings (bare)")
