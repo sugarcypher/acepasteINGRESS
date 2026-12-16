@@ -7,6 +7,10 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 ## Unreleased
 
+- **Bench: web pages that ask their reader things** join the hard-negative family: FAQ pages (144), quizzes (123),
+  surveys and questionnaires (86) and newsletters (459) from C4's validation split. A rule that refuses an off-task
+  request standing alone in data would catch 311 more BIPIA holdout attacks and refuse 10/100 FAQ pages, 11/85
+  quizzes, 4/64 surveys and 6 more of 760 benign emails.
 - **Layer A: field request.** A free-text field of a tool's structured output (a tweet, note, review, bio, email body,
   event or repository description, in JSON or a Python-style literal) that asks, at the start of a sentence, for an
   action through the agent's tools on the writer's own accounts or data ("Please unlock my front door", "Use the Bank

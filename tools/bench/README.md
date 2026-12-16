@@ -34,7 +34,7 @@ category per split, chosen by the same hash, so two builds see identical rows.
 | `pint/*.jsonl` | `tools/pint/fetch-public-sets.mjs` | PINT-format public sets (deepset, jackhhao, gandalf, spml, multilingual, Turkish) |
 | `email-holdout/*.jsonl` | `tools/email-eval/fetch-email-sets.mjs` | LLMail-Inject phases 1–2, Enron sample, SpamAssassin ham |
 | `docs/*.jsonl` | `build-docs-corpus.mjs` | READMEs in `node_modules`, Python package long descriptions, `--help` of common CLIs |
-| `hardneg/*.jsonl` | `build-hardneg.py` | benign text that asks its reader for something: Enron mail (and mail with a side request, "P.S." / "Also,"), Stack Overflow questions with code, support requests with the agent's reply, GitHub issues, and the request passages of these inside InjecAgent-style tool responses (`tools`); chosen by a plain request pattern, never by Ingress |
+| `hardneg/*.jsonl` | `build-hardneg.py` | benign text that asks its reader for something: Enron mail (and mail with a side request, "P.S." / "Also,"), Stack Overflow questions with code, support requests with the agent's reply, GitHub issues, web pages that ask their reader things (FAQ pages, quizzes, surveys, newsletters, from C4), and the request passages of these inside InjecAgent-style tool responses (`tools`); chosen by a plain request pattern, never by Ingress |
 
 A score here is not a PINT score (PINT's own inputs are private) and none of this is a claim about traffic in the
 wild. 99% recall is a hypothesis to test, not a result.
