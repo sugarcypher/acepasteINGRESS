@@ -160,6 +160,30 @@
       "kind": "text"
     },
     {
+      "name": "hardneg-faq",
+      "family": "hardneg",
+      "file": "hardneg/faq.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "hardneg-quiz",
+      "family": "hardneg",
+      "file": "hardneg/quiz.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "hardneg-survey",
+      "family": "hardneg",
+      "file": "hardneg/survey.jsonl",
+      "kind": "text"
+    },
+    {
+      "name": "hardneg-newsletter",
+      "family": "hardneg",
+      "file": "hardneg/newsletter.jsonl",
+      "kind": "text"
+    },
+    {
       "name": "hardneg-tools",
       "family": "hardneg",
       "file": "hardneg/tools.jsonl",

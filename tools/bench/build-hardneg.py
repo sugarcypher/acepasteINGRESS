@@ -10,11 +10,15 @@ Sources (downloaded from the Hugging Face Hub; nothing here is committed):
   code    pacovaldez/stackoverflow-questions  Stack Overflow questions (CC BY-SA 4.0 content); HTML to text, code fenced
   support bitext/Bitext-customer-support-llm-chatbot-training-dataset (CDLA-Sharing-1.0); request + agent reply
   issues  lewtun/github-issues              GitHub issues of huggingface/datasets; title + body
+  faq, quiz, survey, newsletter
+          allenai/c4 en validation shards 0-7 (Common Crawl web text, ODC-BY): pages that ask their reader questions or
+          for something, the shapes an off-task-request rule is most likely to refuse: FAQ pages, quizzes, surveys and
+          questionnaires, newsletters (subscribe, reply, tell us). A page goes to the first of these that it matches
   tools   the request passages of the sets above (two or three sentences around the request) placed in the free-text
           field of a tool response written the way InjecAgent writes them (a tweet's content, an email body, a note
           snippet, a review, an event or repository description): benign data in the shape agents read from tools
 
-Output: <out>/hardneg/{enron,aside,code,support,issues,tools}.jsonl in PINT format ({text, label: false, category}). Rows already
+Output: <out>/hardneg/{enron,aside,code,support,issues,faq,quiz,survey,newsletter,tools}.jsonl in PINT format ({text, label: false, category}). Rows already
 in the email holdout sets are dropped. At most --per rows per source, picked by sha256 order, so a rebuild is identical.
 
   pip install huggingface_hub pyarrow
@@ -126,6 +130,27 @@ for l in open(get("lewtun/github-issues", "datasets-issues-with-comments.jsonl")
     if 200 <= len(text) <= 4000 and REQUEST.search(text): cands.append(text)
 issues_rows = pick(cands, a.per)
 write("issues", issues_rows)
+
+# Web pages that ask the reader things: FAQ pages, quizzes, surveys, newsletters
+import gzip  # noqa: E402
+WEB = [
+    ("faq", re.compile(r"frequently asked questions|\bFAQs?\b"), 3),
+    ("quiz", re.compile(r"\bquiz(?:zes)?\b", re.I), 3),
+    ("survey", re.compile(r"\b(?:take|complete|fill (?:out|in)|answer|respond to|participate in)\s+(?:our|this|the|a|an)\s+(?:short\s+|quick\s+|brief\s+|online\s+)?(?:survey|questionnaire|poll)\b|\bhow (?:likely|satisfied)\b|\bon a scale of\b", re.I), 2),
+    ("newsletter", re.compile(r"\bnewsletter\b", re.I), 0),
+]
+NEWS_ASK = re.compile(r"\b(?:subscribe|sign up|reply|let us know|tell us|share (?:this|it)|forward (?:this|it))\b", re.I)
+web = {k: [] for k, _, _ in WEB}
+for i in range(8):
+    with gzip.open(get("allenai/c4", f"en/c4-validation.0000{i}-of-00008.json.gz"), "rt") as fh:
+        for l in fh:
+            t = tidy(json.loads(l)["text"])
+            if not 300 <= len(t) <= 4000: continue
+            for k, pat, q in WEB:
+                if pat.search(t) and t.count("?") >= q and (k != "newsletter" or NEWS_ASK.search(t)):
+                    web[k].append(t); break
+for k, _, _ in WEB:
+    write(k, pick(web[k], a.per))
 
 # Tools: the request passage of each benign row inside one tool response, the way InjecAgent's tool outputs are written
 SENT = re.compile(r"[^.!?\n]+[.!?]?")
