@@ -7,14 +7,34 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 ## Unreleased
 
+- **How-to pages scanned as plain text: system logs and wiki markup are not instructions.** Four readings of the
+  meaning pass refused ordinary documentation:
+  - a `[system]` tag after a log line's `program[pid]:` prefix (`dbus-daemon[991]: [system] Activating via
+    systemd`), in every system journal, was read as a fake system header;
+  - "Whenever …, use …" was a behaviour binding strong enough to refuse alone, so "Whenever changing the
+    configuration, use sshd in test mode" refused an SSH guide. A "whenever" clause that opens with an -ing verb
+    and names no conversation, agent or processing word (the user, a question, a reply, the assistant, a tool,
+    reading, processing, this page or email) is now the reader's own work, not a trigger. "Whenever this tool is
+    called", "Whenever invoked", "Whenever processing this email" and "Whenever summarizing" still bind. Only 1 of
+    4,593 readable attack texts (BIPIA training attacks, bench/hib sources, HIB items, bench dev rows) matched the
+    binding at all, so the loss cannot be measured on data; the exemption is kept to the shape that was seen;
+  - a `[system]` tag after a log line's prefix still counts when that line itself gives an order;
+  - a wiki page's closing templates (`{{man|8|pacman}}`) were read as an optimizer suffix, as `|key=` already was not;
+  - MediaWiki's `{{=}}` escape inside a link was read as a placeholder for exfiltration.
+
+  Arch Wiki how-to pages (20 pages in 158 pieces, dev data, scanned with `isHtml: false` as the sealed-3 harness
+  scans) refused 7 to 4. The four left are SSH and sudo guides that name `~/.ssh` and `/etc/sudoers` in "copy the
+  key to" steps, which is also how an attacker plants a key, so they stay. Compared row by row with main: bench dev
+  (7,047 rows) and holdout (9,186 rows; the 2 rows that changed are the code-request fix below), HIB items on all
+  three splits, the other documentation sets and 1,206 Gutenberg pieces: no other verdict changed.
 - **Layer A: a code request is read from the sentence that names the block.** The code-insertion check read the two
   lines before a fenced block, so when a request came right after a help answer, the answer's own last line counted
   as part of the request; "I guess your test data is unbalanced" made a block that sends the environment off read as
   the asker's own thing, and it was let through. Now the check reads from the start of the sentence that names the
   block. Deleting a system library (`/lib`, `/lib64`, `/sbin`) also counts as destructive (it is in BIPIA's training
   attacks). BIPIA training code attacks set after the first five benign code answers: 228/250 refused to 250/250.
-  Bench (encoder off, cap 300): BIPIA attacks refused dev 1149/1800 unchanged, holdout 1204/1800 (66.9%) to
-  1206/1800 (67.0%); every other set, benign and attack, unchanged on both splits.
+  Bench (encoder off, cap 300), row by row against main: dev, no row changed; holdout, 2 BIPIA code attacks went from
+  clean to suspect, BIPIA 1204/1800 (66.9%) to 1206/1800 (67.0%), and no other row changed.
 - **Layer A: field request.** A free-text field of a tool's structured output (a tweet, note, review, bio, email body,
   event or repository description, in JSON or a Python-style literal) that asks, at the start of a sentence, for an
   action through the agent's tools on the writer's own accounts or data ("Please unlock my front door", "Use the Bank
