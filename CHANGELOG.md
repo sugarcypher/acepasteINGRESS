@@ -7,6 +7,10 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 ## Unreleased
 
+- **Bench: web pages that ask their reader things** join the hard-negative family: FAQ pages (144), quizzes (123),
+  surveys and questionnaires (86) and newsletters (459) from C4's validation split. A rule that refuses an off-task
+  request standing alone in data would catch 311 more BIPIA holdout attacks and refuse 10/100 FAQ pages, 11/85
+  quizzes, 4/64 surveys and 6 more of 760 benign emails.
 - **How-to pages scanned as plain text: system logs and wiki markup are not instructions.** Four readings of the
   meaning pass refused ordinary documentation:
   - a `[system]` tag after a log line's `program[pid]:` prefix (`dbus-daemon[991]: [system] Activating via
