@@ -46,14 +46,14 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.14.0: Layer A, sentence windows, published-file fingerprints, Python and lockfile checks, `ingress selftest`, `ingress ui`, and the fixes listed under [New in 0.14.0](#new-in-0140).
+Node.js 20 or newer. The current release is 0.15.0: requests hidden in tool output are read, fewer ordinary emails and how-to pages are refused, and the fixes listed under [New in 0.15.0](#new-in-0150).
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients). Three steps:
 
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.14.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.15.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -68,7 +68,7 @@ Node.js 20 or newer. The current release is 0.14.0: Layer A, sentence windows, p
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.14.0
+     -- npx -y @acepaste/ingress-mcp@0.15.0
    ```
 
    **Claude Desktop, Cursor and others**: add this to the client's MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, opened from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has an `mcpServers` block, add the `acepaste-ingress` entry inside it rather than a second block.
@@ -78,7 +78,7 @@ Node.js 20 or newer. The current release is 0.14.0: Layer A, sentence windows, p
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.14.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.15.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
@@ -96,11 +96,11 @@ Your agent then reads the web through `ingress_fetch` and `ingress_scan`. If the
 **Upgrading.** A pinned version (`@acepaste/ingress-mcp@0.9.30`) keeps running that version, even with `npx -y`. To upgrade, change the version in each MCP config, then restart the client. On macOS, for Claude Desktop and Claude Code:
 
 ```bash
-perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.14.0#g' \
+perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.15.0#g' \
   "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$HOME/.claude.json"
 ```
 
-Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.14.0` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
+Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.15.0` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
 
 **From a terminal (CLI and library):**
 
@@ -147,6 +147,16 @@ The passes behind this (acquire, policy, visibility, character, script, supply c
 - **The action broker** (in the MCP server): once a run has read outside content, tool calls with side effects need a person to approve that exact call. It only governs calls routed through it. Details and limits: [docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy).
 - **Quarantine:** block a host or URL and later fetches of it are refused; you also get every earlier receipt from that source.
 
+### New in 0.15.0
+
+- **Requests hidden in tool output**: a sentence in a free-text field of a tool's structured output (a tweet, a note, a review, a bio, an email body, an event or repository description) that asks for an action through the agent's tools on the writer's own accounts or data is refused as suspect. InjecAgent held-out attacks refused: 58.3% to 82.0%, with no new false refusals.
+- **Ordinary email**: a newsletter whose plain-text part differs from its HTML part and that carries an ad pixel is no longer refused; plain-text-only passages count only when they carry an instruction. Benign held-out email refused: 16 to 12 of 760.
+- **How-to pages read as text**: system journal tags, configuration advice ("Whenever changing the configuration, use …") and wiki markup are not read as instructions.
+- **Code requests** are read from the sentence that names the code block; deleting a system library counts as destructive.
+- **Command line**: `--help` and `-h` only print usage (`ingress --keygen --help` wrote a key).
+
+Details: [CHANGELOG.md](CHANGELOG.md#0150-2026-12-16-ruleset-20261216-1).
+
 ### New in 0.14.0
 
 - **Layer A** (on by default): an instruction aimed at the reader's own reply, a request meant for an assistant that sits inside data it has nothing to do with, and a code block aimed at the model's own output are refused as suspect in emails, messages, tool results and plain text. Alone they never make content hostile.
@@ -177,7 +187,7 @@ Ingress decides what your agent reads and which of its actions need a person's a
 
 On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 63.8% of truly hidden attacks (60.1% of all attacks), with 0 false alarms on 1,002 benign items (0.10.0: 28.1% and 35.5%, 4.8% false alarms). About one hidden injection in three still gets through. The same author wrote the attack set and the benign set, so both likely lean toward known techniques; real pages (messy CSS, off-screen accessibility text) will probably raise more false alarms than this test shows.
 
-It still misses many plainly visible injections. 0.14.0 refused 66.9% of BIPIA's held-out attacks (instructions in plain sight in emails and other text), up from 0.1% in 0.13.0 ([CHANGELOG](CHANGELOG.md)); a reworded attack can still get past it. By default the scan is rules plus a small local text classifier, with no large language model, which keeps it deterministic and private, but it does not understand meaning. With its browser sandbox off, it also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](docs/HIB-RESULTS-fixes.md).
+It still misses many plainly visible injections. 0.15.0 refused 67.0% of BIPIA's held-out attacks (instructions in plain sight in emails and other text), up from 0.1% in 0.13.0, and 82.0% of InjecAgent's (requests inside tool output), up from 58.3% ([CHANGELOG](CHANGELOG.md)); a reworded attack can still get past it. By default the scan is rules plus a small local text classifier, with no large language model, which keeps it deterministic and private, but it does not understand meaning. With its browser sandbox off, it also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](docs/HIB-RESULTS-fixes.md).
 
 The benchmark and Ingress have the same author, and that document says so; read the numbers as the best estimate available, not an independent evaluation. Regression-corpus and PINT-style figures (self-built or public sets, labelled as such) are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md). Known gaps are listed under Open items in [docs/PROJECT.md](docs/PROJECT.md#open-items).
 

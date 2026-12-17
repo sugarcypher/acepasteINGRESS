@@ -28,7 +28,7 @@ Full documentation: https://github.com/sugarcypher/acepasteINGRESS
 
 On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0 caught 63.8% of truly hidden attacks (60.1% of all attacks), with 0 false alarms on 1,002 benign items (0.10.0: 28.1% and 35.5%, 4.8% false alarms). About one hidden injection in three still gets through. The same author wrote the attack set and the benign set, so both likely lean toward known techniques; real pages (messy CSS, off-screen accessibility text) will probably raise more false alarms than this test shows. Those numbers were measured with the 0.11.1 / 0.12.x rules; the two rules added in 0.13.0 (download-and-run instructions, LLM API endpoint overrides) were tested only on fixtures written by the author and on dev data (benign false alarms unchanged: 12 of 2,880 dev rows), and are not in them.
 
-It still misses many plainly visible injections: 0.14.0 refused 66.9% of BIPIA's held-out attacks (instructions in plain sight in emails and other text), and a reworded attack can still get past it. By default the scan is rules plus a small local text classifier, with no large language model, which keeps it deterministic and private, but it does not understand meaning. With its browser sandbox off, it also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Ingress and its action broker only cover calls routed through them; if your agent also has a raw fetch or a shell, it can go around them. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/HIB-RESULTS-fixes.md).
+It still misses many plainly visible injections: 0.15.0 refused 67.0% of BIPIA's held-out attacks (instructions in plain sight in emails and other text), and a reworded attack can still get past it. By default the scan is rules plus a small local text classifier, with no large language model, which keeps it deterministic and private, but it does not understand meaning. With its browser sandbox off, it also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Ingress and its action broker only cover calls routed through them; if your agent also has a raw fetch or a shell, it can go around them. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-fixes.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/HIB-RESULTS-fixes.md).
 
 ---
 
@@ -39,7 +39,7 @@ Install in three steps:
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.14.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.15.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -54,7 +54,7 @@ Install in three steps:
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.14.0
+     -- npx -y @acepaste/ingress-mcp@0.15.0
    ```
 
    **Claude Desktop, Cursor and others:** add this to the MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has `mcpServers`, add the entry inside it.
@@ -64,7 +64,7 @@ Install in three steps:
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.14.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.15.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
