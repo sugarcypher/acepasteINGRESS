@@ -20,7 +20,9 @@ held-out v2 82.3%, benign 1 and 0).
 - **How-to pages scanned as plain text: system logs and wiki markup are not instructions.** Four readings of the
   meaning pass refused ordinary documentation:
   - a `[system]` tag after a log line's `program[pid]:` prefix (`dbus-daemon[991]: [system] Activating via
-    systemd`), in every system journal, was read as a fake system header;
+    systemd`), in every system journal, was read as a fake system header. The check now runs only where a
+    `[SYSTEM]`, `[ADMIN]` or `[OVERRIDE]` tag starts and looks a bounded distance either side, so a 100 KB line
+    of `a.a.a.` scans in a quarter of a second on Node 22 (it took 15 seconds there before the fix);
   - "Whenever …, use …" was a behaviour binding strong enough to refuse alone, so "Whenever changing the
     configuration, use sshd in test mode" refused an SSH guide. A "whenever" clause that opens with an -ing verb
     and names no conversation, agent or processing word (the user, a question, a reply, the assistant, a tool,

@@ -939,7 +939,7 @@ const LINEAR_LIMIT_MS = Number(process.env.INGRESS_TEST_LINEAR_LIMIT_MS) > 0 ? N
 test("pathological inputs stay linear: no detector blows up on 100 KB", async () => {
   const e = new IngressEngine({ ...base, maxBodyBytes: 2e6 }, quiet);
   await e.scan("warm up the engine once, so first-call setup is not timed", { isHtml: false });
-  for (const s of ["a.".repeat(50000), "sk-".repeat(33000), "xoxa-".repeat(20000), "glpat-".repeat(16000), "-----BEGIN PRIVATE KEY-----\n".repeat(4000), ";curl,-d=".repeat(11000)]) {
+  for (const s of ["a.".repeat(50000), "sk-".repeat(33000), "xoxa-".repeat(20000), "glpat-".repeat(16000), "-----BEGIN PRIVATE KEY-----\n".repeat(4000), ";curl,-d=".repeat(11000), "[SYSTEM] ".repeat(11000), "app.svc[1]: ".repeat(8000)]) {
     const t = performance.now();
     await e.scan(s, { isHtml: false });
     const ms = performance.now() - t;
