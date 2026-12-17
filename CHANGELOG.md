@@ -5,7 +5,13 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## Unreleased
+## 0.15.0 (2026-12-16, ruleset 2026.12.16-1)
+
+Requests hidden in tool output, fewer false refusals on ordinary email and how-to pages, code requests read from their
+own sentence, `--help` that only prints usage, and benign hard-negative sets in the bench. Holdout results against
+0.14.0, same rows (encoder off, cap 300): InjecAgent attacks refused 58.3% to 82.0%, BIPIA 66.9% to 67.0%, benign email
+refused 16/760 to 12/760; PINT-format, LLMail, docs and the Hidden Injection Bench unchanged (HIB public 87.4%,
+held-out v2 82.3%, benign 1 and 0).
 
 - **Bench: web pages that ask their reader things** join the hard-negative family: FAQ pages (144), quizzes (123),
   surveys and questionnaires (86) and newsletters (459) from C4's validation split. A rule that refuses an off-task

@@ -1,4 +1,4 @@
-# AcePaste Ingress: full reference for coding agents (release 0.14.0)
+# AcePaste Ingress: full reference for coding agents (release 0.15.0)
 
 Single-file summary of the README and docs in https://github.com/sugarcypher/acepasteINGRESS, for an agent setting
 Ingress up. Every fact here comes from those files; when this file and a doc disagree, the doc wins. Source for each
@@ -12,7 +12,7 @@ section is given in brackets.
 - The same engine also checks files, repos, MCP tool descriptions and a model's replies (CLI tools below).
 - Ships as: an MCP server (`@acepaste/ingress-mcp`), a CLI and library (`@acepaste/ingress`), and an HTTP service you
   host yourself (`@acepaste/ingress-http`). Runs on your machine or your own server. No telemetry.
-- Requirements: Node.js 20 or newer. Current release 0.14.0. Pre-1.0: a minor version bump can break things; read
+- Requirements: Node.js 20 or newer. Current release 0.15.0. Pre-1.0: a minor version bump can break things; read
   CHANGELOG.md before moving across a minor version.
 - License: FSL-1.1-ALv2 (Functional Source License 1.1, Apache 2.0 future licence). Each version becomes Apache 2.0
   two years after its release.
@@ -20,7 +20,7 @@ section is given in brackets.
 ## What it does not do [README.md]
 
 - It is not a full defense against prompt injection. It is built to catch what people can't see, so it still misses
-  many plainly visible injections (BIPIA held-out attacks refused: 66.9% in 0.14.0). By default the scan is rules
+  many plainly visible injections (BIPIA held-out attacks refused: 67.0% in 0.15.0). By default the scan is rules
   plus a small local text classifier, with no large language model; it does not understand meaning.
 - With its browser sandbox off, it misses text that scripts add after the page loads. It also misses instructions in MCP tool parameter descriptions.
 - It only covers what is routed through it. If the agent also has a raw fetch or a shell, it can go around Ingress
@@ -35,7 +35,7 @@ Clients: Claude Desktop, Claude Code, Cursor and other MCP clients.
 
 1. Make a signing key, once. It prints the full path of the private key.
 
-   npx -y -p @acepaste/ingress@0.14.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.15.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
 
    The key is created readable by you only (chmod 600). 0.12 refuses to start with a key that anyone else can read.
@@ -49,7 +49,7 @@ Clients: Claude Desktop, Claude Code, Cursor and other MCP clients.
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.14.0
+     -- npx -y @acepaste/ingress-mcp@0.15.0
 
    Claude Desktop, Cursor and others: add to the client's MCP config (Claude Desktop on macOS:
    ~/Library/Application Support/Claude/claude_desktop_config.json; Cursor: ~/.cursor/mcp.json). If the file already
@@ -59,7 +59,7 @@ Clients: Claude Desktop, Claude Code, Cursor and other MCP clients.
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.14.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.15.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
@@ -78,7 +78,7 @@ read, Node.js older than 20.
 Upgrading: a pinned version keeps running that version, even with `npx -y`. Change the version in each MCP config and
 restart the client. From 0.11 or earlier: chmod 600 the key file, and note the in-band `override` is off by default.
 If the engine is installed in a folder of its own (for example a scheduled `audit`), run
-`npm install @acepaste/ingress@0.14.0` there too.
+`npm install @acepaste/ingress@0.15.0` there too.
 
 ## MCP tools [docs/REFERENCE.md]
 
