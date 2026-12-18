@@ -34,12 +34,18 @@ It still misses many plainly visible injections: 0.15.0 refused 67.0% of BIPIA's
 
 AcePaste Ingress as a Model Context Protocol server. Put it in front of an agent's web access: pages it rates hostile are refused and never reach the model; every verdict leaves a hash-chained receipt, signed when a key is set.
 
-Install in three steps:
+**Quickest:** one command makes the key and adds Ingress to every AI app it finds (Claude Code, Codex, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Zed, Cline). It shows what it will change and asks first; each settings file is merged, not replaced, and its old version is kept as `<file>.bak-<time>`.
+
+```bash
+npx -y -p @acepaste/ingress@0.16.0 ingress setup
+```
+
+Then restart the apps it lists and ask your agent to run `ingress_status`. `--dry-run` shows the plan and writes nothing; `--only=cursor,zed` limits it to some apps. To set it up by hand instead, three steps:
 
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.15.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.16.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -54,7 +60,7 @@ Install in three steps:
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.15.0
+     -- npx -y @acepaste/ingress-mcp@0.16.0
    ```
 
    **Claude Desktop, Cursor and others:** add this to the MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has `mcpServers`, add the entry inside it.
@@ -64,7 +70,7 @@ Install in three steps:
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.15.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.16.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",

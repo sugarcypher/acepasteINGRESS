@@ -46,14 +46,22 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.15.0: requests hidden in tool output are read, fewer ordinary emails and how-to pages are refused, and the fixes listed under [New in 0.15.0](#new-in-0150).
+Node.js 20 or newer. The current release is 0.16.0: `ingress setup` adds Ingress to your AI apps in one command ([New in 0.16.0](#new-in-0160)).
 
-**As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients). Three steps:
+**As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients).
+
+**Quickest:** one command makes the key and adds Ingress to every AI app it finds (Claude Code, Codex, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Zed, Cline). It shows what it will change and asks first; each settings file is merged, not replaced, and its old version is kept as `<file>.bak-<time>`.
+
+```bash
+npx -y -p @acepaste/ingress@0.16.0 ingress setup
+```
+
+Then restart the apps it lists and ask your agent to run `ingress_status`. `--dry-run` shows the plan and writes nothing; `--only=cursor,zed` limits it to some apps. To set it up by hand instead:
 
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.15.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.16.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -68,7 +76,7 @@ Node.js 20 or newer. The current release is 0.15.0: requests hidden in tool outp
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.15.0
+     -- npx -y @acepaste/ingress-mcp@0.16.0
    ```
 
    **Claude Desktop, Cursor and others**: add this to the client's MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, opened from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has an `mcpServers` block, add the `acepaste-ingress` entry inside it rather than a second block.
@@ -78,7 +86,7 @@ Node.js 20 or newer. The current release is 0.15.0: requests hidden in tool outp
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.15.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.16.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
@@ -96,11 +104,11 @@ Your agent then reads the web through `ingress_fetch` and `ingress_scan`. If the
 **Upgrading.** A pinned version (`@acepaste/ingress-mcp@0.9.30`) keeps running that version, even with `npx -y`. To upgrade, change the version in each MCP config, then restart the client. On macOS, for Claude Desktop and Claude Code:
 
 ```bash
-perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.15.0#g' \
+perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@0.16.0#g' \
   "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$HOME/.claude.json"
 ```
 
-Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.15.0` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
+Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.16.0` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
 
 **From a terminal (CLI and library):**
 
@@ -146,6 +154,10 @@ The passes behind this (acquire, policy, visibility, character, script, supply c
 - **Receipts** record what came in, what was delivered and what was stripped, each fixed by a digest, chained to the receipt before so an edited entry, or one deleted from the middle, shows. Deleting the newest receipts (the tail) shows only against an anchor (since 0.13.0): `ingress anchor` writes the chain head (digest, count, time; signed when a key is set) for you to keep off the machine, and `ingress --verify-chain --anchor=anchor.json` reports a run that is shorter than it or diverges from it. Receipts issued after your newest off-machine anchor can still be deleted without a trace, and an anchor kept on the same machine proves nothing ([docs/REFERENCE.md](docs/REFERENCE.md#anchoring-the-chain-head)). With a key pair they are signed with ECDSA P-256 and anyone with the public key can verify one offline (`ingress --verify`, or `ingress --verify-chain` for a whole run). A signature only helps if the private key is kept off the machine being audited. Format: [docs/REFERENCE.md](docs/REFERENCE.md#receipts).
 - **The action broker** (in the MCP server): once a run has read outside content, tool calls with side effects need a person to approve that exact call. It only governs calls routed through it. Details and limits: [docs/REFERENCE.md](docs/REFERENCE.md#the-action-broker-and-the-proxy).
 - **Quarantine:** block a host or URL and later fetches of it are refused; you also get every earlier receipt from that source.
+
+### New in 0.16.0
+
+- **`ingress setup`**: makes a signing key (or reuses your active one), finds the AI apps on the machine that can run MCP servers (Claude Code, Codex, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Zed, Cline) and adds Ingress to each. It shows the plan and asks before writing; without a terminal it only shows the plan unless given `--yes`. Settings files are merged (other servers and settings stay), the old file is kept as `<file>.bak-<time>`, and a file it can't read is left alone. Claude Code and Codex are set up with their own `mcp add` commands. Detection is unchanged from 0.15.0.
 
 ### New in 0.15.0
 

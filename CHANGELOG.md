@@ -5,6 +5,23 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## 0.16.0 (2026-12-18, ruleset 2026.12.16-1)
+
+One command to set Ingress up. Detection is unchanged from 0.15.0.
+
+- **`ingress setup`** makes a signing key (or reuses the active one in the key folder), finds the AI apps on the machine
+  that can run MCP servers and adds Ingress to each: Claude Code and Codex through their own `mcp add` commands
+  (an older acepaste-ingress entry is removed first); Claude Desktop, Cursor, VS Code (`servers`, type stdio),
+  Windsurf, Gemini CLI, Zed (`context_servers`) and Cline through their settings files. A settings file is merged:
+  every other server and setting stays, the old file is copied to `<file>.bak-<time>`, and the new one is written
+  beside it and renamed into place. Comments and trailing commas (VS Code, Zed and Gemini allow them) are read;
+  the rewritten file has no comments, which the plan says, and the backup keeps them. A file that still can't be read
+  is left alone and reported. An entry that is already current is left as it is, with no backup.
+- It shows the plan and asks before writing anything, the key included. Without a terminal it only shows the plan,
+  unless given `--yes`. `--dry-run` shows the plan and writes nothing; `--only=app,...` limits it to some apps;
+  `--no-key` leaves receipts unsigned; `--json` prints the results as JSON. Exit code 1 when no app is found or a
+  step failed.
+
 ## 0.15.0 (2026-12-16, ruleset 2026.12.16-1)
 
 Requests hidden in tool output, fewer false refusals on ordinary email and how-to pages, code requests read from their

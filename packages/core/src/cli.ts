@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 /**
+ * ingress setup [--yes] [--dry-run] [--only=app,...] [--no-key] [--json]
+ *                            make a signing key (or reuse the active one) and add Ingress to every AI app found here (see setup.ts)
  * ingress <url>              gate a URL
  * ingress --text < file      gate text/HTML/markdown/JSON on stdin
  * ingress --json ...         emit the full result as JSON
@@ -107,6 +109,7 @@ import { homedir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import { lockcheck, formatLockcheck, parseLockcheckArgs } from "./lockcheck.js";
 import type { AuditArea } from "./audit-parsers.js";
+import { runSetup, parseSetupArgs, defaultSetupEnv, defaultRunner, activeKeyPath, SETUP_USAGE } from "./setup.js";
 import { createInterface } from "node:readline/promises";
 import { userInfo } from "node:os";
 import type { IngressConfig, TaintReceipt } from "./types.js";
@@ -118,9 +121,9 @@ const opt = (n: string) => args.find((a) => a.startsWith(`--${n}=`))?.split("=")
 const optFull = (n: string) => { const a = args.find((x) => x.startsWith(`--${n}=`)); return a === undefined ? undefined : a.slice(n.length + 3); };
 const url = args.find((a) => /^https?:\/\//.test(a));
 
-const TOP_USAGE = "usage: ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress lockcheck [dir] [--osv | --osv-db=<dir>] [--json] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>] | ingress pycheck <dir> [--source]";
+const TOP_USAGE = "usage: ingress setup [--yes] [--dry-run] [--only=app,...] | ingress <url> | ingress --text < file   [--json | --summary] [--no-cloaking] [--human-fetch=http|browser] [--override] [--sandbox=always|escalate|off] [--policy=file.json] | ingress --verify < receipt.json | ingress apiscan <base-url> [--spec openapi.json] [--auth-header \"Name: value\"] [--burst] [--json] [--max-requests N] | ingress mcpscan [--connect] [--config file] [--url URL] [--json] | ingress show <url|file> [--out report.html] [--open] [--term] | ingress reposcan [dir] [--diff <git-ref>] [--json] [--sarif file|-] | ingress outcheck [--session <id>] [--json] [--safe] < reply | ingress pkgcheck <npm|pypi> <name>[@version]... [--json] [--offline] | ingress lockcheck [dir] [--osv | --osv-db=<dir>] [--json] | ingress filescan <file...> [--clean-out <dir>] | ingress corpusscan <dir> [--quarantine <dir>] | ingress pycheck <dir> [--source]";
 /** commands that print their own usage for --help / -h */
-const OWN_HELP = new Set(["mcpscan", "reposcan", "pycheck", "selftest"]);
+const OWN_HELP = new Set(["mcpscan", "reposcan", "pycheck", "selftest", "setup"]);
 /** usage lines for the commands that write keys; everything else gets TOP_USAGE */
 const KEY_USAGE: Record<string, string> = {
   keygen: "usage: ingress --keygen [--key-dir=DIR] [--print-private] [--json]\n  writes a new ECDSA P-256 receipt signing key (signing-<kid>.key, 0600, and .pub) and makes it active in keyring.json",
@@ -148,6 +151,7 @@ async function main() {
   if (args[0] === "corpusscan") return corpusscanCommand(args.slice(1));
   if (args[0] === "pycheck") return pycheckCommand(args.slice(1));
   if (args[0] === "hook") return hookCommand(args[1], await chunksIn());
+  if (args[0] === "setup") return setupCommand(args.slice(1));
   if (args[0] === "selftest") return selftestCommand(args.slice(1));
   if (args[0] === "hook-scan-worker") return hookScanWorker();
   if (args[0] === "tools") return toolsCommand(args.slice(1));
@@ -526,6 +530,26 @@ async function runCommand(a: string[]) {
  *   then the service's receipts and audit trail record what the hooks gated.
  */
 /** ingress selftest: what works in this installation, and what is not covered (see selftest.ts) */
+async function setupCommand(a: string[]) {
+  const p = parseSetupArgs(a);
+  if (p.help) { console.log(SETUP_USAGE); return; }
+  if (p.error) { console.error(`${p.error}\n${SETUP_USAGE}`); process.exit(2); }
+  // with --json the plan and progress go to stderr and the results to stdout
+  const log = (line: string) => (p.json ? console.error(line) : console.log(line));
+  const tty = !!(process.stdin.isTTY && process.stdout.isTTY);
+  const ask = tty ? async (q: string) => {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try { return /^y(es)?$/i.test((await rl.question(q)).trim()); } finally { rl.close(); }
+  } : undefined;
+  const r = await runSetup(p, defaultSetupEnv(), {
+    log, ask, run: defaultRunner(),
+    existingKey: () => activeKeyPath(),
+    makeKey: () => generateKeyFiles().private_path,
+  });
+  if (p.json) console.log(JSON.stringify({ wrote: r.wrote, keyPath: r.keyPath, results: r.results }, null, 2));
+  process.exitCode = r.exitCode;
+}
+
 async function selftestCommand(a: string[]) {
   const p = parseSelftestArgs(a);
   if (p.help) { console.log(SELFTEST_USAGE); return; }
