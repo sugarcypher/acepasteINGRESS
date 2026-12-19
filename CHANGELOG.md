@@ -5,6 +5,12 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased
+
+- **Docs: runnable `npx` commands name a version.** An unpinned `npx @acepaste/ingress …` runs whichever version
+  npx cached first, so a machine that once ran 0.11.1 kept running 0.11.1. Examples now pin the release
+  (`@0.16.0`) and the general form says `@latest`.
+
 ## 0.16.0 (2026-12-18, ruleset 2026.12.16-1)
 
 One command to set Ingress up. Detection is unchanged from 0.15.0.

@@ -1,6 +1,6 @@
 # AcePaste Ingress: the CLI tools
 
-> Part of the [AcePaste Ingress](../README.md) documentation. Each tool is a command in `npx @acepaste/ingress <command>` (or `ingress <command>` after `npm install -g @acepaste/ingress`), and most are also library exports. The README has a one-line summary of each.
+> Part of the [AcePaste Ingress](../README.md) documentation. Each tool is a command in `npx -y @acepaste/ingress@latest <command>` (or `ingress <command>` after `npm install -g @acepaste/ingress`), and most are also library exports. The README has a one-line summary of each.
 
 ## At a glance
 

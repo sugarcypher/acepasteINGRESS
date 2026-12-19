@@ -113,17 +113,17 @@ Each file keeps a `.bak` copy. If you installed the engine into a folder of its 
 **From a terminal (CLI and library):**
 
 ```bash
-npx @acepaste/ingress https://acepaste.xyz/ingress/try/hidden.html            # a test page with one hidden instruction: refused
-npx @acepaste/ingress show https://acepaste.xyz/ingress/try/hidden.html --open  # what a person sees beside what the agent gets
+npx -y @acepaste/ingress@0.16.0 https://acepaste.xyz/ingress/try/hidden.html            # a test page with one hidden instruction: refused
+npx -y @acepaste/ingress@0.16.0 show https://acepaste.xyz/ingress/try/hidden.html --open  # what a person sees beside what the agent gets
 ```
 
-Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`. Library use: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-library-with-taint-tracking).
+Every command runs as `npx -y @acepaste/ingress@latest <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`. Library use: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-library-with-taint-tracking).
 
 **As an HTTP service you host:**
 
 ```bash
 # keys.json (chmod 600): {"<a long random key>": {"name": "acme", "rpm": 60, "daily": 5000}}
-PORT=8787 INGRESS_KEYS_FILE=keys.json npx @acepaste/ingress-http
+PORT=8787 INGRESS_KEYS_FILE=keys.json npx -y @acepaste/ingress-http@0.16.0
 ```
 
 Endpoints, keys, receipts storage and deployment: [docs/REFERENCE.md](docs/REFERENCE.md#as-the-metered-http-service) and [DEPLOY.md](DEPLOY.md).
