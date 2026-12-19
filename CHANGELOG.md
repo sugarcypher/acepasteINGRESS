@@ -5,11 +5,23 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## Unreleased
+## 0.16.1 (2026-12-19, ruleset 2026.12.16-1)
 
+`ingress setup` upgrades what is already there instead of reconfiguring it, and finds npx for apps started from the Dock.
+Detection is unchanged.
+
+- **An existing acepaste-ingress entry is upgraded, not replaced.** Its command, signing key, log file, PATH and any
+  other settings stay; only the package pin moves to this release, and settings it lacks are added. 0.16.0 rewrote
+  the entry with its own defaults, which would have moved an existing install to another key and log file. Claude
+  Code's entry is read from `~/.claude.json` and Codex's from `~/.codex/config.toml`, so their settings carry over
+  too; nothing is removed when there was no entry. An entry that doesn't run the npm package (a local build) is
+  left as it is. No new key is made when every app already has one.
+- **New entries name npx by its full path** (Mac and Linux), with a PATH that holds node. Apps started from the Dock
+  or a desktop launcher don't get the shell's PATH, so a bare `npx` fails there when Node came from Homebrew, nvm
+  or similar.
 - **Docs: runnable `npx` commands name a version.** An unpinned `npx @acepaste/ingress …` runs whichever version
   npx cached first, so a machine that once ran 0.11.1 kept running 0.11.1. Examples now pin the release
-  (`@0.16.0`) and the general form says `@latest`.
+  and the general form says `@latest`.
 
 ## 0.16.0 (2026-12-18, ruleset 2026.12.16-1)
 

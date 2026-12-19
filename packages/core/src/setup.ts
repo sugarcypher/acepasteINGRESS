@@ -36,6 +36,12 @@ export interface SetupEnv {
   env: NodeJS.ProcessEnv;
   /** is this program on PATH? */
   which: (bin: string) => boolean;
+  /**
+   * The full path of npx (Mac and Linux). Apps started from the Dock or a desktop launcher don't get the shell's PATH,
+   * so a bare "npx" fails there for Node installed by Homebrew, nvm and the like; entries name npx by its full path and
+   * carry a PATH that holds node.
+   */
+  npx?: string;
 }
 
 export function defaultSetupEnv(): SetupEnv {
@@ -45,7 +51,14 @@ export function defaultSetupEnv(): SetupEnv {
     platform,
     env: process.env,
     which: (bin) => spawnSync(platform === "win32" ? "where" : "which", [bin], { stdio: "ignore" }).status === 0,
+    npx: platform === "win32" ? undefined : resolveNpx(),
   };
+}
+
+function resolveNpx(): string | undefined {
+  const r = spawnSync("/bin/sh", ["-c", "command -v npx"], { encoding: "utf8" });
+  const p = (r.stdout || "").trim().split("\n")[0];
+  return r.status === 0 && p.startsWith("/") ? p : undefined;
 }
 
 /** where each app keeps its MCP settings on this platform */
@@ -88,9 +101,33 @@ export function ingressEnv(home: string, keyPath: string | undefined): Record<st
 
 export function mcpPackage(version = ENGINE_VERSION): string { return `@acepaste/ingress-mcp@${version}`; }
 
-export function serverEntry(app: FileApp, env: Record<string, string>, version = ENGINE_VERSION): Record<string, unknown> {
-  const base = { command: "npx", args: ["-y", mcpPackage(version)], env };
+/** how to start the MCP server: npx by its full path (with a PATH that holds node) where it is known, else plain npx */
+export function launch(e: Pick<SetupEnv, "platform" | "npx">, env: Record<string, string>, version = ENGINE_VERSION): { command: string; args: string[]; env: Record<string, string> } {
+  const args = ["-y", mcpPackage(version)];
+  if (e.npx && e.platform !== "win32") return { command: e.npx, args, env: { PATH: `${dirname(e.npx)}:/usr/bin:/bin`, ...env } };
+  return { command: "npx", args, env };
+}
+
+export function serverEntry(app: FileApp, env: Record<string, string>, e: Pick<SetupEnv, "platform" | "npx"> = { platform: "linux" }, version = ENGINE_VERSION): Record<string, unknown> {
+  const base = launch(e, env, version);
   return app.stdioType ? { type: "stdio", ...base } : base;
+}
+
+const PKG_ARG = /^@acepaste\/ingress-mcp(@[^\s]*)?$/;
+
+/**
+ * An acepaste-ingress entry that is already there is upgraded, not reconfigured: its command, key, log and every other
+ * setting stay; the package pin moves to this release and settings it lacks are added. An entry that doesn't run the npm
+ * package (a local build, another wrapper) is someone's deliberate choice: "custom", left as it is.
+ */
+export function upgradeEntry(had: unknown, fresh: { args: string[]; env: Record<string, string>; [k: string]: unknown }): Record<string, unknown> | "custom" {
+  if (!had || typeof had !== "object" || Array.isArray(had)) return "custom";
+  const h = had as Record<string, any>;
+  if (!Array.isArray(h.args) || !h.args.some((a: unknown) => typeof a === "string" && PKG_ARG.test(a))) return "custom";
+  const pin = fresh.args[fresh.args.length - 1];
+  const args = h.args.map((a: unknown) => (typeof a === "string" && PKG_ARG.test(a) ? pin : a));
+  const env = { ...fresh.env, ...(h.env && typeof h.env === "object" && !Array.isArray(h.env) ? h.env : {}) };
+  return { ...fresh, ...h, args, env };
 }
 
 /** Drop // and /* *\/ comments and trailing commas outside strings (VS Code, Zed and Gemini settings allow them). */
@@ -126,7 +163,7 @@ export function looseJson(s: string): string {
   });
 }
 
-export type FileState = "add" | "replace" | "unchanged" | "unreadable";
+export type FileState = "add" | "upgrade" | "unchanged" | "custom" | "unreadable";
 export interface FilePlan { app: FileApp; state: FileState; next?: string; commentsDropped?: boolean; reason?: string }
 
 /** What adding Ingress to this settings file would do, and the file's new text. Reads only. */
@@ -143,9 +180,15 @@ export function planFile(app: FileApp, entry: Record<string, unknown>): FilePlan
   const block = cfg[app.key];
   if (block !== undefined && (!block || typeof block !== "object" || Array.isArray(block))) return { app, state: "unreadable", reason: `its "${app.key}" isn't a { … } block; add Ingress by hand` };
   const had = block && Object.prototype.hasOwnProperty.call(block, "acepaste-ingress") ? block["acepaste-ingress"] : undefined;
-  if (had !== undefined && JSON.stringify(had) === JSON.stringify(entry)) return { app, state: "unchanged" };
-  cfg[app.key] = { ...(block ?? {}), "acepaste-ingress": entry };
-  return { app, state: had === undefined ? "add" : "replace", next: JSON.stringify(cfg, null, 2) + "\n", commentsDropped };
+  let next: Record<string, unknown> = entry;
+  if (had !== undefined) {
+    const u = upgradeEntry(had, entry as any);
+    if (u === "custom") return { app, state: "custom" };
+    if (JSON.stringify(u) === JSON.stringify(had)) return { app, state: "unchanged" };
+    next = u;
+  }
+  cfg[app.key] = { ...(block ?? {}), "acepaste-ingress": next };
+  return { app, state: had === undefined ? "add" : "upgrade", next: JSON.stringify(cfg, null, 2) + "\n", commentsDropped };
 }
 
 function stamp(d: Date): string { return d.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15); }
@@ -169,19 +212,75 @@ export function applyFile(p: FilePlan, now = new Date()): string | undefined {
   return backup;
 }
 
-/** Arguments for `claude mcp add` / `codex mcp add`, and for removing an older entry first. */
-export function commandArgs(app: CommandApp, env: Record<string, string>, platform: NodeJS.Platform, version = ENGINE_VERSION): { add: string[]; remove: string[] } {
-  const pairs = Object.entries(env).map(([k, v]) => `${k}=${v}`);
+export interface LaunchEntry { command: string; args: string[]; env: Record<string, string> }
+
+/** a new entry for Claude Code or Codex; Claude Code on Windows needs `cmd /c` in front of npx */
+export function freshCommandEntry(app: CommandApp, e: Pick<SetupEnv, "platform" | "npx">, env: Record<string, string>, version = ENGINE_VERSION): LaunchEntry {
+  if (app.bin === "claude" && e.platform === "win32") return { command: "cmd", args: ["/c", "npx", "-y", mcpPackage(version)], env };
+  return launch(e, env, version);
+}
+
+/** Arguments for `claude mcp add` / `codex mcp add` with this entry, and for removing the old one first. */
+export function commandArgs(app: CommandApp, entry: LaunchEntry): { add: string[]; remove: string[] } {
+  const pairs = Object.entries(entry.env).map(([k, v]) => `${k}=${v}`);
   if (app.bin === "claude") {
     return {
-      add: ["mcp", "add", "acepaste-ingress", "--scope", "user", ...pairs.flatMap((p) => ["-e", p]), "--", ...(platform === "win32" ? ["cmd", "/c"] : []), "npx", "-y", mcpPackage(version)],
+      add: ["mcp", "add", "acepaste-ingress", "--scope", "user", ...pairs.flatMap((p) => ["-e", p]), "--", entry.command, ...entry.args],
       remove: ["mcp", "remove", "acepaste-ingress", "--scope", "user"],
     };
   }
   return {
-    add: ["mcp", "add", "acepaste-ingress", ...pairs.flatMap((p) => ["--env", p]), "--", "npx", "-y", mcpPackage(version)],
+    add: ["mcp", "add", "acepaste-ingress", ...pairs.flatMap((p) => ["--env", p]), "--", entry.command, ...entry.args],
     remove: ["mcp", "remove", "acepaste-ingress"],
   };
+}
+
+/** The acepaste-ingress entry Claude Code (~/.claude.json, user scope) or Codex (~/.codex/config.toml) already has. */
+export function existingCommandEntry(app: CommandApp, e: SetupEnv): { found: false } | { found: true; entry: unknown } | { unreadable: string } {
+  if (app.bin === "claude") {
+    const p = join(e.home, ".claude.json");
+    if (!existsSync(p)) return { found: false };
+    try {
+      const had = JSON.parse(readFileSync(p, "utf8"))?.mcpServers?.["acepaste-ingress"];
+      return had === undefined ? { found: false } : { found: true, entry: had };
+    } catch (err) { return { unreadable: `can't read ${p} (${(err as Error).message})` }; }
+  }
+  const p = join(e.env.CODEX_HOME || join(e.home, ".codex"), "config.toml");
+  if (!existsSync(p)) return { found: false };
+  try {
+    const had = codexTomlEntry(readFileSync(p, "utf8"));
+    return had === undefined ? { found: false } : { found: true, entry: had };
+  } catch (err) { return { unreadable: `can't read the acepaste-ingress entry in ${p} (${(err as Error).message}); update it by hand` }; }
+}
+
+/** Just enough TOML for one [mcp_servers.acepaste-ingress] table: command, args, and env inline or as its own table. */
+export function codexTomlEntry(text: string): Record<string, unknown> | undefined {
+  const NAME = String.raw`(?:acepaste-ingress|"acepaste-ingress")`;
+  const head = new RegExp(String.raw`^\s*\[\s*mcp_servers\.${NAME}\s*\]\s*(#.*)?$`);
+  const envHead = new RegExp(String.raw`^\s*\[\s*mcp_servers\.${NAME}\.env\s*\]\s*(#.*)?$`);
+  const lines = text.split(/\r?\n/);
+  let mode: "out" | "main" | "env" = "out", seen = false;
+  const out: Record<string, unknown> = {}, env: Record<string, string> = {};
+  const value = (v: string): unknown => {
+    const t = v.replace(/\s+#[^"\]]*$/, "").trim();
+    if (t.startsWith("{")) return JSON.parse(t.replace(/([A-Za-z_][\w-]*)\s*=/g, '"$1":'));
+    return JSON.parse(t);
+  };
+  for (const line of lines) {
+    if (head.test(line)) { mode = "main"; seen = true; continue; }
+    if (envHead.test(line)) { mode = "env"; seen = true; continue; }
+    if (/^\s*\[/.test(line)) { mode = "out"; continue; }
+    if (mode === "out" || !line.trim() || /^\s*#/.test(line)) continue;
+    const m = line.match(/^\s*("?[\w-]+"?)\s*=\s*(.+)$/);
+    if (!m) throw new Error(`can't read the line "${line.trim()}"`);
+    const key = m[1].replace(/"/g, "");
+    if (mode === "env") env[key] = String(value(m[2]));
+    else if (key === "env") Object.assign(env, value(m[2]) as Record<string, string>);
+    else out[key] = value(m[2]);
+  }
+  if (!seen) return undefined;
+  if (typeof out.command !== "string") throw new Error("it has no command");
+  return { ...out, env };
 }
 
 export type Runner = (bin: string, args: string[]) => { status: number | null; stderr: string };
@@ -228,7 +327,7 @@ export function parseSetupArgs(a: string[]): SetupOptions & { help?: boolean; er
   return o;
 }
 
-export interface SetupResult { app: SetupAppId; name: string; where: string; outcome: "added" | "replaced" | "already set up" | "skipped" | "failed"; detail?: string; backup?: string; restart: string }
+export interface SetupResult { app: SetupAppId; name: string; where: string; outcome: "added" | "upgraded" | "already set up" | "left as it is" | "skipped" | "failed"; detail?: string; backup?: string; restart: string }
 
 export interface SetupIo {
   log: (line: string) => void;
@@ -244,7 +343,30 @@ export interface SetupIo {
 
 export interface SetupOutcome { exitCode: number; wrote: boolean; keyPath?: string; results: SetupResult[] }
 
-const STATE_WORD: Record<FileState, string> = { add: "add Ingress", replace: "replace your acepaste-ingress entry", unchanged: "already set up", unreadable: "skip" };
+const STATE_WORD: Record<FileState, string> = { add: "add Ingress", upgrade: `upgrade your acepaste-ingress entry to ${ENGINE_VERSION}, keeping its settings`, unchanged: "already set up", custom: "has an acepaste-ingress entry that doesn't run the npm package; left as it is", unreadable: "skip" };
+
+/** one app's part of the plan: a settings file (file) or a command (entry; had = there is an entry to remove first) */
+interface AppPlan { app: SetupApp; state: FileState; file?: FilePlan; entry?: LaunchEntry; had?: boolean; reason?: string }
+
+function planApp(a: SetupApp, e: SetupEnv, env: Record<string, string>): AppPlan {
+  if (a.kind === "file") { const f = planFile(a, serverEntry(a, env, e)); return { app: a, state: f.state, file: f }; }
+  const fresh = freshCommandEntry(a, e, env);
+  const x = existingCommandEntry(a, e);
+  if ("unreadable" in x) return { app: a, state: "unreadable", had: true, reason: x.unreadable };
+  if (!x.found) return { app: a, state: "add", entry: fresh, had: false };
+  const u = upgradeEntry(x.entry, fresh as LaunchEntry & Record<string, unknown>);
+  if (u === "custom") return { app: a, state: "custom", had: true };
+  const entry: LaunchEntry = { command: String(u.command), args: (u.args as unknown[]).map(String), env: Object.fromEntries(Object.entries((u.env ?? {}) as Record<string, unknown>).map(([k, v]) => [k, String(v)])) };
+  const same = JSON.stringify(u) === JSON.stringify({ ...fresh, ...(x.entry as object) });
+  return { app: a, state: same ? "unchanged" : "upgrade", entry, had: true };
+}
+
+function planLine(p: AppPlan): string {
+  const where = p.app.kind === "file" ? p.app.path : `\`${p.app.bin} mcp add\``;
+  const reason = p.file ? p.file.reason : p.reason;
+  const comments = p.file?.commentsDropped && p.file.next ? "; its comments are kept only in the backup" : "";
+  return `  ${p.app.name.padEnd(15)} ${where}  (${STATE_WORD[p.state]}${p.state === "unreadable" ? `: ${reason}` : ""}${comments})`;
+}
 
 export async function runSetup(o: SetupOptions, e: SetupEnv, io: SetupIo): Promise<SetupOutcome> {
   const log = io.log;
@@ -255,54 +377,57 @@ export async function runSetup(o: SetupOptions, e: SetupEnv, io: SetupIo): Promi
     return { exitCode: 1, wrote: false, results: [] };
   }
   const existing = o.noKey ? undefined : io.existingKey();
-  log(o.noKey ? "Signing key: none (--no-key): receipts will be chained but not signed."
-    : existing ? `Signing key: ${existing} (your active key)`
-    : `Signing key: a new one, made in ${defaultKeyDir(e.env)}`);
-  // the plan as it stands with the key that will be used (a new key changes every entry, so those are all "add" or "replace")
-  const planEnv = ingressEnv(e.home, o.noKey ? undefined : existing ?? join(defaultKeyDir(e.env), "signing-new.key"));
+  // planned with the key new entries will get; entries that are already there keep their own key and settings
+  const pending = o.noKey ? undefined : existing ?? join(defaultKeyDir(e.env), "signing-<new>.key");
+  let plans = apps.map((a) => planApp(a, e, ingressEnv(e.home, pending)));
+  const needKey = !o.noKey && !existing && plans.some((p) => p.state === "add");
+  log(o.noKey ? "Signing key: none (--no-key): new entries leave receipts unsigned."
+    : !plans.some((p) => p.state === "add") ? "Signing key: each entry keeps the one it has."
+    : existing ? `Signing key for new entries: ${existing} (your active key)`
+    : `Signing key for new entries: a new one, made in ${defaultKeyDir(e.env)}`);
   log("");
-  log("Ingress will be added to:");
-  for (const a of apps) {
-    if (a.kind === "command") { log(`  ${a.name.padEnd(15)} with \`${a.bin} mcp add\``); continue; }
-    const p = planFile(a, serverEntry(a, planEnv));
-    log(`  ${a.name.padEnd(15)} ${a.path}  (${STATE_WORD[p.state]}${p.state === "unreadable" ? `: ${p.reason}` : ""}${p.commentsDropped ? "; its comments are kept only in the backup" : ""})`);
-  }
+  log("Ingress setup will change:");
+  for (const p of plans) log(planLine(p));
   log("");
+  const work = plans.filter((p) => p.state === "add" || p.state === "upgrade");
   if (o.dryRun) { log("Dry run: nothing was written."); return { exitCode: 0, wrote: false, results: [] }; }
+  if (!work.length) { log("Nothing to change."); return { exitCode: 0, wrote: false, results: plans.map((p) => quiet(p)) }; }
   if (!o.yes) {
     if (!io.ask) { log("Nothing was written. Run `ingress setup --yes` to write these, or run it in a terminal to be asked."); return { exitCode: 0, wrote: false, results: [] }; }
     if (!(await io.ask("Go ahead? [y/N] "))) { log("Nothing was written."); return { exitCode: 0, wrote: false, results: [] }; }
   }
 
-  const keyPath = o.noKey ? undefined : existing ?? io.makeKey();
-  if (keyPath && !existing) log(`Made a signing key: ${keyPath}`);
-  const env = ingressEnv(e.home, keyPath);
+  const keyPath = needKey ? io.makeKey() : existing;
+  if (needKey && keyPath) log(`Made a signing key: ${keyPath}`);
+  if (needKey) plans = apps.map((a) => planApp(a, e, ingressEnv(e.home, keyPath)));
   const results: SetupResult[] = [];
-  for (const a of apps) {
-    if (a.kind === "command") {
-      const c = commandArgs(a, env, e.platform);
-      io.run(a.bin, c.remove);
-      const r = io.run(a.bin, c.add);
+  for (const p of plans) {
+    const a = p.app, where = a.kind === "file" ? a.path : `${a.bin} mcp add`;
+    const base = { app: a.id, name: a.name, where, restart: a.restart };
+    if (p.state === "unreadable") { results.push({ ...base, outcome: "skipped", detail: p.file ? p.file.reason : p.reason }); continue; }
+    if (p.state === "unchanged" || p.state === "custom") { results.push(quiet(p)); continue; }
+    if (p.app.kind === "command") {
+      const c = commandArgs(p.app, p.entry!);
+      if (p.had) io.run(p.app.bin, c.remove);
+      const r = io.run(p.app.bin, c.add);
       results.push(r.status === 0
-        ? { app: a.id, name: a.name, where: `${a.bin} mcp add`, outcome: "added", restart: a.restart }
-        : { app: a.id, name: a.name, where: `${a.bin} mcp add`, outcome: "failed", detail: r.stderr.trim().split("\n")[0] || `exit ${r.status}`, restart: a.restart });
+        ? { ...base, outcome: p.state === "add" ? "added" : "upgraded" }
+        : { ...base, outcome: "failed", detail: r.stderr.trim().split("\n")[0] || `exit ${r.status}` });
       continue;
     }
-    const p = planFile(a, serverEntry(a, env));
-    if (p.state === "unreadable") { results.push({ app: a.id, name: a.name, where: a.path, outcome: "skipped", detail: p.reason, restart: a.restart }); continue; }
-    if (p.state === "unchanged") { results.push({ app: a.id, name: a.name, where: a.path, outcome: "already set up", restart: a.restart }); continue; }
+    const f = p.file!;
     try {
-      const backup = applyFile(p, io.now?.());
-      results.push({ app: a.id, name: a.name, where: a.path, outcome: p.state === "add" ? "added" : "replaced", backup, detail: p.commentsDropped ? "its comments are kept only in the backup" : undefined, restart: a.restart });
+      const backup = applyFile(f, io.now?.());
+      results.push({ ...base, outcome: p.state === "add" ? "added" : "upgraded", backup, detail: f.commentsDropped ? "its comments are kept only in the backup" : undefined });
     } catch (err) {
-      results.push({ app: a.id, name: a.name, where: a.path, outcome: "failed", detail: (err as Error).message, restart: a.restart });
+      results.push({ ...base, outcome: "failed", detail: (err as Error).message });
     }
   }
   log("");
   for (const r of results) {
     log(`  ${r.outcome === "failed" ? "FAILED " : r.outcome === "skipped" ? "skipped" : "ok     "} ${r.name}: ${r.outcome}${r.detail ? ` (${r.detail})` : ""}${r.backup ? `; the old file is at ${r.backup}` : ""}`);
   }
-  const done = results.filter((r) => r.outcome === "added" || r.outcome === "replaced" || r.outcome === "already set up");
+  const done = results.filter((r) => r.outcome === "added" || r.outcome === "upgraded");
   if (done.length) {
     log("");
     log("Next:");
@@ -310,4 +435,10 @@ export async function runSetup(o: SetupOptions, e: SetupEnv, io: SetupIo): Promi
     log("  Then ask your agent: \"run ingress_status\".");
   }
   return { exitCode: results.some((r) => r.outcome === "failed") ? 1 : 0, wrote: true, keyPath, results };
+}
+
+function quiet(p: AppPlan): SetupResult {
+  const a = p.app;
+  return { app: a.id, name: a.name, where: a.kind === "file" ? a.path : `${a.bin} mcp add`, restart: a.restart,
+    outcome: p.state === "custom" ? "left as it is" : p.state === "unreadable" ? "skipped" : "already set up" };
 }

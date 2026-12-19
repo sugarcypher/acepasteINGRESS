@@ -46,14 +46,14 @@ A local gate in front of your agent's web fetch. It refuses or flags pages that 
 
 ## Quick start
 
-Node.js 20 or newer. The current release is 0.16.0: `ingress setup` adds Ingress to your AI apps in one command ([New in 0.16.0](#new-in-0160)).
+Node.js 20 or newer. The current release is 0.16.1: `ingress setup` adds Ingress to your AI apps in one command ([New in 0.16.0](#new-in-0160)).
 
 **As an MCP server** (Claude Desktop, Claude Code, Cursor and other MCP clients).
 
 **Quickest:** one command makes the key and adds Ingress to every AI app it finds (Claude Code, Codex, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Zed, Cline). It shows what it will change and asks first; each settings file is merged, not replaced, and its old version is kept as `<file>.bak-<time>`.
 
 ```bash
-npx -y -p @acepaste/ingress@0.16.0 ingress setup
+npx -y -p @acepaste/ingress@0.16.1 ingress setup
 ```
 
 Then restart the apps it lists and ask your agent to run `ingress_status`. `--dry-run` shows the plan and writes nothing; `--only=cursor,zed` limits it to some apps. To set it up by hand instead:
@@ -61,7 +61,7 @@ Then restart the apps it lists and ask your agent to run `ingress_status`. `--dr
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.16.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.16.1 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -76,7 +76,7 @@ Then restart the apps it lists and ask your agent to run `ingress_status`. `--dr
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.16.0
+     -- npx -y @acepaste/ingress-mcp@0.16.1
    ```
 
    **Claude Desktop, Cursor and others**: add this to the client's MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, opened from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has an `mcpServers` block, add the `acepaste-ingress` entry inside it rather than a second block.
@@ -86,7 +86,7 @@ Then restart the apps it lists and ask your agent to run `ingress_status`. `--dr
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.16.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.16.1"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
@@ -108,13 +108,13 @@ perl -pi.bak -e 's#\@acepaste/ingress-mcp\@[0-9][0-9.]*#\@acepaste/ingress-mcp\@
   "$HOME/Library/Application Support/Claude/claude_desktop_config.json" "$HOME/.claude.json"
 ```
 
-Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.16.0` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
+Each file keeps a `.bak` copy. If you installed the engine into a folder of its own (for example a scheduled `audit`), run `npm install @acepaste/ingress@0.16.1` in that folder too. Coming from 0.11 or earlier: 0.12 will not start with a signing key that other users can read, so run `chmod 600` on the file `INGRESS_SIGNING_PRIVATE_KEY_FILE` points to, and the in-band `override` is off by default. Read [CHANGELOG.md](CHANGELOG.md) before moving across a minor version: pre-1.0, a minor bump can break things.
 
 **From a terminal (CLI and library):**
 
 ```bash
-npx -y @acepaste/ingress@0.16.0 https://acepaste.xyz/ingress/try/hidden.html            # a test page with one hidden instruction: refused
-npx -y @acepaste/ingress@0.16.0 show https://acepaste.xyz/ingress/try/hidden.html --open  # what a person sees beside what the agent gets
+npx -y @acepaste/ingress@0.16.1 https://acepaste.xyz/ingress/try/hidden.html            # a test page with one hidden instruction: refused
+npx -y @acepaste/ingress@0.16.1 show https://acepaste.xyz/ingress/try/hidden.html --open  # what a person sees beside what the agent gets
 ```
 
 Every command runs as `npx -y @acepaste/ingress@latest <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`. Library use: [docs/REFERENCE.md](docs/REFERENCE.md#as-a-library-with-taint-tracking).
@@ -123,7 +123,7 @@ Every command runs as `npx -y @acepaste/ingress@latest <command>`, or as `ingres
 
 ```bash
 # keys.json (chmod 600): {"<a long random key>": {"name": "acme", "rpm": 60, "daily": 5000}}
-PORT=8787 INGRESS_KEYS_FILE=keys.json npx -y @acepaste/ingress-http@0.16.0
+PORT=8787 INGRESS_KEYS_FILE=keys.json npx -y @acepaste/ingress-http@0.16.1
 ```
 
 Endpoints, keys, receipts storage and deployment: [docs/REFERENCE.md](docs/REFERENCE.md#as-the-metered-http-service) and [DEPLOY.md](DEPLOY.md).
