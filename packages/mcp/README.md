@@ -20,7 +20,7 @@
 - **Quarantines sources:** block a host and see everything it already delivered.
 - **Runs on your machine:** MCP server, CLI and library, or an HTTP service you host yourself. No telemetry, but not offline: it contacts the sites you fetch, refreshes public blocklists daily, and `pkgcheck` looks up npm and PyPI ([PRIVACY.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/PRIVACY.md) lists every contact).
 
-Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`.
+Every command runs as `npx -y @acepaste/ingress@latest <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`.
 
 Full documentation: https://github.com/sugarcypher/acepasteINGRESS
 

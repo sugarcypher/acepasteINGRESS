@@ -20,7 +20,7 @@
 - **Quarantines sources:** block a host and see everything it already delivered.
 - **Runs on your machine:** MCP server, CLI and library, or an HTTP service you host yourself. No telemetry, but not offline: it contacts the sites you fetch, refreshes public blocklists daily, and `pkgcheck` looks up npm and PyPI ([PRIVACY.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/PRIVACY.md) lists every contact).
 
-Every command runs as `npx @acepaste/ingress <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`.
+Every command runs as `npx -y @acepaste/ingress@latest <command>`, or as `ingress <command>` after `npm install -g @acepaste/ingress`.
 
 
 ## Results and limits
@@ -42,7 +42,7 @@ model.push(r.envelope);   // clean text in a provenance envelope, or a refusal w
 
 Verdicts: `clean` (delivered with a receipt, signed when a key is set), `suspect` (refused, human-overridable), `hostile` (refused, not overridable). Passes: acquire, policy, visibility, character (the production AcePaste invisible alphabet), script and supply-chain (underlight lineage), sandbox (optional headless Chromium), meaning, plugins.
 
-CLI: `npx @acepaste/ingress https://acepaste.xyz/ingress/try/hidden.html` or `ingress --text < page.html`.
+CLI: `npx -y @acepaste/ingress@0.16.0 https://acepaste.xyz/ingress/try/hidden.html` or `ingress --text < page.html`.
 
 ## MCP scan
 
