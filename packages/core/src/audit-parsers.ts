@@ -25,7 +25,7 @@ export const WATCHED_DOMAINS = [
   "google.com", "www.google.com", "bing.com", "www.bing.com", "duckduckgo.com", "search.brave.com", "kagi.com", "search.yahoo.com",
   "perplexity.ai", "chatgpt.com", "openai.com", "api.openai.com", "anthropic.com", "api.anthropic.com", "claude.ai", "gemini.google.com", "generativelanguage.googleapis.com",
   "registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "github.com", "api.github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "crates.io", "proxy.golang.org",
-  "wikipedia.org", "en.wikipedia.org", "acepaste-ingress.fly.dev",
+  "wikipedia.org", "en.wikipedia.org",
 ];
 const watched = (name: string) => WATCHED_DOMAINS.some((d) => name === d || name.endsWith("." + d) || d.endsWith("." + name));
 
