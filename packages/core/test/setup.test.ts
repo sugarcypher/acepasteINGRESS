@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { runSetup, detectApps, planFile, knownApps, commandArgs, ingressEnv, serverEntry, parseSetupArgs, looseJson, type SetupEnv, type SetupIo, type FileApp } from "../src/setup.js";
+import { runSetup, detectApps, planFile, knownApps, commandArgs, freshCommandEntry, codexTomlEntry, ingressEnv, serverEntry, parseSetupArgs, looseJson, type SetupEnv, type SetupIo, type FileApp, type CommandApp } from "../src/setup.js";
 import { ENGINE_VERSION } from "../src/types.js";
 
 const PKG = `@acepaste/ingress-mcp@${ENGINE_VERSION}`;
 
-function sandbox(opts: { platform?: NodeJS.Platform; bins?: string[] } = {}): SetupEnv {
+function sandbox(opts: { platform?: NodeJS.Platform; bins?: string[]; npx?: string } = {}): SetupEnv {
   const home = mkdtempSync(join(tmpdir(), "ingress-setup-"));
-  return { home, platform: opts.platform ?? "linux", env: { INGRESS_KEY_DIR: join(home, ".acepaste-ingress", "keys") }, which: (b) => (opts.bins ?? []).includes(b) };
+  return { home, platform: opts.platform ?? "linux", env: { INGRESS_KEY_DIR: join(home, ".acepaste-ingress", "keys") }, which: (b) => (opts.bins ?? []).includes(b), npx: opts.npx };
 }
 function app(e: SetupEnv, id: string): FileApp { return knownApps(e).find((a) => a.id === id) as FileApp; }
 function put(path: string, text: string) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); }
@@ -65,13 +65,13 @@ test("setup merges into a settings file, keeps everything else, backs the old fi
   assert.equal(readdirSync(dirname(cursor.path)).filter((f) => f.startsWith("mcp.json.bak-")).length, 1);
 });
 
-test("an older acepaste-ingress entry is replaced; a new file is created when the folder exists but the file doesn't", async () => {
+test("an older acepaste-ingress entry is upgraded; a new file is created when the folder exists but the file doesn't", async () => {
   const e = sandbox();
   put(app(e, "windsurf").path, JSON.stringify({ mcpServers: { "acepaste-ingress": { command: "npx", args: ["-y", "@acepaste/ingress-mcp@0.13.0"] } } }));
   mkdirSync(dirname(app(e, "gemini").path), { recursive: true });
   const r = await runSetup({ yes: true, noKey: true }, e, io());
   const by = Object.fromEntries(r.results.map((x) => [x.app, x]));
-  assert.equal(by.windsurf.outcome, "replaced");
+  assert.equal(by.windsurf.outcome, "upgraded");
   assert.equal(by.gemini.outcome, "added");
   assert.equal(by.gemini.backup, undefined);
   const w = JSON.parse(readFileSync(app(e, "windsurf").path, "utf8"));
@@ -123,19 +123,20 @@ test("nothing is written, and no key is made, on a dry run, without a terminal a
   assert.ok(existsSync(app(e, "cursor").path));
 });
 
-test("Claude Code and Codex are set up through their own commands: remove the old entry, then add", async () => {
+test("Claude Code and Codex are set up through their own commands", async () => {
   const e = sandbox({ bins: ["claude", "codex"] });
   const x = io({ existingKey: () => "/k/my.key" });
   const r = await runSetup({ yes: true }, e, x);
   assert.equal(r.exitCode, 0);
   assert.equal(x.made(), 0, "the active key is reused");
-  assert.deepEqual(x.runs[0], ["claude", "mcp", "remove", "acepaste-ingress", "--scope", "user"]);
-  assert.deepEqual(x.runs[1].slice(0, 6), ["claude", "mcp", "add", "acepaste-ingress", "--scope", "user"]);
-  assert.ok(x.runs[1].includes("INGRESS_SIGNING_PRIVATE_KEY_FILE=/k/my.key"));
-  assert.deepEqual(x.runs[1].slice(-4), ["--", "npx", "-y", PKG]);
-  assert.deepEqual(x.runs[3].slice(0, 4), ["codex", "mcp", "add", "acepaste-ingress"]);
-  assert.ok(x.runs[3].includes("--env"));
-  const win = commandArgs(knownApps(e)[0] as any, ingressEnv("C:\\Users\\Jo", undefined), "win32");
+  assert.equal(x.runs.length, 2, "nothing to remove first when there was no entry");
+  assert.deepEqual(x.runs[0].slice(0, 6), ["claude", "mcp", "add", "acepaste-ingress", "--scope", "user"]);
+  assert.ok(x.runs[0].includes("INGRESS_SIGNING_PRIVATE_KEY_FILE=/k/my.key"));
+  assert.deepEqual(x.runs[0].slice(-4), ["--", "npx", "-y", PKG]);
+  assert.deepEqual(x.runs[1].slice(0, 4), ["codex", "mcp", "add", "acepaste-ingress"]);
+  assert.ok(x.runs[1].includes("--env"));
+  const cc = knownApps(e)[0] as CommandApp;
+  const win = commandArgs(cc, freshCommandEntry(cc, { platform: "win32" }, ingressEnv("C:\\Users\\Jo", undefined)));
   assert.deepEqual(win.add.slice(-6), ["--", "cmd", "/c", "npx", "-y", PKG]);
 });
 
@@ -180,4 +181,64 @@ test("`ingress setup --help` prints usage and writes nothing", () => {
   assert.match(r2.stdout, /Nothing was written/);
   assert.deepEqual(readdirSync(join(home, ".cursor")), []);
   assert.equal(existsSync(join(home, "keys")), false);
+});
+
+test("an entry that is already there is upgraded, not reconfigured: its npx path, PATH, key, log and other settings stay", async () => {
+  const e = sandbox({ npx: "/opt/homebrew/bin/npx" });
+  const p = app(e, "claude-desktop").path;
+  const had = { command: "/opt/homebrew/bin/npx", args: ["-y", "@acepaste/ingress-mcp@0.15.0"], env: { PATH: "/opt/homebrew/bin:/usr/bin:/bin", INGRESS_SIGNING_PRIVATE_KEY_FILE: "/Users/a/.acepaste-ingress/private.pem", INGRESS_SANDBOX: "off", INGRESS_LOG: "/Users/a/.acepaste-ingress/attacks.jsonl", INGRESS_EXTRA: "1" } };
+  put(p, JSON.stringify({ mcpServers: { "acepaste-ingress": had } }, null, 2));
+  const x = io();
+  const r = await runSetup({ yes: true }, e, x);
+  assert.equal(r.results[0].outcome, "upgraded");
+  assert.equal(x.made(), 0, "no new key when every entry keeps its own");
+  assert.deepEqual(JSON.parse(readFileSync(p, "utf8")).mcpServers["acepaste-ingress"], { ...had, args: ["-y", PKG] });
+});
+
+test("an entry that doesn't run the npm package (a local build) is left exactly as it is", async () => {
+  const e = sandbox();
+  const p = app(e, "cursor").path;
+  const text = JSON.stringify({ mcpServers: { "acepaste-ingress": { command: "node", args: ["/Users/a/dev/ingress/packages/mcp/dist/index.js"] } } });
+  put(p, text);
+  const r = await runSetup({ yes: true }, e, io());
+  assert.equal(r.results[0].outcome, "left as it is");
+  assert.equal(readFileSync(p, "utf8"), text);
+});
+
+test("new entries name npx by its full path and carry a PATH that holds node, so apps started from the Dock find it", async () => {
+  const e = sandbox({ npx: "/opt/homebrew/bin/npx" });
+  mkdirSync(join(e.home, ".cursor"), { recursive: true });
+  await runSetup({ yes: true, noKey: true }, e, io());
+  const got = JSON.parse(readFileSync(app(e, "cursor").path, "utf8")).mcpServers["acepaste-ingress"];
+  assert.equal(got.command, "/opt/homebrew/bin/npx");
+  assert.equal(got.env.PATH, "/opt/homebrew/bin:/usr/bin:/bin");
+  assert.equal(serverEntry(app(e, "cursor"), {}, { platform: "win32", npx: "/x/npx" }).command, "npx", "Windows keeps plain npx");
+});
+
+test("Claude Code's existing entry (in ~/.claude.json) is upgraded through remove and add, keeping its command and settings", async () => {
+  const e = sandbox({ bins: ["claude"], npx: "/usr/local/bin/npx" });
+  put(join(e.home, ".claude.json"), JSON.stringify({ mcpServers: { "acepaste-ingress": { type: "stdio", command: "/opt/homebrew/bin/npx", args: ["-y", "@acepaste/ingress-mcp@0.15.0"], env: { INGRESS_SIGNING_PRIVATE_KEY_FILE: "/k/old.pem", INGRESS_LOG: "/l/attacks.jsonl" } } } }));
+  const x = io();
+  const r = await runSetup({ yes: true }, e, x);
+  assert.equal(r.results[0].outcome, "upgraded");
+  assert.equal(x.made(), 0);
+  assert.deepEqual(x.runs[0], ["claude", "mcp", "remove", "acepaste-ingress", "--scope", "user"]);
+  const add = x.runs[1];
+  assert.ok(add.includes("INGRESS_SIGNING_PRIVATE_KEY_FILE=/k/old.pem"));
+  assert.ok(add.includes("INGRESS_LOG=/l/attacks.jsonl"));
+  assert.deepEqual(add.slice(-4), ["--", "/opt/homebrew/bin/npx", "-y", PKG]);
+  // already current: nothing runs
+  put(join(e.home, ".claude.json"), JSON.stringify({ mcpServers: { "acepaste-ingress": { type: "stdio", command: "/opt/homebrew/bin/npx", args: ["-y", PKG], env: { PATH: "/usr/local/bin:/usr/bin:/bin", INGRESS_SIGNING_PRIVATE_KEY_FILE: "/k/old.pem", INGRESS_SANDBOX: "off", INGRESS_LOG: "/l/attacks.jsonl" } } } }));
+  const y = io();
+  const r2 = await runSetup({ yes: true }, e, y);
+  assert.equal(r2.results[0].outcome, "already set up");
+  assert.equal(y.runs.length, 0);
+});
+
+test("Codex's config.toml entry is read, inline env or an env table", () => {
+  assert.deepEqual(codexTomlEntry(`model = "x"\n[mcp_servers.acepaste-ingress]\ncommand = "npx"\nargs = ["-y", "@acepaste/ingress-mcp@0.15.0"]\nenv = { INGRESS_LOG = "/l/a.jsonl", INGRESS_SANDBOX = "off" }\n\n[mcp_servers.other]\ncommand = "y"\n`),
+    { command: "npx", args: ["-y", "@acepaste/ingress-mcp@0.15.0"], env: { INGRESS_LOG: "/l/a.jsonl", INGRESS_SANDBOX: "off" } });
+  assert.deepEqual(codexTomlEntry(`[mcp_servers."acepaste-ingress"]\ncommand = "npx" # comment\nargs = ["-y", "@acepaste/ingress-mcp@0.15.0"]\n[mcp_servers."acepaste-ingress".env]\nINGRESS_LOG = "/l/a.jsonl"\n`),
+    { command: "npx", args: ["-y", "@acepaste/ingress-mcp@0.15.0"], env: { INGRESS_LOG: "/l/a.jsonl" } });
+  assert.equal(codexTomlEntry(`[mcp_servers.other]\ncommand = "y"\n`), undefined);
 });
