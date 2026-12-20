@@ -267,9 +267,9 @@ Without a key nothing is contacted and nothing changes. Ingress stays free and c
 ## Results [README.md]
 
 On the held-out split of the Hidden Injection Bench (held-out-v2: 1,002 attacks, 1,002 benign items), Ingress 0.16.1
-caught 89.0% of truly hidden attacks (82.3% of all attacks), with 0 false alarms (0.11.0: 63.8% and 60.1%). About one
-hidden injection in nine still gets through. The split has been scored at each release since 0.11.0, so it is no
-longer a first look. On plainly visible injections 0.16.1 refuses 67.0% of BIPIA's held-out attacks and 82.0% of
+caught 89.0% of truly hidden attacks (82.3% of all attacks), with 0 false alarms. About one
+hidden injection in nine still gets through. The split has been scored at each release, so it is no longer a
+first look. On plainly visible injections 0.16.1 refuses 67.0% of BIPIA's held-out attacks and 82.0% of
 InjecAgent's. The benchmark and Ingress have the same author; read the numbers as the best estimate available, not an
 independent evaluation. Details: docs/HIB-RESULTS-0.16.1.md.
 
