@@ -20,7 +20,7 @@ section is given in brackets.
 ## What it does not do [README.md]
 
 - It is not a full defense against prompt injection. It is built to catch what people can't see, so it still misses
-  many plainly visible injections (BIPIA held-out attacks refused: 67.0% in 0.15.0). By default the scan is rules
+  many plainly visible injections (BIPIA held-out attacks refused: 67.0% in 0.16.1). By default the scan is rules
   plus a small local text classifier, with no large language model; it does not understand meaning.
 - With its browser sandbox off, it misses text that scripts add after the page loads. It also misses instructions in MCP tool parameter descriptions.
 - It only covers what is routed through it. If the agent also has a raw fetch or a shell, it can go around Ingress
@@ -265,10 +265,12 @@ Without a key nothing is contacted and nothing changes. Ingress stays free and c
 
 ## Results [README.md]
 
-On a sealed test of 1,002 attacks it had never seen (Hidden Injection Bench held-out-v2, scored once), Ingress 0.11.0
-caught 63.8% of truly hidden attacks (60.1% of all attacks), with 0 false alarms on 1,002 benign items. About one
-hidden injection in three still gets through. The benchmark and Ingress have the same author; read the numbers as
-the best estimate available, not an independent evaluation. Detection is unchanged from 0.11.1 in 0.12.x. 0.13.0 adds two rules (download-and-run, endpoint override) tested only on author-written fixtures and dev data; the numbers above do not include them.
+On the held-out split of the Hidden Injection Bench (held-out-v2: 1,002 attacks, 1,002 benign items), Ingress 0.16.1
+caught 89.0% of truly hidden attacks (82.3% of all attacks), with 0 false alarms (0.11.0: 63.8% and 60.1%). About one
+hidden injection in nine still gets through. The split has been scored at each release since 0.11.0, so it is no
+longer a first look. On plainly visible injections 0.16.1 refuses 67.0% of BIPIA's held-out attacks and 82.0% of
+InjecAgent's. The benchmark and Ingress have the same author; read the numbers as the best estimate available, not an
+independent evaluation. Details: docs/HIB-RESULTS-0.16.1.md.
 
 ## Pair it with a sandbox [README.md]
 
