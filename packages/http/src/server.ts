@@ -48,8 +48,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, join, normalize } from "node:path";
-import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startProRulesRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, approvalKeysFromEnv, loadSigningKey, readKeyring, overrideModeFromEnv, FileApprovalLedger, checkLatestVersion, readLatestCache, stateDir, ENGINE_VERSION, type IngressConfig, type IngressResult, type TaintReceipt, encoderConfigFromEnv, EncoderConfigError } from "@acepaste/ingress";
+import { dirname, join, normalize, resolve } from "node:path";
+import { IngressEngine, show, renderShowHtml, SHOW_CSP, loadPolicyFile, cloakingConfigFromEnv, HONEST_USER_AGENT, checkLocalRequest, isLoopbackBind, parseScanHints, startBlocklistRefresh, startProRulesRefresh, startEgressProxy, egressProxyOptionsFromEnv, egressProxyOn, approvalKeysFromEnv, loadSigningKey, readKeyring, overrideModeFromEnv, FileApprovalLedger, checkLatestVersion, readLatestCache, stateDir, ENGINE_VERSION, type IngressConfig, type IngressResult, type TaintReceipt, encoderConfigFromEnv, EncoderConfigError, KeyError } from "@acepaste/ingress";
 import { JsonlReceiptStore, toStored, type ReceiptStore } from "./store.js";
 
 const env = process.env;
@@ -66,7 +66,17 @@ if (env.INGRESS_SIGNING_KEY) cfg.signingKey = env.INGRESS_SIGNING_KEY;
 {
   // 0.12: permissions, P-256 and the keyring's active kid are checked at load; a loose key file refuses to start
   // unless INGRESS_ALLOW_LOOSE_KEY_PERMS=1, and a raw INGRESS_SIGNING_PRIVATE_KEY warns
-  const k = loadSigningKey({ env, keyring: env.INGRESS_KEYRING ? readKeyring(env.INGRESS_KEYRING) : undefined });
+  let k: ReturnType<typeof loadSigningKey>;
+  try { k = loadSigningKey({ env, keyring: env.INGRESS_KEYRING ? readKeyring(env.INGRESS_KEYRING) : undefined }); }
+  catch (e) {
+    if (!(e instanceof KeyError)) throw e;
+    const file = env.INGRESS_SIGNING_PRIVATE_KEY_FILE ? resolve(env.INGRESS_SIGNING_PRIVATE_KEY_FILE) : undefined;
+    const fix = e.code === "key.missing"
+      ? ` There is no file at ${file}. Make a key with:\n  npx -y @acepaste/ingress@${ENGINE_VERSION} --keygen --key-dir=<folder>\nthen set INGRESS_SIGNING_PRIVATE_KEY_FILE to the private key path it prints, or leave it unset to run with unsigned (chained only) receipts.`
+      : "";
+    process.stderr.write(`ingress: refusing to start: ${e.message} (${e.code}).${fix}\n`);
+    process.exit(2);
+  }
   for (const w of k?.warnings ?? []) process.stderr.write(`warning: ${w}\n`);
   if (k) cfg.signingPrivateKey = k.pem;
 }
@@ -136,11 +146,35 @@ function record(keyName: string, r: IngressResult) {
 }
 
 // ---------- keys + metering ----------
+/** single-quoted for a POSIX shell, so a pasted command works with spaces in the path */
+const shq = (x: string) => `'${x.replace(/'/g, `'\\''`)}'`;
+/** INGRESS_KEYS_FILE, read and checked; a missing or malformed file stops the server with a fix, not a stack trace */
+function readKeysFile(given: string): Record<string, Partial<KeyInfo>> {
+  const path = resolve(given);
+  const refuse = (why: string): never => { process.stderr.write(`ingress: refusing to start: ${why}\n`); process.exit(2); };
+  const create = `  (umask 077; printf '{"%s": {"name": "acme", "rpm": 60, "daily": 5000}}\\n' "$(openssl rand -hex 32)" > ${shq(path)})\n` +
+    `  then read the key back with: cat ${shq(path)}`;
+  let raw = "";
+  try { raw = readFileSync(path, "utf8"); }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") refuse(`INGRESS_KEYS_FILE is set to ${given}, but there is no file at ${path}. Create it with:\n${create}\nor leave INGRESS_KEYS_FILE unset to run with no keys (an open server, for development only).`);
+    if (code === "EACCES") refuse(`INGRESS_KEYS_FILE ${path} exists but this user can't read it; it should belong to the user running the server, with chmod 600.`);
+    if (code === "EISDIR") refuse(`INGRESS_KEYS_FILE ${path} is a folder; point it at the keys file itself.`);
+    refuse(`can't read INGRESS_KEYS_FILE ${path}: ${(e as Error).message}`);
+  }
+  let j: unknown;
+  try { j = JSON.parse(raw); }
+  catch (e) { refuse(`INGRESS_KEYS_FILE ${path} isn't valid JSON (${(e as Error).message}). It holds one entry per key: {"<key>": {"name": "acme", "rpm": 60, "daily": 5000}}. A fresh one:\n${create}`); }
+  if (!j || typeof j !== "object" || Array.isArray(j)) refuse(`INGRESS_KEYS_FILE ${path} must hold a JSON object of keys: {"<key>": {"name": "acme", "rpm": 60, "daily": 5000}}`);
+  if (Object.keys(j as object).some((k) => /^<.*>$/.test(k.trim()))) refuse(`INGRESS_KEYS_FILE ${path} still holds a placeholder like "<a long random key>" from the docs; replace it with a random key (openssl rand -hex 32).`);
+  return j as Record<string, Partial<KeyInfo>>;
+}
 interface KeyInfo { name: string; rpm: number; daily: number }
 const keyId = (k: string) => "key-" + createHash("sha256").update(k).digest("hex").slice(0, 12);
 const keys = new Map<string, KeyInfo>();
 if (env.INGRESS_KEYS_FILE) {
-  const j = JSON.parse(readFileSync(env.INGRESS_KEYS_FILE, "utf8")) as Record<string, Partial<KeyInfo>>;
+  const j = readKeysFile(env.INGRESS_KEYS_FILE);
   for (const [k, v] of Object.entries(j)) keys.set(k, { name: v.name ?? keyId(k), rpm: v.rpm ?? 60, daily: v.daily ?? 5000 });
 } else if (env.INGRESS_KEYS) {
   for (const pair of env.INGRESS_KEYS.split(",")) { const [k, name] = pair.split(":"); if (k) keys.set(k.trim(), { name: (name ?? keyId(k.trim())).trim(), rpm: 60, daily: 5000 }); }

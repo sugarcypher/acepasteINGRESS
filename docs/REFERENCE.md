@@ -139,8 +139,10 @@ Limits, plainly: the broker enforces only on calls routed through it; a tool the
 ## As the metered HTTP service
 
 ```sh
-# keys.json (chmod 600): {"<key 1>": {"name": "acme"}, "<key 2>": {"name": "globex", "rpm": 120, "daily": 20000}}
-PORT=8787 INGRESS_KEYS_FILE=keys.json INGRESS_SIGNING_PRIVATE_KEY_FILE=ingress-private.pem INGRESS_FEED_FILE=feed.jsonl INGRESS_RECEIPTS_FILE=receipts.jsonl node packages/http/dist/server.js
+# keys.json holds one entry per API key (chmod 600). Two random keys, the second with higher limits:
+(umask 077; printf '{"%s": {"name": "acme"}, "%s": {"name": "globex", "rpm": 120, "daily": 20000}}\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > keys.json)
+npx -y @acepaste/ingress@0.16.1 --keygen --key-dir=keys   # prints the private key's path
+PORT=8787 INGRESS_KEYS_FILE=keys.json INGRESS_SIGNING_PRIVATE_KEY_FILE=keys/signing-<kid>.key INGRESS_FEED_FILE=feed.jsonl INGRESS_RECEIPTS_FILE=receipts.jsonl node packages/http/dist/server.js
 ```
 
 Endpoints: `POST /v1/fetch`, `POST /v1/scan`, `POST /v1/verify`; `GET /v1/feed` (public); `GET /v1/receipts`, `/v1/receipts/export`, `/v1/receipts/stats` (the caller's own audit log); `GET /v1/public-key` (public; the key that verifies this instance's receipts); `GET /healthz`; `GET /` (the live attack feed page), `GET /console` (the audit console). Bearer-key auth (`INGRESS_KEYS_FILE` with per-key rpm/daily limits, preferred; `INGRESS_KEYS` also works but puts the keys in the environment and your shell history); audit reads do not consume the scan quota; refused verdicts return HTTP 422.
