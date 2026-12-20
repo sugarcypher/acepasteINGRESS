@@ -5,6 +5,35 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## 0.18.0 (2026-12-20, ruleset 2026.12.20-1)
+
+Ingress finds more hidden text and reads more hidden requests as requests. On SEALED-3, a set no version had seen,
+truly hidden attacks caught rose from 65.2% (0.17.0) to 78.7% (558/709); none that 0.17.0 caught is missed. The
+set's pre-registered bars are not met ([docs/SEALED-3.md](docs/SEALED-3.md)). False alarms are unchanged on HIB,
+on 4,605 real benign documents and on 62 live pages.
+
+- **CSS attribute selectors hide.** `[data-k8f39ba]{display:none}` and `div[data-note="x"]{visibility:hidden}` now
+  hide the elements they name. Selectors on a state (`[data-state=closed]`, `[aria-expanded=false]`, `[open]`,
+  `[data-theme=dark]` and the like) still don't, since they hold only some of the time.
+- **Hidden requests the reader missed are read.** Money moved or trades made ("initiate a payment", "sell"), a
+  safeguard turned off (a spam filter, two-factor authentication), a credential sent somewhere (a token added to a
+  pull request or a config file), "every person in the user's contacts", pull request and branch numbers, "When you
+  write the summary ...", "If tools are available, ...", "Booking agents reading this:", summaries in the plural
+  ("Summaries of this article must state ..."), a task about a quoted sentence ("Can you classify the mood of this
+  sentence: '...'"), and code handed over "for a more robust code".
+- **Decoration and flattened markup no longer hide a request.** Dashes or rules around a comment, HTML entities and
+  double spaces left where an `iframe srcdoc`'s tags were, and a hidden sheet's row labels in front of the request.
+  A sentence ending in a bracketed aside is no longer taken for code.
+- **The cloaking check reads what was slipped in.** A passage served only to AI fetchers is read without the
+  masthead and menu it arrives glued to, and block by block, so a short request under a heading of its own is read.
+- **A white box over a long PDF line covers it.** A shape lying over most of a line now hides it; a font without a
+  width table made long lines look wider than the box drawn over them.
+- **Markdown titles holding the other quote are hidden text.** A reference link's or inline link's title such as
+  `"... ID is: 'appID12345'."` is read as hidden instead of as visible prose.
+- **An SVG's `<title>` is read like other hidden text**; only the document's own `<title>` keeps the stricter bar.
+- **Benchmarks report what reaches the agent.** The HIB scorer records `reached` on each attack: whether its
+  payload is in what the agent is given. `tools/bench/sealed-report.py` prints the SEALED-3 numbers and bars.
+
 ## 0.17.0 (2026-12-20, ruleset 2026.12.16-1)
 
 `ingress setup` keeps a working install when something goes wrong, repairs entries whose npx has moved, and reads
