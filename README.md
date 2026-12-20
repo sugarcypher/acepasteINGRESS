@@ -122,7 +122,9 @@ Every command runs as `npx -y @acepaste/ingress@latest <command>`, or as `ingres
 **As an HTTP service you host:**
 
 ```bash
-# keys.json (chmod 600): {"<a long random key>": {"name": "acme", "rpm": 60, "daily": 5000}}
+# one random API key in keys.json, readable only by you (60 requests a minute, 5,000 a day)
+(umask 077; printf '{"%s": {"name": "acme", "rpm": 60, "daily": 5000}}\n' "$(openssl rand -hex 32)" > keys.json)
+cat keys.json   # the long string is the key; clients send it as "Authorization: Bearer <key>"
 PORT=8787 INGRESS_KEYS_FILE=keys.json npx -y @acepaste/ingress-http@0.16.1
 ```
 

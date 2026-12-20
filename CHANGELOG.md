@@ -5,6 +5,16 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased
+
+- **The HTTP service explains a bad keys or signing key file instead of crashing.** A missing, unreadable or
+  malformed `INGRESS_KEYS_FILE` stops the server with the full path it looked at and a command that makes the file;
+  a file that still holds a `<placeholder>` key from the docs is refused, since that key is public. A missing or
+  loosely permissioned `INGRESS_SIGNING_PRIVATE_KEY_FILE` gets the same treatment, with the `--keygen` command.
+  Both exit with code 2, like the other refusals to start.
+- **Docs: the HTTP service examples create `keys.json` themselves.** The examples described the file in a comment,
+  which a shell skips, so pasting them started a server that couldn't find it.
+
 ## 0.16.1 (2026-12-19, ruleset 2026.12.16-1)
 
 `ingress setup` upgrades what is already there instead of reconfiguring it, and finds npx for apps started from the Dock.
