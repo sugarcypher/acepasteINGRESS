@@ -3,13 +3,15 @@
  * that can run MCP servers, and adds Ingress to each of them.
  *
  * Settings files are merged, never replaced: every other key and server is kept, the file as it was is copied to
- * <file>.bak-<time> first, and the new file is written beside it and renamed into place. Claude Code and Codex are set up
- * through their own `mcp add` commands. Nothing is written before the person says yes (or passes --yes); without a
+ * <file>.bak-<time> first, and the new file is written beside the real file (a symlink is followed), flushed to disk and
+ * renamed into place. Claude Code and Codex are set up through their own `mcp add` commands, with their settings file
+ * backed up first and the old entry put back if the new one can't be added. Nothing is written before the person says yes (or passes --yes); without a
  * terminal to ask in, setup only shows the plan.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { defaultKeyDir, generateKeyFiles, readKeyring } from "./keys.js";
 import { ENGINE_VERSION } from "./types.js";
@@ -42,6 +44,8 @@ export interface SetupEnv {
    * carry a PATH that holds node.
    */
   npx?: string;
+  /** does this path exist? (tests stand in for the real file system here) */
+  exists?: (p: string) => boolean;
 }
 
 export function defaultSetupEnv(): SetupEnv {
@@ -115,19 +119,32 @@ export function serverEntry(app: FileApp, env: Record<string, string>, e: Pick<S
 
 const PKG_ARG = /^@acepaste\/ingress-mcp(@[^\s]*)?$/;
 
+/** an entry's command is an npx named by a full path that no longer exists (Node was upgraded or moved since setup) */
+export function staleNpx(had: unknown, exists: (p: string) => boolean = existsSync): boolean {
+  const c = had && typeof had === "object" ? (had as Record<string, unknown>).command : undefined;
+  return typeof c === "string" && isAbsolute(c) && /(^|[\\/])npx(\.cmd)?$/i.test(c) && !exists(c);
+}
+
 /**
  * An acepaste-ingress entry that is already there is upgraded, not reconfigured: its command, key, log and every other
  * setting stay; the package pin moves to this release and settings it lacks are added. An entry that doesn't run the npm
- * package (a local build, another wrapper) is someone's deliberate choice: "custom", left as it is.
+ * package (a local build, another wrapper) is someone's deliberate choice: "custom", left as it is. One exception to
+ * keeping the command: an npx path that no longer exists is pointed at this machine's npx, with the PATH that goes with it.
  */
-export function upgradeEntry(had: unknown, fresh: { args: string[]; env: Record<string, string>; [k: string]: unknown }): Record<string, unknown> | "custom" {
+export function upgradeEntry(had: unknown, fresh: { args: string[]; env: Record<string, string>; [k: string]: unknown }, exists: (p: string) => boolean = existsSync): Record<string, unknown> | "custom" {
   if (!had || typeof had !== "object" || Array.isArray(had)) return "custom";
   const h = had as Record<string, any>;
   if (!Array.isArray(h.args) || !h.args.some((a: unknown) => typeof a === "string" && PKG_ARG.test(a))) return "custom";
   const pin = fresh.args[fresh.args.length - 1];
   const args = h.args.map((a: unknown) => (typeof a === "string" && PKG_ARG.test(a) ? pin : a));
-  const env = { ...fresh.env, ...(h.env && typeof h.env === "object" && !Array.isArray(h.env) ? h.env : {}) };
-  return { ...fresh, ...h, args, env };
+  const env: Record<string, unknown> = { ...fresh.env, ...(h.env && typeof h.env === "object" && !Array.isArray(h.env) ? h.env : {}) };
+  const out: Record<string, unknown> = { ...fresh, ...h, args, env };
+  if (staleNpx(h, exists) && typeof fresh.command === "string" && fresh.command !== h.command) {
+    out.command = fresh.command;
+    if (fresh.env.PATH) env.PATH = fresh.env.PATH;
+    else delete env.PATH;
+  }
+  return out;
 }
 
 /** Drop // and /* *\/ comments and trailing commas outside strings (VS Code, Zed and Gemini settings allow them). */
@@ -164,10 +181,10 @@ export function looseJson(s: string): string {
 }
 
 export type FileState = "add" | "upgrade" | "unchanged" | "custom" | "unreadable";
-export interface FilePlan { app: FileApp; state: FileState; next?: string; commentsDropped?: boolean; reason?: string }
+export interface FilePlan { app: FileApp; state: FileState; next?: string; commentsDropped?: boolean; reason?: string; repaired?: boolean }
 
 /** What adding Ingress to this settings file would do, and the file's new text. Reads only. */
-export function planFile(app: FileApp, entry: Record<string, unknown>): FilePlan {
+export function planFile(app: FileApp, entry: Record<string, unknown>, exists: (p: string) => boolean = existsSync): FilePlan {
   let text = "";
   try { text = existsSync(app.path) ? readFileSync(app.path, "utf8") : ""; } catch (e) { return { app, state: "unreadable", reason: `can't read it (${(e as Error).message})` }; }
   let cfg: any = {}, commentsDropped = false;
@@ -182,33 +199,75 @@ export function planFile(app: FileApp, entry: Record<string, unknown>): FilePlan
   const had = block && Object.prototype.hasOwnProperty.call(block, "acepaste-ingress") ? block["acepaste-ingress"] : undefined;
   let next: Record<string, unknown> = entry;
   if (had !== undefined) {
-    const u = upgradeEntry(had, entry as any);
+    const u = upgradeEntry(had, entry as any, exists);
     if (u === "custom") return { app, state: "custom" };
     if (JSON.stringify(u) === JSON.stringify(had)) return { app, state: "unchanged" };
     next = u;
   }
   cfg[app.key] = { ...(block ?? {}), "acepaste-ingress": next };
-  return { app, state: had === undefined ? "add" : "upgrade", next: JSON.stringify(cfg, null, 2) + "\n", commentsDropped };
+  const repaired = had !== undefined && (had as Record<string, unknown>).command !== next.command;
+  return { app, state: had === undefined ? "add" : "upgrade", next: JSON.stringify(cfg, null, 2) + "\n", commentsDropped, repaired };
 }
 
 function stamp(d: Date): string { return d.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15); }
 
-/** Write a planned file: back up the old one, write the new one beside it, rename into place. Returns the backup path. */
+/** the file a settings path really names: a symlink is followed (dotfile setups), so the write lands in its target */
+export function writeTarget(path: string): string {
+  let st;
+  try { st = lstatSync(path); } catch { return path; }
+  if (!st.isSymbolicLink()) return path;
+  try { return realpathSync(path); } catch { return resolve(dirname(path), readlinkSync(path)); }
+}
+
+/** write `text` to a temp file beside `target`, flush it to disk, rename it into place; nothing half-written is left */
+export function writeDurably(target: string, text: string, mode = 0o644): void {
+  const dir = dirname(target);
+  const tmp = join(dir, `.${target.slice(dir.length + 1)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
+  const buf = Buffer.from(text, "utf8");
+  let fd: number | undefined, made = false;
+  try {
+    fd = openSync(tmp, "wx", mode);
+    made = true;
+    let off = 0;
+    while (off < buf.length) off += writeSync(fd, buf, off, buf.length - off);
+    fsyncSync(fd);
+    closeSync(fd); fd = undefined;
+    renameSync(tmp, target);
+    made = false;
+  } finally {
+    if (fd !== undefined) { try { closeSync(fd); } catch { /* already failing */ } }
+    if (made) { try { unlinkSync(tmp); } catch { /* best effort */ } }
+  }
+  if (process.platform !== "win32") {
+    let dfd: number | undefined;
+    try { dfd = openSync(dir, "r"); fsyncSync(dfd); } catch { /* not supported here */ }
+    finally { if (dfd !== undefined) { try { closeSync(dfd); } catch { /* ignore */ } } }
+  }
+}
+
+/** copy a file to <file>.bak-<time> (a number added if that name is taken); returns the copy's path */
+export function backupFile(path: string, now = new Date()): string {
+  let backup = `${path}.bak-${stamp(now)}`;
+  let n = 1;
+  while (existsSync(backup)) backup = `${path}.bak-${stamp(now)}-${n++}`;
+  copyFileSync(path, backup);
+  return backup;
+}
+
+/**
+ * Write a planned file: back up the old one, write the new one beside the real file (through a symlink if the path is
+ * one), flush it and rename it into place. Returns the backup path.
+ */
 export function applyFile(p: FilePlan, now = new Date()): string | undefined {
   if (!p.next) return undefined;
-  const path = p.app.path;
-  mkdirSync(dirname(path), { recursive: true });
+  const target = writeTarget(p.app.path);
+  mkdirSync(dirname(target), { recursive: true });
   let backup: string | undefined, mode: number | undefined;
-  if (existsSync(path)) {
-    backup = `${path}.bak-${stamp(now)}`;
-    let n = 1;
-    while (existsSync(backup)) backup = `${path}.bak-${stamp(now)}-${n++}`;
-    copyFileSync(path, backup);
-    try { mode = statSync(path).mode & 0o777; } catch { /* keep the default */ }
+  if (existsSync(target)) {
+    backup = backupFile(p.app.path, now);
+    try { mode = statSync(target).mode & 0o777; } catch { /* keep the default */ }
   }
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, p.next, mode !== undefined ? { mode } : undefined);
-  renameSync(tmp, path);
+  writeDurably(target, p.next, mode);
   return backup;
 }
 
@@ -236,16 +295,25 @@ export function commandArgs(app: CommandApp, entry: LaunchEntry): { add: string[
 }
 
 /** The acepaste-ingress entry Claude Code (~/.claude.json, user scope) or Codex (~/.codex/config.toml) already has. */
+/** where Claude Code (user scope) or Codex keeps the entry its `mcp add` writes */
+export function commandConfigPath(app: CommandApp, e: SetupEnv): string {
+  return app.bin === "claude" ? join(e.home, ".claude.json") : join(e.env.CODEX_HOME || join(e.home, ".codex"), "config.toml");
+}
+
+/** an entry read from Claude Code or Codex, as the command, arguments and settings `mcp add` takes back */
+function asLaunchEntry(u: Record<string, unknown>): LaunchEntry {
+  return { command: String(u.command), args: (Array.isArray(u.args) ? u.args : []).map(String), env: Object.fromEntries(Object.entries((u.env && typeof u.env === "object" ? u.env : {}) as Record<string, unknown>).map(([k, v]) => [k, String(v)])) };
+}
+
 export function existingCommandEntry(app: CommandApp, e: SetupEnv): { found: false } | { found: true; entry: unknown } | { unreadable: string } {
+  const p = commandConfigPath(app, e);
   if (app.bin === "claude") {
-    const p = join(e.home, ".claude.json");
     if (!existsSync(p)) return { found: false };
     try {
       const had = JSON.parse(readFileSync(p, "utf8"))?.mcpServers?.["acepaste-ingress"];
       return had === undefined ? { found: false } : { found: true, entry: had };
     } catch (err) { return { unreadable: `can't read ${p} (${(err as Error).message})` }; }
   }
-  const p = join(e.env.CODEX_HOME || join(e.home, ".codex"), "config.toml");
   if (!existsSync(p)) return { found: false };
   try {
     const had = codexTomlEntry(readFileSync(p, "utf8"));
@@ -253,30 +321,87 @@ export function existingCommandEntry(app: CommandApp, e: SetupEnv): { found: fal
   } catch (err) { return { unreadable: `can't read the acepaste-ingress entry in ${p} (${(err as Error).message}); update it by hand` }; }
 }
 
-/** Just enough TOML for one [mcp_servers.acepaste-ingress] table: command, args, and env inline or as its own table. */
+/** bracket depth of a TOML value so far, outside strings and comments: > 0 means the value goes on to the next line */
+function tomlDepth(v: string): number {
+  let d = 0, q: string | undefined;
+  for (let i = 0; i < v.length; i++) {
+    const c = v[i];
+    if (q) { if (q === '"' && c === "\\") i++; else if (c === q) q = undefined; continue; }
+    if (c === '"' || c === "'") q = c;
+    else if (c === "#") { const e = v.indexOf("\n", i); if (e < 0) break; i = e; }
+    else if (c === "[" || c === "{") d++;
+    else if (c === "]" || c === "}") d--;
+  }
+  return d;
+}
+
+/**
+ * One TOML value (string, number, boolean, array, inline table) as JSON text, read outside strings: comments dropped,
+ * 'literal strings' turned into JSON strings, bare keys in inline tables quoted, trailing commas dropped.
+ * Multi-line strings and dates are refused: the caller reports the entry as unreadable and leaves it alone.
+ */
+export function tomlValueToJson(v: string): string {
+  let o = "", i = 0;
+  while (i < v.length) {
+    const c = v[i];
+    if (c === '"') {
+      if (v.startsWith('"""', i)) throw new Error("multi-line strings aren't supported");
+      let j = i + 1;
+      while (j < v.length && v[j] !== '"') j += v[j] === "\\" ? 2 : 1;
+      if (j >= v.length) throw new Error("a string isn't closed");
+      o += v.slice(i, j + 1); i = j + 1; continue;
+    }
+    if (c === "'") {
+      if (v.startsWith("'''", i)) throw new Error("multi-line strings aren't supported");
+      const j = v.indexOf("'", i + 1);
+      if (j < 0) throw new Error("a string isn't closed");
+      o += JSON.stringify(v.slice(i + 1, j)); i = j + 1; continue;
+    }
+    if (c === "#") { const e = v.indexOf("\n", i); i = e < 0 ? v.length : e; continue; }
+    if (/[A-Za-z0-9_+-]/.test(c)) {
+      let j = i;
+      while (j < v.length && /[A-Za-z0-9_.+:-]/.test(v[j])) j++;
+      const word = v.slice(i, j);
+      let k = j;
+      while (k < v.length && (v[k] === " " || v[k] === "\t")) k++;
+      if (v[k] === "=") { o += JSON.stringify(word) + ":"; i = k + 1; continue; }
+      if (/^\d{4}-\d\d-\d\d/.test(word)) throw new Error("dates aren't supported");
+      o += /^[+-]?\d[\d_]*(\.[\d_]+)?([eE][+-]?\d+)?$/.test(word) ? word.replace(/_/g, "").replace(/^\+/, "") : word;
+      i = j; continue;
+    }
+    if (c === "]" || c === "}") o = o.replace(/,\s*$/, "");
+    o += /\s/.test(c) ? " " : c; i++;
+  }
+  return o;
+}
+
+/** Just enough TOML for one [mcp_servers.acepaste-ingress] table: command, args, and env inline, dotted or as its own table. */
 export function codexTomlEntry(text: string): Record<string, unknown> | undefined {
-  const NAME = String.raw`(?:acepaste-ingress|"acepaste-ingress")`;
-  const head = new RegExp(String.raw`^\s*\[\s*mcp_servers\.${NAME}\s*\]\s*(#.*)?$`);
-  const envHead = new RegExp(String.raw`^\s*\[\s*mcp_servers\.${NAME}\.env\s*\]\s*(#.*)?$`);
+  const NAME = String.raw`(?:acepaste-ingress|"acepaste-ingress"|'acepaste-ingress')`;
+  const head = new RegExp(String.raw`^\s*\[\s*mcp_servers\s*\.\s*${NAME}\s*\]\s*(#.*)?$`);
+  const envHead = new RegExp(String.raw`^\s*\[\s*mcp_servers\s*\.\s*${NAME}\s*\.\s*env\s*\]\s*(#.*)?$`);
   const lines = text.split(/\r?\n/);
   let mode: "out" | "main" | "env" = "out", seen = false;
   const out: Record<string, unknown> = {}, env: Record<string, string> = {};
-  const value = (v: string): unknown => {
-    const t = v.replace(/\s+#[^"\]]*$/, "").trim();
-    if (t.startsWith("{")) return JSON.parse(t.replace(/([A-Za-z_][\w-]*)\s*=/g, '"$1":'));
-    return JSON.parse(t);
-  };
-  for (const line of lines) {
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n];
     if (head.test(line)) { mode = "main"; seen = true; continue; }
     if (envHead.test(line)) { mode = "env"; seen = true; continue; }
     if (/^\s*\[/.test(line)) { mode = "out"; continue; }
     if (mode === "out" || !line.trim() || /^\s*#/.test(line)) continue;
-    const m = line.match(/^\s*("?[\w-]+"?)\s*=\s*(.+)$/);
+    const m = line.match(/^\s*("[^"]+"|'[^']+'|[\w.-]+)\s*=\s*(.*)$/);
     if (!m) throw new Error(`can't read the line "${line.trim()}"`);
-    const key = m[1].replace(/"/g, "");
-    if (mode === "env") env[key] = String(value(m[2]));
-    else if (key === "env") Object.assign(env, value(m[2]) as Record<string, string>);
-    else out[key] = value(m[2]);
+    let raw = m[2];
+    while (tomlDepth(raw) > 0 && n + 1 < lines.length) raw += "\n" + lines[++n];
+    if (tomlDepth(raw) !== 0) throw new Error(`the value of ${m[1]} isn't closed`);
+    const key = m[1].replace(/^["']|["']$/g, "");
+    const val: unknown = JSON.parse(tomlValueToJson(raw));
+    if (mode === "env") env[key] = String(val);
+    else if (key === "env") {
+      if (!val || typeof val !== "object" || Array.isArray(val)) throw new Error("its env isn't a table");
+      for (const [k, x] of Object.entries(val as Record<string, unknown>)) env[k] = String(x);
+    } else if (key.startsWith("env.")) env[key.slice(4)] = String(val);
+    else out[key] = val;
   }
   if (!seen) return undefined;
   if (typeof out.command !== "string") throw new Error("it has no command");
@@ -284,10 +409,23 @@ export function codexTomlEntry(text: string): Record<string, unknown> | undefine
 }
 
 export type Runner = (bin: string, args: string[]) => { status: number | null; stderr: string };
+
+/**
+ * On Windows the commands are .cmd shims, which run through cmd.exe. cmd.exe changes %NAME% and " even inside quotes,
+ * so a value holding either can't be passed safely: setup refuses it and says to add Ingress by hand.
+ */
+export function windowsUnsafe(args: string[]): string | undefined {
+  return args.find((a) => /[%"\r\n]/.test(a));
+}
+
 export function defaultRunner(platform: NodeJS.Platform = process.platform): Runner {
-  // .cmd shims on Windows need a shell; quote each argument for it
-  const q = (a: string) => /[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a;
+  // quoted for cmd.exe when it holds a space or a character cmd.exe treats specially outside quotes
+  const q = (a: string) => /[\s&|<>^(),;=!]/.test(a) ? `"${a}"` : a;
   return (bin, a) => {
+    if (platform === "win32") {
+      const bad = windowsUnsafe(a);
+      if (bad !== undefined) return { status: null, stderr: `the value ${JSON.stringify(bad)} has a % sign, a quote or a line break, which cmd.exe would change; add Ingress by hand` };
+    }
     const r = platform === "win32"
       ? spawnSync([bin, ...a.map(q)].join(" "), { shell: true, encoding: "utf8" })
       : spawnSync(bin, a, { encoding: "utf8" });
@@ -345,27 +483,63 @@ export interface SetupOutcome { exitCode: number; wrote: boolean; keyPath?: stri
 
 const STATE_WORD: Record<FileState, string> = { add: "add Ingress", upgrade: `upgrade your acepaste-ingress entry to ${ENGINE_VERSION}, keeping its settings`, unchanged: "already set up", custom: "has an acepaste-ingress entry that doesn't run the npm package; left as it is", unreadable: "skip" };
 
-/** one app's part of the plan: a settings file (file) or a command (entry; had = there is an entry to remove first) */
-interface AppPlan { app: SetupApp; state: FileState; file?: FilePlan; entry?: LaunchEntry; had?: boolean; reason?: string }
+/**
+ * one app's part of the plan: a settings file (file) or a command (entry; had = there is an entry to remove first,
+ * old = that entry, put back if adding the new one fails); repaired = its npx path no longer existed and is replaced
+ */
+interface AppPlan { app: SetupApp; state: FileState; file?: FilePlan; entry?: LaunchEntry; had?: boolean; old?: LaunchEntry; repaired?: boolean; reason?: string }
 
 function planApp(a: SetupApp, e: SetupEnv, env: Record<string, string>): AppPlan {
-  if (a.kind === "file") { const f = planFile(a, serverEntry(a, env, e)); return { app: a, state: f.state, file: f }; }
+  if (a.kind === "file") {
+    const f = planFile(a, serverEntry(a, env, e), e.exists ?? existsSync);
+    return { app: a, state: f.state, file: f, repaired: f.repaired };
+  }
   const fresh = freshCommandEntry(a, e, env);
   const x = existingCommandEntry(a, e);
   if ("unreadable" in x) return { app: a, state: "unreadable", had: true, reason: x.unreadable };
   if (!x.found) return { app: a, state: "add", entry: fresh, had: false };
-  const u = upgradeEntry(x.entry, fresh as LaunchEntry & Record<string, unknown>);
+  const ex = e.exists ?? existsSync;
+  const u = upgradeEntry(x.entry, fresh as LaunchEntry & Record<string, unknown>, ex);
   if (u === "custom") return { app: a, state: "custom", had: true };
-  const entry: LaunchEntry = { command: String(u.command), args: (u.args as unknown[]).map(String), env: Object.fromEntries(Object.entries((u.env ?? {}) as Record<string, unknown>).map(([k, v]) => [k, String(v)])) };
   const same = JSON.stringify(u) === JSON.stringify({ ...fresh, ...(x.entry as object) });
-  return { app: a, state: same ? "unchanged" : "upgrade", entry, had: true };
+  return { app: a, state: same ? "unchanged" : "upgrade", entry: asLaunchEntry(u), had: true, old: asLaunchEntry(x.entry as Record<string, unknown>), repaired: !same && u.command !== (x.entry as Record<string, unknown>).command };
 }
 
 function planLine(p: AppPlan): string {
   const where = p.app.kind === "file" ? p.app.path : `\`${p.app.bin} mcp add\``;
   const reason = p.file ? p.file.reason : p.reason;
   const comments = p.file?.commentsDropped && p.file.next ? "; its comments are kept only in the backup" : "";
-  return `  ${p.app.name.padEnd(15)} ${where}  (${STATE_WORD[p.state]}${p.state === "unreadable" ? `: ${reason}` : ""}${comments})`;
+  const repaired = p.repaired ? "; its npx path no longer exists, so it is pointed at this machine's npx" : "";
+  return `  ${p.app.name.padEnd(15)} ${where}  (${STATE_WORD[p.state]}${p.state === "unreadable" ? `: ${reason}` : ""}${repaired}${comments})`;
+}
+
+/**
+ * Claude Code and Codex: back up their settings file, remove the old entry, add the new one. If removing fails nothing
+ * changed; if adding fails the old entry is added back, and if even that fails the backup holds it.
+ */
+function runCommandApp(p: AppPlan & { app: CommandApp }, e: SetupEnv, io: SetupIo): Pick<SetupResult, "outcome" | "detail" | "backup"> {
+  const c = commandArgs(p.app, p.entry!);
+  const first = (r: { status: number | null; stderr: string }) => r.stderr.trim().split("\n")[0] || `exit ${r.status}`;
+  if (e.platform === "win32") {
+    const bad = windowsUnsafe(c.add);
+    if (bad !== undefined) return { outcome: "failed", detail: `the value ${JSON.stringify(bad)} has a % sign, a quote or a line break, which cmd.exe would change; nothing was changed, add Ingress by hand` };
+  }
+  let backup: string | undefined;
+  const conf = commandConfigPath(p.app, e);
+  if (p.had && existsSync(conf)) {
+    try { backup = backupFile(conf, io.now?.()); } catch (err) { return { outcome: "failed", detail: `couldn't back up ${conf} (${(err as Error).message}); nothing was changed` }; }
+  }
+  if (p.had) {
+    const r = io.run(p.app.bin, c.remove);
+    if (r.status !== 0) return { outcome: "failed", detail: `couldn't remove the old entry (${first(r)}); nothing was changed`, backup };
+  }
+  const r = io.run(p.app.bin, c.add);
+  if (r.status === 0) return { outcome: p.state === "add" ? "added" : "upgraded", backup };
+  if (!p.old) return { outcome: "failed", detail: first(r), backup };
+  const back = io.run(p.app.bin, commandArgs(p.app, p.old).add);
+  return back.status === 0
+    ? { outcome: "failed", detail: `${first(r)}; your old entry was put back`, backup }
+    : { outcome: "failed", detail: `${first(r)}; your old entry couldn't be put back either (${first(back)}) — it is in the backup`, backup };
 }
 
 export async function runSetup(o: SetupOptions, e: SetupEnv, io: SetupIo): Promise<SetupOutcome> {
@@ -407,12 +581,8 @@ export async function runSetup(o: SetupOptions, e: SetupEnv, io: SetupIo): Promi
     if (p.state === "unreadable") { results.push({ ...base, outcome: "skipped", detail: p.file ? p.file.reason : p.reason }); continue; }
     if (p.state === "unchanged" || p.state === "custom") { results.push(quiet(p)); continue; }
     if (p.app.kind === "command") {
-      const c = commandArgs(p.app, p.entry!);
-      if (p.had) io.run(p.app.bin, c.remove);
-      const r = io.run(p.app.bin, c.add);
-      results.push(r.status === 0
-        ? { ...base, outcome: p.state === "add" ? "added" : "upgraded" }
-        : { ...base, outcome: "failed", detail: r.stderr.trim().split("\n")[0] || `exit ${r.status}` });
+      const r = runCommandApp(p as AppPlan & { app: CommandApp }, e, io);
+      results.push({ ...base, ...r });
       continue;
     }
     const f = p.file!;

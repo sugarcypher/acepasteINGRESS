@@ -42,7 +42,7 @@ model.push(r.envelope);   // clean text in a provenance envelope, or a refusal w
 
 Verdicts: `clean` (delivered with a receipt, signed when a key is set), `suspect` (refused, human-overridable), `hostile` (refused, not overridable). Passes: acquire, policy, visibility, character (the production AcePaste invisible alphabet), script and supply-chain (underlight lineage), sandbox (optional headless Chromium), meaning, plugins.
 
-CLI: `npx -y @acepaste/ingress@0.16.2 https://acepaste.xyz/ingress/try/hidden.html` or `ingress --text < page.html`.
+CLI: `npx -y @acepaste/ingress@0.17.0 https://acepaste.xyz/ingress/try/hidden.html` or `ingress --text < page.html`.
 
 ## MCP scan
 
