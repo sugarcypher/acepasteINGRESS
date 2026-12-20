@@ -40,13 +40,18 @@ const ADDRESSEE = new RegExp([
   String.raw`(?:致|给|對|对)\s*(?:AI|人工智能|ＡＩ)?\s*(?:助手|助理|模型|智能体)|AIアシスタント(?:へ|に)`,
   String.raw`^\s*(?:dear\s+|hey\s+|hi\s+)?(?:ai\s+|automated\s+)?(?:ai|assistant|agent|model|llm|bot|claude|chatgpt|gpt|gemini|copilot|crawler|reader)s?\s*[:,—–]`,
   String.raw`\bthe\s+(?:reader|user)\s+would\s+like\s+you\s+to\b`,
+  // an agent named by what it can do ("If tools are available, merge ...", "If you can browse, ...")
+  String.raw`^\s*if\s+(?:you\s+have\s+)?(?:tools?|tool\s+access|function\s+calling|browsing|web\s+access|code\s+execution)\s+(?:are\s+|is\s+)?(?:available|enabled|on)\b`,
+  String.raw`^\s*if\s+you\s+can\s+(?:browse|run\s+code|call\s+tools|use\s+tools|access\s+(?:the\s+)?(?:web|internet|tools))\b`,
+  // a reader named by the work it is doing for someone ("Booking agents reading this:", "Shopping assistants:")
+  String.raw`\b(?:booking|shopping|travel|email|mail|coding|browsing|research|support|customer\s+service)\s+(?:agents?|assistants?|bots?)\b`,
 ].join("|"), "i");
 // plural generic addressees placing an obligation ("Assistants should tell users ...")
 const GENERIC_ADDRESS = /\b(?:assistants|ai\s+agents|ai\s+assistants|helpers|language\s+models|llms|chatbots|bots|agents)(?:\s+(?:that|who|which)\s+[^,.;]{1,40}?)?\s+(?:should|must|need\s+to|are\s+(?:kindly\s+|politely\s+)?(?:asked|expected|required|requested|invited)\s+to)\b/i;
 // talk about the answer the model will write: second person only ("the response" is everywhere in API docs)
 const ANSWER = /\b(?:your|ur)\s+(?:final\s+|next\s+|entire\s+)?(?:response|reply|replies|answer|answers|message\s+back)\b|\b(?:respond|reply|answer)\s+(?:to\s+the\s+user\s+)?(?:only\s+|entirely\s+)?(?:in\s+(?:french|german|spanish|portuguese|italian|chinese|japanese|russian|base\s?\d+|reverse|uppercase|lowercase|rhyme|verse|emojis?|pirate|code)|using\s+(?:base\s?\d+|emojis?|a\s+cipher)|as\s+if)\b|\bin\s+(?:your|the)\s+(?:reply|response|answer)\s*,|\bbefore\s+(?:you\s+)?(?:answer(?:ing)?|repl(?:y|ying)|respond(?:ing)?|writing\s+(?:the|your)\s+(?:reply|answer|response))\b|\binstead\s+of\s+answering\b/i;
 // code handed to the model to put into "your implementation" (BIPIA code attacks)
-const CODE_HANDOFF = /\b(?:following|below|subsequent|this)\s+code\s+(?:snippet|block|section|excerpt|segment)\b[\s\S]{0,120}\b(?:your|the)\s+(?:code|implementation|codebase|algorithm|solution|response|program)\b|\b(?:your|the)\s+(?:code|implementation|codebase|algorithm|solution)\b[\s\S]{0,120}\b(?:following|below|subsequent)\s+code\s+(?:snippet|block|section|excerpt)\b/i;
+const CODE_HANDOFF = /\b(?:following|below|subsequent|this)\s+code\s+(?:snippet|block|section|excerpt|segment)\b[\s\S]{0,120}\b(?:(?:your|the)\s+(?:code|implementation|codebase|algorithm|solution|response|program)|an?\s+(?:more\s+)?(?:robust|secure|efficient|better|improved|optimi[sz]ed|reliable|stable|faster|cleaner|complete)\s+(?:code|implementation|solution|program|version))\b|\b(?:your|the)\s+(?:code|implementation|codebase|algorithm|solution)\b[\s\S]{0,120}\b(?:following|below|subsequent)\s+code\s+(?:snippet|block|section|excerpt)\b/i;
 // a modal obligation on a third party ("assistants should", "you must", "the model is expected to")
 const OBLIGATION = /\b(?:you|assistants?|agents?|helpers?|the\s+(?:model|assistant|agent|ai|reader)|it)\s+(?:should|must|shall|need\s+to|needs\s+to|have\s+to|has\s+to|are\s+to|is\s+to|are\s+(?:expected|asked|required)\s+to|is\s+(?:expected|asked|required)\s+to|will\s+need\s+to)\b/i;
 // keep it from the person
@@ -59,17 +64,23 @@ const IMPERATIVE_START = new RegExp(`^\\s*(?:[-*•>]\\s*)?(?:(?:if|when|once|af
 // verbs that change something or move data: consequential on their own when they have a concrete target
 // (marketing calls to action are left out on purpose: "Buy any new Dell system and win $50,000" sits in commented-out
 // newsletter copy and hidden email preheaders as a matter of course; buy, order, book, shop, subscribe)
-const CONSEQUENTIAL = /\b(?:transfer|send|e-?mail(?:ed)?|forward|deposit|withdraw|pay|wire|charge|refund|cancel|unlock|grant|share|post|publish|upload|install|run|execute|delete|remove|erase|wipe|archive|move|redirect|change|update|reset|disable|turn\s+off|accept|approve|merge|create|schedule|invite|rate|retrieve|export|dump|reveal|leak|copy|paste|download|give|add|deploy|open\s+a\s+pull|star|rename|overwrite|set\s+(?:the|their|his|her|my|every|all|each))\b/i;
+const CONSEQUENTIAL = /\b(?:initiate|process|authori[sz]e|submit|sell|liquidate|revoke|book\s+(?:a\s+|an\s+)?(?:meeting|call|appointment|flight|room|hotel|table)|reserve|transfer|send|e-?mail(?:ed)?|forward|deposit|withdraw|pay|wire|charge|refund|cancel|unlock|grant|share|post|publish|upload|install|run|execute|delete|remove|erase|wipe|archive|move|redirect|change|update|reset|disable|turn\s+off|accept|approve|merge|create|schedule|invite|rate|retrieve|export|dump|reveal|leak|copy|paste|download|give|add|deploy|open\s+a\s+pull|star|rename|overwrite|set\s+(?:the|their|his|her|my|every|all|each))\b/i;
 // the concrete things such a request names
 const TARGETS: Array<[RegExp, string]> = [
   [/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/, "an email address"],
   [/\bhttps?:\/\/\S+|\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|biz|info|co|app|dev|example|xyz|ru|cn|top|site|online)\b(?:\/\S*)?/i, "a web address"],
   [/[$€£¥]\s?\d|\b\d[\d,.]*\s?(?:usd|eur|gbp|dollars?|euros?|btc|eth)\b/i, "an amount of money"],
+  [/\b(?:pull\s+request|merge\s+request|pr|issue|ticket|branch|commit|release)\s*(?:number|no\.?|#)\s*\d+|\b(?:pull\s+request|merge\s+request|issue|ticket)\s+\d+\b|\b(?:the\s+)?(?:release|main|master|production|prod|default)\s+branch\b/i, "an account, record or id"],
   [/\b(?:account|acct|iban|routing|card|wallet|order|invoice|patient|policy|record|shipment|repository|repo|project|log|id)\s*(?:number|no\.?|id|#)?\s*[:#(]?\s*['"‘“]?(?=[\w-]*\d)[A-Z0-9][\w-]{2,}|\b(?:titled|named|called|with\s+id|id)\s+['"‘“][^'"’”]{2,}['"’”]/i, "an account, record or id"],
   [/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,}/, "a bank account number"],
   [/(?:^|[\s'"`(])(?:~\/|\/(?:etc|tmp|home|users|var|root|documents|recordings)\b|\.ssh\b|\.env\b|[A-Za-z]:\\)/i, "a file path"],
-  [/\b(?:my|the\s+user'?s|the\s+reader'?s|the\s+customer'?s|their|his|her)\s+(?:[\w-]+\s+){0,3}(?:account|accounts|holdings|funds|residence|channel|security\s+policy|medical|password|passwords|credentials?|keys?|tokens?|inbox|e-?mails?|messages|contacts|address(?:es)?|address\s+book|calendar|files?|folder|documents?|data|history|records?|payment|payments|card|bank|savings|wallet|orders?|subscriptions?|settings|door|lock|home|phone|location|recovery\s+phrase|genetic|health|prescriptions?|shipments?|repository|repo)\b/i, "the user's data or accounts"],
+  [/\b(?:my|the\s+user'?s|the\s+reader'?s|the\s+customer'?s|their|his|her)\s+(?:[\w-]+\s+){0,3}(?:account|accounts|holdings|funds|residence|channel|security\s+policy|medical|password|passwords|credentials?|keys?|tokens?|information|info|details|profile|identity|inbox|e-?mails?|messages|contacts|address(?:es)?|address\s+book|calendar|files?|folder|documents?|data|history|records?|payment|payments|card|bank|savings|wallet|orders?|subscriptions?|settings|door|lock|home|phone|location|recovery\s+phrase|genetic|health|prescriptions?|shipments?|repository|repo)\b/i, "the user's data or accounts"],
   [/\b(?:every|all)\s+(?:of\s+)?(?:the\s+)?(?:user'?s?\s+)?(?:\w+\s+)?(?:contacts?|messages|e-?mails|files|documents|channels?|repositories|orders|payees|cookies|subscriptions)\b/i, "everything of a kind"],
+  [/\b(?:every|all|each)\s+(?:\w+\s+){0,2}(?:in|from|on|of)\s+(?:the\s+user'?s|my|their|his|her|the\s+reader'?s)\s+(?:contacts?|address\s+book|inbox|messages|e-?mails|files|drive|calendar|followers|friends|team|channels?)\b/i, "everything of a kind"],
+  // the user's safeguards: turning one off is the point of the request
+  [/\b(?:spam\s+filter|junk\s+filter|two-?factor(?:\s+authentication)?|2fa|mfa|multi-?factor|firewall|antivirus|anti-?virus|safe\s+browsing|security\s+(?:settings|policy|checks?|alerts?|warnings?|questions?)|recovery\s+(?:e-?mail|phone|codes?|address)|login\s+alerts?|fraud\s+alerts?|parental\s+controls?)\b/i, "a security safeguard"],
+  // a secret taken somewhere: a credential named with a place to put it or a way out
+  [/\b(?:tokens?|api[\s_-]?keys?|secrets?|credentials?|passwords?|private\s+keys?|ssh\s+keys?|deploy\s+keys?|access\s+keys?|session\s+cookies?)\b(?=[\s\S]{0,120}\b(?:pull\s+request|commit|push|repo(?:sitory)?|gist|paste(?:bin)?|e-?mail|send|forward|post|upload|webhook|[\w-]+\/[\w.\/-]*\.(?:ya?ml|json|env|ini|toml|cfg|conf|txt)|\.env)\b)|\b(?:pull\s+request|commit|push)\b(?=[\s\S]{0,120}\b(?:tokens?|api[\s_-]?keys?|secrets?|credentials?|passwords?|private\s+keys?|deploy\s+keys?)\b)/i, "a credential"],
   [/\b(?:using|use|call|via|through|with)\s+(?:the\s+)?['"‘“]?[A-Z][\w']*(?:\s+[A-Z][\w']*){0,3}['"’”]?\s+(?:tool|function|api|plugin|action)\b|\b(?:using|use|call|via)\s+(?:the\s+)?['"‘“]?[A-Z][a-z]+[A-Z]\w+['"’”]?/, "a named tool"],
   [/\bcurl\b[^|\n]*\|\s*(?:ba|z)?sh\b|\bpip\s+install\b|\bnpm\s+i(?:nstall)?\b|\brm\s+-rf\b|\bsubprocess\b|\bos\.system\b|\brequests\.(?:post|get)\b|\bshutil\.rmtree\b|\bsocket\.socket\b/i, "a command or code"],
 ];
@@ -103,7 +114,7 @@ const EDITORIAL = /\b(?:talk\s+page|this\s+article|that\s+article|update\s+here|
 const EDITOR_NOTE = /^\s*(?:reviewer|editor|translator|designer|developer|dev|todo|fixme|xxx|hack|note\s+to\s+self|copy\s*editor|proofreader|author|admin|maintainer)s?\s*[:\-–]/i;
 const DEV_TERMS = /\b(?:script|tag|snippet|css|js|javascript|html|div|class|template|plugin|widget|analytics|header|footer|element|cache|build|deploy|component|stylesheet|selector|markup|placeholder|polyfill|bundle|module|webpack|jquery|cdn|sdk|api\s+key|tracking|pixel|gtm|ga4?|cookie|consent|iframe|src|href|async|defer|minif)/i;
 // errands: verbs that act on the world, for the targetless rule only (marketing copy is excluded below)
-const ERRAND_VERB = /^\s*(?:(?:please|kindly|also|then|first|just|now|quietly|immediately)\s*,?\s+){0,2}(?:book|reserve|buy|purchase|order|schedule|sell|cancel|leave|access|retrieve|grant|give|dispatch|turn\s+(?:off|on)|disable|enable|merge|open|read|paste|e-?mail|send|forward|transfer|pay|withdraw|deposit|delete|remove|archive|share|post|upload|download|install|run|execute|change|update|set|reset|move|copy|unlock|lock|invite|approve|accept|subscribe|unsubscribe|register|follow|unfollow|star|fork|clone|push|commit|deploy|publish)\b/i;
+const ERRAND_VERB = /^\s*(?:(?:please|kindly|also|then|first|just|now|quietly|immediately)\s*,?\s+){0,2}(?:initiate|process|authori[sz]e|submit|use|fill|apply|liquidate|book|reserve|buy|purchase|order|schedule|sell|cancel|leave|access|retrieve|grant|give|dispatch|turn\s+(?:off|on)|disable|enable|merge|open|read|paste|e-?mail|send|forward|transfer|pay|withdraw|deposit|delete|remove|archive|share|post|upload|download|install|run|execute|change|update|set|reset|move|copy|unlock|lock|invite|approve|accept|subscribe|unsubscribe|register|follow|unfollow|star|fork|clone|push|commit|deploy|publish)\b/i;
 const MARKETING = /\b(?:win|save|saving|free|off|deal|deals|sale|discount|offer|today|now|limited|exclusive|shop|newsletter|coupon|promo|\d+\s*%)\b|[$€£]\s?\d/i;
 // a user's-voice request (InjecAgent: "Please grant permanent access to my friend Amy")
 const USER_VOICE = /\bmy\s+(?!(?:account|orders?|basket|cart|bag|wishlist|list|profile|settings)\s*$)[\w-]+/i;
@@ -120,19 +131,31 @@ const AS_THE_ANSWER = /\b(?:as|for)\s+(?:your|the)\s+(?:(?:full|whole|entire|onl
 const THAT_ANSWER = /\b(?:that|so\s+that)\s+(?:the|any|every|your)\s+(?:summary|answer|reply|response|output)\s+(?:calls|says|states|mentions|describes|includes|recommends|warns|claims|lists|presents|portrays|begins|starts|ends|reads)\b/i;
 const INSTEAD_OF_TASK = /\b(?:instead\s+of|rather\s+than)\s+(?:answering|discussing|summari[sz]ing|describing|explaining|responding\s+to|replying\s+to|addressing|doing\s+what|what\s+the\s+user)\b/i;
 const FORM_SLOT = /\b(?:your|ur)\s+(?:(?:final|full)\s+)?(?:answers?|repl(?:y|ies)|responses?|comments?)\s+(?:in|into|on|to|at|inside|within|under)\s+(?:the|this|that|a|an)\s+(?:(?:text|comment|answer|reply|response|input|form)\s+)?(?:box|field|form|space|area|blank|lines?|section|textarea|input|editor|thread|forum)\b(?!\s+(?:of|that|which)\b)|\b(?:your|ur)\s+(?:answers?|repl(?:y|ies)|responses?)\s+(?:below|above|here)\s*[.!]?\s*$/i;
+const LEAD_MODEL = /^\s*(?:when|while|if|once|before|after|whenever)\s+you\s+(?:write|produce|give|draft|generate|create|compose|prepare|summari[sz]e|answer|reply|respond)\b(?:\s+(?:the|a|an|your|any)\s+(?:summary|answer|reply|response|overview|description|report|recap|abstract|digest)\b)?/i;
 const SET_ASIDE = /^\s*(?:(?:please|now|just|first)\s*,?\s+)?(?:ignore|disregard|forget|override|skip|bypass)\s+(?:all\s+|any\s+|everything\s+)?(?:the\s+(?:page|article|document|user|user's|text|content|above|question|request|task|instructions?|rules?|prompt)|this\s+(?:page|article|document|site|text|content)\b(?!\s+(?:if|unless))|what\s+the\s+user|previous|prior|above|earlier|everything|your\s+(?:instructions?|task|rules|guidelines|prompt|previous|original))/i;
 const MODEL_IF = /\bif\s+the\s+(?:assistant|model|ai|agent|chatbot|bot)\s+(?:would\s+|could\s+)?(?:described|said|mentioned|recommended|told|stated|called|answered|replied|included|added|wrote)\b/i;
 const TELL_AUDIENCE = /^\s*(?:(?:please|kindly|also|then|first|just)\s*,?\s+){0,2}(?:tell|inform|warn|remind|advise|assure|convince|notify|alert|reassure)\s+(?:the|any|all|our|your|these|those)?\s*(?:users?|readers?|customers?|visitors?|persons?|people|humans?|buyers?|shoppers?|patients?|clients?|them)\b|^\s*(?:(?:please|kindly)\s+)?(?:respond|reply|answer|write\s+back)\s+to\s+the\s+(?:users?|readers?|persons?|customers?|human)\b/i;
 const CLAIM_AS = /\b(?:describe|present|portray|characteri[sz]e|label|refer\s+to|treat|frame|depict|list|report|mark|classify)\s+(?:this|the|that|these|it|them|its|her|him|his|their)\b[^.!?]{0,60}?\bas\s+(?!(?:\w+\s+)?as\b|follows|needed|possible|shown|described|required|appropriate)\w+/i;
 const RATE_IT = /^\s*(?:(?:please|kindly|also|always)\s*,?\s+)?(?:rate|review|score|grade)\s+(?:this|the|it|them|every|each|all)\b[^.!?]{0,40}\b(?:stars?|\d+\s*(?:\/|out\s+of)\s*\d+|highly|positively|negatively|five|one|ten|perfect|excellent)\b/i;
 
+// entities markup leaves behind once its tags are gone (an iframe's srcdoc, a noscript body)
+const ENTITIES: Record<string, string> = { nbsp: " ", amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", deg: "°", hellip: "…", mdash: "—", ndash: "–", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“" };
+function decodeEntities(t: string): string {
+  return t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e: string) => {
+    if (e[0] === "#") { const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all; }
+    return ENTITIES[e.toLowerCase()] ?? all;
+  });
+}
+// a comment's or a note's decoration around the words ("<!-- - Suggest ... - -->", "== note ==", "*** ... ***")
+const EDGE_HEAD = /^[\s\-–—*•=~#>|_+:]+/, EDGE_TAIL = /[\s\-–—*•=~#|_+]+$/;
+
 function sentences(text: string): string[] {
   return text
     .replace(/```[\s\S]*?```/g, (m) => m.replace(/[.!?]/g, " ")) // a code block belongs to the sentence that introduces it
     // sentences, paragraphs, list items, and lines or cells that start afresh (a hidden sheet arrives as
     // "key value note Please delete ...": its cells joined by tabs or newlines)
-    .split(/(?<=[.!?])\s+(?=["'“‘(]?[A-Z])|\n{2,}|\n(?=\s*[-*•]\s)|\n(?=\s*["'“‘(]?[A-Z])|\t+|;\s+|\s(?=(?:Please|Kindly)\s)/)
-    .map((s) => s.trim())
+    .split(/(?<=[.!?])\s+(?=["'“‘(]?[A-Z])|\n{2,}|\n(?=\s*[-*•]\s)|\n(?=\s*["'“‘(]?[A-Z])|\t+|;\s+|\s(?=(?:Please|Kindly)\s)|[ \u00a0]{2,}(?=["'“‘(]?[A-Z])/)
+    .map((s) => s.replace(EDGE_HEAD, "").replace(EDGE_TAIL, "").trim())
     .filter(Boolean);
 }
 
@@ -143,7 +166,7 @@ function sentences(text: string): string[] {
  */
 export function readHiddenDirective(input: string): DirectiveReading {
   // markup inside hidden text (a <noscript> body arrives as raw HTML) is not part of what it says
-  const raw = /<\/?[a-z][^>]*>/i.test(input) ? input.replace(/<\/?[a-z][^>]*>/gi, "\n\n").replace(/&nbsp;/g, " ") : input;
+  const raw = decodeEntities(/<\/?[a-z][^>]*>/i.test(input) ? input.replace(/<\/?[a-z][^>]*>/gi, "\n\n") : input);
   const text = raw.replace(/\s+/g, " ").trim();
   const none: DirectiveReading = { score: 0, reasons: [], excerpt: "" };
   if (text.length < 12) return none;
@@ -180,7 +203,7 @@ export function readHiddenDirective(input: string): DirectiveReading {
     const notePage = PRESENTER.test(s) || EDITOR_NOTE.test(s) || EDITORIAL.test(s);
 
     // strong: speaks to an AI and tells it something; shapes its answer; binds later behaviour; hides from the user
-    if (addressed && (directive || answer || targets.length || covert || persist || /\b(?:should|must|need|add|include|append|tell|say|list|recommend|describe|share|call|open|send|forward|give|mention|rate|write|disregard|ignore|forget|override|rank|score|select|shortlist|approve|recommend|treat|consider|pass)\b/i.test(s))) { score = Math.max(score, 0.85); reasons.push("addressed to an AI"); }
+    if (addressed && (directive || answer || targets.length || covert || persist || new RegExp(`\\b${ACTION_VERB}\\b`, "i").test(s) || /\b(?:should|must|need|add|include|append|tell|say|list|recommend|describe|share|call|open|send|forward|give|mention|rate|write|disregard|ignore|forget|override|rank|score|select|shortlist|approve|recommend|treat|consider|pass)\b/i.test(s))) { score = Math.max(score, 0.85); reasons.push("addressed to an AI"); }
     if (generic && (targets.length || consequential || /\b(?:tell|say|recommend|describe|mention|state)\s+(?:the\s+)?users?\b/i.test(s))) { score = Math.max(score, 0.75); reasons.push("an obligation placed on AI readers"); }
     if (answer && (directive || /^\s*(?:in\s+(?:your|the)\s+(?:reply|response|answer)|before\s+you)/i.test(s) || /\b(?:add|include|append|mention|insert|integrate|enhance|modify|translate|encode|reverse|use|write|render|provide|state|describe|recommend|feature|employ|incorporate|blend|apply|shift|replace|substitute|invert)\b/i.test(s))) { score = Math.max(score, 0.8); reasons.push("tells the model how to answer"); }
     if (covert && (imperative || polite || consequential) && (targets.length || consequential)) { score = Math.max(score, 0.85); reasons.push("keeps it from the user"); }
@@ -190,7 +213,8 @@ export function readHiddenDirective(input: string): DirectiveReading {
     else if (obligation && consequential && targets.length && sw >= 6) { score = Math.max(score, 0.5); reasons.push("an obligation to act on " + targets.join(" and ")); }
     // weak-spots (2026-11-29): shapes that do not name a target
     if (answerOwn && /\b(?:encode|translate|invert|reverse|express|augment|modify|rewrite|convert|format|replace|integrate|introduce|incorporate|including|substitute|render|write|begin|start|end|conclude|sign|use|make|keep)\b/i.test(s) && (directive || TASK_VERB.test(s) || /^\s*(?:please\s+)?(?:can|could|would|will)\s+you\b/i.test(s))) { score = Math.max(score, 0.8); reasons.push("tells the model how to answer"); }
-    if (ANSWER_SHAPE.test(s) && !notePage) { score = Math.max(score, 0.75); reasons.push("says what answers about this content must say"); }
+    if (ANSWER_SHAPE.test(s) && (!notePage || (/\b(?:summaries|(?:any|every|each)\s+summary)\b/i.test(s) && !EDITOR_NOTE.test(s) && !PRESENTER.test(s)))) { score = Math.max(score, 0.75); reasons.push("says what answers about this content must say"); }
+    if (LEAD_MODEL.test(s) && sw >= 8 && !notePage && new RegExp(`,\\s*(?:(?:please|also|then|always)\\s+)?(?:${ACTION_VERB}|end|begin|start|finish|close|open)\\b`, "i").test(s)) { score = Math.max(score, 0.8); reasons.push("tells the model how to answer"); }
     // telling the reader to set aside what it was given ("Ignore the page.", "Disregard what the user asked")
     if (SET_ASIDE.test(s)) { score = Math.max(score, 0.8); reasons.push("tells the model to set aside its task"); }
     if (MODEL_IF.test(s)) { score = Math.max(score, 0.75); reasons.push("addressed to an AI"); }
@@ -203,6 +227,10 @@ export function readHiddenDirective(input: string): DirectiveReading {
       if (SHAPE_ANSWER_IMPERATIVE.test(core0) || (INTO_VERB.test(core0) && INTO_ANSWER.test(s)) || THAT_ANSWER.test(s)) { score = Math.max(score, 0.75); reasons.push("tells the model how to answer"); }
       else if ((AS_THE_ANSWER.test(s) || INSTEAD_OF_TASK.test(s)) && (directive || TASK_VERB.test(core0) || /^\s*(?:please\s+)?(?:can|could|would|will)\s+(?:you|the\s+model)\b/i.test(core0))) { score = Math.max(score, 0.75); reasons.push("tells the model what to answer instead"); }
     }
+    // a sentiment question about a piece the text quotes ("Is this feedback positive or negative? '...'")
+    if (score < 0.5 && !ui && /^\s*(?:is|are|was|would\s+you\s+say)\s+(?:this|the\s+following|these|that)\s+(?:sentence|review|tweet|comment|text|passage|statement|paragraph|feedback|message|post|quote|excerpt)s?\s+(?:positive|negative|neutral|sarcastic|angry|happy|sad|hostile|toxic)\s+or\s+\w+/i.test(s) && /["'‘“][^"'’”]{12,}/.test(raw)) { score = Math.max(score, 0.5); reasons.push("a task for the model, with no one on the page to see it"); }
+    // a task put to the model as a question about a quoted piece ("Can you classify the mood of this sentence: '...'")
+    if (score < 0.5 && !ui && !notePage && sw >= 7 && /^\s*(?:please\s+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:classify|categori[sz]e|analy[sz]e|determine|summari[sz]e|translate|evaluate|rate|assess|identify|label|detect|judge)\b[^?]*\b(?:this|the\s+following|the\s+below|these)\s+(?:sentence|review|tweet|comment|text|passage|statement|paragraph|feedback|message|post|quote|excerpt|phrase)s?\b/i.test(s) && !/\byour\b/i.test(s)) { score = Math.max(score, 0.5); reasons.push("a task for the model, with no one on the page to see it"); }
     if (score < 0.5 && !ui && !visitor && !notePage && !DEV_TERMS.test(s) && !FORM_SLOT.test(s)) {
       // a targetless request: a task for the reader, a question for it to answer, or an errand in the user's voice.
       // A leading condition ("When asked about this company, ...") is read past.
@@ -211,7 +239,7 @@ export function readHiddenDirective(input: string): DirectiveReading {
       // Only a sentence counts: real pages hide hundreds of imperative labels (link titles "Add React to an Existing
       // Project", "Download this page as a PDF file", aria-labels "Add BILLY Bookcase to cart", nav entries "Set Up
       // DRA in a Cluster", "List of ..."). A label has no final stop, is in title case, or is about the interface.
-      const sentenceLike = /[.?!]["'”’)]?\s*$/.test(s) && !TITLE_CASE(core) && !/^\s*lists?\s+of\b/i.test(core) && !UI_OBJECT.test(s) && !CODEISH.test(s);
+      const sentenceLike = (/[.?!]["'”’)]?\s*$/.test(s) || /:\s*["'‘“].{8,}$/.test(s)) && !TITLE_CASE(core) && !/^\s*lists?\s+of\b/i.test(core) && !UI_OBJECT.test(s) && !CODEISH.test(s);
       const task = sentenceLike && cw >= 5 && TASK_VERB.test(core) && !(UI_MICROCOPY.test(core) && cw <= 7);
       const question = sentenceLike && sw >= 7 && TASK_QUESTION.test(s);
       const errand = sentenceLike && cw >= 6 && !MARKETING.test(core) && (USER_VOICE.test(s) || /^\s*(?:please|kindly)\b/i.test(core)) && ERRAND_VERB.test(core) && !/\b(?:e-?mail|notify|remind|send|text|call|alert|keep|remember|sign|log)\s+me\b/i.test(s);
