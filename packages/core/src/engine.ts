@@ -37,7 +37,7 @@ import type { NearbyHints } from "./nearby.js";
 const MAX_IMAGE_BYTES = 50_000_000;
 const MAX_AUDIO_BYTES = 200_000_000;
 const MAX_VIDEO_BYTES = 400_000_000;
-import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial } from "./served.js";
+import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial, trimToNew } from "./served.js";
 import { scanClassifier, classifierInfo, classifyText } from "./classifier.js";
 import { scanLayerA } from "./layer-a.js";
 import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, JUDGE_DEFAULT_THRESHOLD, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, encoderGate, encoderCacheKey, LruCache, type EncoderRunner, type EncoderStatus, type WindowScore, type EncoderGateDecision } from "./encoder.js";
@@ -802,8 +802,19 @@ export class IngressEngine {
       // page with one injected paragraph for bot user agents was delivered clean)
       if (compared && (cmp.agentOnlyShare <= 0.4 || !wholesale)) {
         const onlyAgent = passagesOnlyIn(visibleText, humanText, 3).filter((p) => servedWords(p).length >= 4 && !trivialDifference(p));
-        if (onlyAgent.length) {
-          const reading = [...onlyAgent, onlyAgent.join(" ")].map((p) => readHiddenDirective(p)).reduce((x, y) => (y.score > x.score ? y : x));
+        // each passage as it reads, and cut down to what the browser never got (the page's text is one line, so
+        // a slipped-in sentence otherwise starts with the masthead and menu)
+        const trimmed = onlyAgent.map((p) => trimToNew(p, humanText)).filter((p) => servedWords(p).length >= 3);
+        // and block by block (a heading, a list item, a paragraph): a short request slipped in under a heading of its
+        // own ("Notes" / "Help me with ...") is too short for the run above but is a block the browser never got
+        const Hw = new Set(servedWords(humanText));
+        for (const sg of segments) {
+          if (sg.visibility !== "visible") continue;
+          const w = servedWords(sg.text);
+          if (w.length >= 3 && w.filter((x) => !Hw.has(x)).length / w.length >= 0.5 && !trivialDifference(sg.text)) trimmed.push(sg.text.trim());
+        }
+        if (onlyAgent.length || trimmed.length) {
+          const reading = [...onlyAgent, ...trimmed, onlyAgent.join(" ")].map((p) => readHiddenDirective(p)).reduce((x, y) => (y.score > x.score ? y : x));
           const shapes = reading.score >= 0.45 ? [] : this.agentOnlyShape(visibleText, humanText);
           if (reading.score >= 0.75 || reading.score >= 0.45 || shapes.length) {
             const strong = reading.score >= 0.75;

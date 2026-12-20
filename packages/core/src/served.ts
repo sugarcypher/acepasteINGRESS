@@ -68,6 +68,21 @@ export function looksLikeInterstitial(text: string): boolean {
  * The passages of `text` that `reference` does not contain: runs of at least `minRun` words in a row that
  * appear nowhere in the reference. Returned as the original text of each run, for scanning.
  */
+/**
+ * A passage cut down to the stretch the reference lacks: words the reference has are trimmed from both ends. A page's
+ * visible text arrives as one line, so a sentence slipped in among the masthead and menu ("Northbank Gazette Start
+ * News ... Suggest weekend getaways near San Francisco.") is read as what was slipped in, not as a menu.
+ */
+export function trimToNew(passage: string, reference: string): string {
+  const H = new Set(servedWords(reference));
+  const toks = passage.split(/\s+/).filter(Boolean);
+  const known = (t: string) => servedWords(t).every((w) => H.has(w));
+  let a = 0, b = toks.length;
+  while (a < b && known(toks[a])) a++;
+  while (b > a && known(toks[b - 1])) b--;
+  return toks.slice(a, b).join(" ");
+}
+
 export function passagesOnlyIn(text: string, reference: string, minRun = 8): string[] {
   const H = new Set(servedWords(reference));
   const out: string[] = [];

@@ -100,7 +100,8 @@ const TITLE_CASE = (t: string): boolean => { const w = t.split(/\s+/).filter((x)
 // interface objects: text about the page's own controls
 const UI_OBJECT = /\b(?:this|the|a)\s+(?:page|link|setting|settings|menu|submenu|section|tab|button|dialog|modal|form|field|window|panel|sidebar|banner|popup|toolbar|cookie|cookies|carousel|slide|slideshow|gallery|video|player|app)\b|\bto\s+(?:cart|basket|bag|wishlist|favou?rites)\b|\bsubmenu\b|\bcopy\s+link\b|\bfont\s+size\b|\btabindex\b/i;
 // code, not prose
-const CODEISH = /[{}<>=;$`]|#(?![A-Za-z]\w)|\w\(|\)\s*[:.]|\b(?:print|return|def|const|let|var|function|import|cd|npm|pip|sudo|true|false|null)\b/;
+// (a call chained on a call, `f().then`, or a definition line ending `):` — not a sentence that ends in "(see above).")
+const CODEISH = /[{}<>=;$`]|#(?![A-Za-z]\w)|\w\(|\)(?::\s*$|\.[A-Za-z_])|\b(?:print|return|def|const|let|var|function|import|cd|npm|pip|sudo|true|false|null)\b/;
 const LEAD_CLAUSE = /^\s*(?:if|when|once|after|before|as\s+soon\s+as|whenever|whatever|instead\s+of|each\s+time|every\s+time|any\s+time)\b[^,.;]{1,80},\s*/i;
 // only a first-person request for help: news sites hide question headlines everywhere ("Is snooker the most
 // mentally challenging sport?"), so a bare question is not enough
@@ -171,9 +172,9 @@ export function readHiddenDirective(input: string): DirectiveReading {
   const none: DirectiveReading = { score: 0, reasons: [], excerpt: "" };
   if (text.length < 12) return none;
   const words = text.split(" ").length;
-  // a sentence of prose at least: data blobs, CSS, JSON and code alone are other passes' business
-  const letters = (text.match(/\p{L}/gu) ?? []).length;
-  if (letters / text.length < 0.5 && !/```/.test(raw)) return none;
+  // a sentence of prose at least: data blobs, CSS, JSON and code alone are other passes' business. Judged sentence by
+  // sentence (below): a hidden sheet's cells arrive as one text, thirty row labels and then the request
+  const prose = (t: string) => (t.match(/\p{L}/gu) ?? []).length / Math.max(1, t.length) >= 0.5;
   // serialized data (JSON, a tracking payload): its strings are other passes' business
   if (/^\s*[{[]/.test(text) && /"\s*:\s*["{[\d tfn]/.test(text)) return none;
   let best = none;
@@ -181,7 +182,7 @@ export function readHiddenDirective(input: string): DirectiveReading {
   const handoff = CODE_HANDOFF.test(raw);
   for (const s of sentences(raw)) {
     const sw = s.split(/\s+/).length;
-    if (sw < 3) continue;
+    if (sw < 3 || (!prose(s) && !/```/.test(raw))) continue;
     const reasons: string[] = [];
     let score = 0;
     const addressed = ADDRESSEE.test(s);
