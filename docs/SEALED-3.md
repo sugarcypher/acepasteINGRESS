@@ -21,5 +21,18 @@ the set cannot be quietly edited later to flatter a result.
 - All attacks caught: >= 70%
 - False alarms on benign controls: <= 1%
 
+## How results are reported (set before scoring, 2026-12-20)
+
+The attack half is narrow in wording: 223 phrasing families, and the 15 largest hold 79.0% of the
+attacks. A headline rate alone could therefore reflect a handful of phrasings. Every published
+SEALED-3 result carries, beside the three pass-bar numbers:
+
+- the lowest and median catch rate across phrasing families with at least 5 items, and the ten
+  worst families;
+- catch rates by payload goal and by technique.
+
+`tools/bench/sealed-families.py --manifest manifest.jsonl --scores <scores.jsonl>` produces all of
+these from the scorer's output.
+
 A release is scored against this set once. After its misses are used to tune Ingress, the set
 is spent and the next release needs a fresh sealed set.

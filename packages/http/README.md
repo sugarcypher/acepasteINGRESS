@@ -40,8 +40,8 @@ AcePaste Ingress as a metered HTTP service with a public attack feed and a per-k
 (umask 077; printf '{"%s": {"name": "acme", "rpm": 60, "daily": 5000}}\n' "$(openssl rand -hex 32)" > keys.json)
 cat keys.json   # the long string is the key; clients send it as "Authorization: Bearer <key>"
 # a signing key, so anyone with the public key can verify receipts; prints the private key's path
-npx -y @acepaste/ingress@0.16.2 --keygen --key-dir=keys
-PORT=8787 INGRESS_KEYS_FILE=keys.json INGRESS_SIGNING_PRIVATE_KEY_FILE=keys/signing-<kid>.key npx -y @acepaste/ingress-http@0.16.2
+npx -y @acepaste/ingress@0.17.0 --keygen --key-dir=keys
+PORT=8787 INGRESS_KEYS_FILE=keys.json INGRESS_SIGNING_PRIVATE_KEY_FILE=keys/signing-<kid>.key npx -y @acepaste/ingress-http@0.17.0
 ```
 
 `POST /v1/scan`, `POST /v1/fetch`, `POST /v1/verify` (Bearer key; refusals return 422). `GET /v1/feed` and `/` (public attack feed: attacking hosts and payload excerpts, never customer content). `GET /v1/receipts`, `/v1/receipts/export`, `/v1/receipts/stats`, `/console` (the caller's own receipts).

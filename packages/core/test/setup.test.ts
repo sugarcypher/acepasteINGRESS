@@ -13,7 +13,8 @@ const PKG = `@acepaste/ingress-mcp@${ENGINE_VERSION}`;
 
 function sandbox(opts: { platform?: NodeJS.Platform; bins?: string[]; npx?: string } = {}): SetupEnv {
   const home = mkdtempSync(join(tmpdir(), "ingress-setup-"));
-  return { home, platform: opts.platform ?? "linux", env: { INGRESS_KEY_DIR: join(home, ".acepaste-ingress", "keys") }, which: (b) => (opts.bins ?? []).includes(b), npx: opts.npx };
+  // npx paths named in these tests count as existing; the stale-path repair has its own tests
+  return { home, platform: opts.platform ?? "linux", env: { INGRESS_KEY_DIR: join(home, ".acepaste-ingress", "keys") }, which: (b) => (opts.bins ?? []).includes(b), npx: opts.npx, exists: () => true };
 }
 function app(e: SetupEnv, id: string): FileApp { return knownApps(e).find((a) => a.id === id) as FileApp; }
 function put(path: string, text: string) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); }

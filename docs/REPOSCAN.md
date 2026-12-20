@@ -55,7 +55,7 @@ base commit is present.
 
 ## GitHub Action
 
-> `reposcan` needs `@acepaste/ingress` 0.10.0 or later. The action runs 0.16.2 unless you set `version`.
+> `reposcan` needs `@acepaste/ingress` 0.10.0 or later. The action runs 0.17.0 unless you set `version`.
 
 Copy this into `.github/workflows/ingress-reposcan.yml`:
 
@@ -77,12 +77,12 @@ jobs:
           fetch-depth: 0     # diff mode needs the base commit
       - uses: sugarcypher/acepasteINGRESS/integrations/github-action@main
         # with:
-        #   version: "0.16.2"      # default; "latest" follows new releases
+        #   version: "0.17.0"      # default; "latest" follows new releases
         #   fail-on-high: "true"
         #   base-ref: ""           # empty scans the whole tree
 ```
 
-The action runs `npx @acepaste/ingress@0.16.2 reposcan --diff <base sha> --sarif ingress-reposcan.sarif`, then
+The action runs `npx @acepaste/ingress@0.17.0 reposcan --diff <base sha> --sarif ingress-reposcan.sarif`, then
 uploads the SARIF with `github/codeql-action/upload-sarif`, so findings appear as annotations on the pull
 request and under Security → Code scanning. The job fails when anything is high.
 

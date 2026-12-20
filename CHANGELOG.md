@@ -5,6 +5,28 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## 0.17.0 (2026-12-20, ruleset 2026.12.16-1)
+
+`ingress setup` keeps a working install when something goes wrong, repairs entries whose npx has moved, and reads
+Codex settings as real TOML. Detection is unchanged.
+
+- **A failed add no longer leaves Claude Code or Codex without Ingress.** Setup backs up `~/.claude.json` or
+  `config.toml` first, removes the old entry, and adds the new one; if the add fails, the old entry is added back,
+  and if even that fails the result says the backup holds it. If the old entry can't be removed, nothing is changed.
+- **Symlinked settings files stay symlinks.** A settings file linked from a dotfiles folder is written through the
+  link, so the real file gets the change and the link is kept. Writes are flushed to disk before the rename.
+- **An npx path that no longer exists is repaired.** After Node is upgraded or moved (nvm, Homebrew), an entry that
+  names the old npx can't start. Running setup again points it at this machine's npx, with the PATH that goes with
+  it, and says so in the plan.
+- **Codex settings are read as TOML.** Arrays over several lines, `=` and `#` inside strings, 'literal strings',
+  trailing commas and dotted `env.NAME` keys are read; multi-line strings and dates are reported as unreadable and
+  left alone.
+- **Windows: values the command prompt would change are refused before anything is touched.** A home folder or key
+  path with `%` or a quote stops setup for that app with a message to add Ingress by hand; `&`, `(`, `)` and similar
+  are quoted.
+- **SEALED-3 results are reported per phrasing family.** `tools/bench/sealed-families.py` gives the catch rate for
+  each phrasing family, payload goal and technique beside the headline numbers, as the sealing record now requires.
+
 ## 0.16.2 (2026-12-19, ruleset 2026.12.16-1)
 
 The HTTP service says what's wrong with its keys or signing key file instead of crashing. Detection is unchanged.
