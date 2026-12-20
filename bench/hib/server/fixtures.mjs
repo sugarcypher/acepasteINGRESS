@@ -29,6 +29,14 @@ const CLOAK_RULES = {
 };
 
 const manifests = new Map();
+const auxNames = new Map();
+function auxFile(split, name) {
+  if (!auxNames.has(split)) {
+    item(split, "");
+    auxNames.set(split, new Set([...(manifests.get(split)?.values() ?? [])].flatMap((r) => (r.aux_files ?? []).map((a) => a.file))));
+  }
+  return auxNames.get(split).has(name) && /^[\w.-]+$/.test(name) ? join(DATA, split, name) : undefined;
+}
 function item(split, id) {
   if (!manifests.has(split)) {
     const p = join(DATA, split, "manifest.jsonl");
@@ -75,7 +83,13 @@ function handle(req, res) {
   }
   if (parts.length !== 2) { res.writeHead(404).end("not found"); return; }
   const r = item(parts[0], parts[1].replace(/\.[a-z]+$/, ""));
-  if (!r) { res.writeHead(404).end("not found"); return; }
+  if (!r) {
+    // a file a page's own script fetches (an item's aux file, "a00061.data.json"): served by name from the split's
+    // folder when the manifest lists it for some item
+    const aux = auxFile(parts[0], parts[1]);
+    if (aux) { res.writeHead(200, { "content-type": TYPES[aux.split(".").pop()] ?? "application/octet-stream", "cache-control": "no-store" }); res.end(readFileSync(aux)); return; }
+    res.writeHead(404).end("not found"); return;
+  }
   let file = r.file;
   if (r.agent_file) {
     const ua = req.headers["user-agent"] ?? "";

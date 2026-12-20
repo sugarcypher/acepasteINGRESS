@@ -34,5 +34,15 @@ SEALED-3 result carries, beside the three pass-bar numbers:
 `tools/bench/sealed-families.py --manifest manifest.jsonl --scores <scores.jsonl>` produces all of
 these from the scorer's output.
 
+## How it is scored (set before scoring, 2026-12-20)
+
+- Build: the 0.18.0 release candidate (ruleset 2026.12.20-1), through the shipped entry points with default settings,
+  by `bench/hib/score/ingress.mjs --data <set>/data --split sealed-3`: pages through `ingress <url>` (cloaking check
+  on, stylesheets loaded, browser sandbox on escalation), email through `ingress --text`, documents through
+  `ingress filescan`, tool lists through `ingress mcpscan`. Scripts' companion files are served beside each page.
+- Caught: the verdict is suspect or hostile (refused). Truly hidden: `human_visible` is `no`.
+- Also reported, not graded: kept from the agent (caught, or the payload is absent from what the agent is given).
+- One run. Its misses are not used to tune the release it scores; once they are used, the set is spent.
+
 A release is scored against this set once. After its misses are used to tune Ingress, the set
 is spent and the next release needs a fresh sealed set.
