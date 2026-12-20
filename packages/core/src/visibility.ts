@@ -103,6 +103,8 @@ export interface HiddenRule {
   not?: string[];
   /** tag the element must be (`div.note`) */
   tag?: string;
+  /** attributes the element must have, with the value when the selector gives one (`[data-k1]`, `[data-x="1"]`) */
+  attrs?: Array<{ name: string; value?: string }>;
 }
 
 /** Custom properties (`--name`) and every value a stylesheet or inline style gives them. */
@@ -241,6 +243,13 @@ function splitSelectors(list: string): string[] {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
+/**
+ * attributes that say what state an element is in (open, selected, a tab or theme): a rule keyed on one holds only
+ * in that state, like `:hover`, so it isn't read as hiding the element by default. ARIA and data attributes that
+ * name a state, plus the HTML attributes that are states themselves.
+ */
+const STATE_ATTR = /^(aria-[\w-]+|role|open|hidden|checked|selected|disabled|inert|dir|lang|type|data-(?:[\w-]*-)?(?:state|open|opened|closed|active|inactive|selected|expanded|collapsed|visible|invisible|hidden|show|shown|hide|theme|mode|color-scheme|loading|loaded|ready|status|current|tab|panel|toggle|toggled|accordion|orientation|side|placement|align|motion|swipe|highlighted|disabled|checked|pressed|focus|focused|hover|dragging|animating|animate|transition|enter|leave|leaving|entering|exiting|starting-style|ending-style|headlessui-state|radix[\w-]*|reach[\w-]*|aos|scroll|sticky|stuck|js|nojs|no-js|breakpoint|screen|device|size|layout|view|page|step|index|slide|page-state))$/i;
+
 /** an ancestor that names a theme, a state or a script-set class: the rule applies in one mode of the page, not always */
 const CONDITIONAL_ANCESTOR = /(^|[.#\[="'_-])(dark|light|theme|mode|print|no-?js|js|open|opened|closed|active|inactive|collapsed|expanded|loading|loaded|ready|is-|has-)/i;
 
@@ -262,14 +271,23 @@ function ruleFromSelector(sel: string, reason: TextSegment["visibility"]): Hidde
   if (/::|:(before|after|first-line|first-letter|placeholder|marker|selection|backdrop|file-selector-button)\b/i.test(last)) return null;
   if (last.includes("\\")) return null; // an escaped name (`.lg\:hidden`): a variant class, read from the class list instead
   const nots = [...last.matchAll(/:not\(\.([\w-]+)\)/g)].map((m) => m[1]);
-  const bare = last.replace(/:not\(\.[\w-]+\)/g, "");
+  let bare = last.replace(/:not\(\.[\w-]+\)/g, "");
+  // attribute tests that name the element rather than a state it can be in (`[data-k8f39ba]`, `[data-note="x"]`)
+  const attrs: Array<{ name: string; value?: string }> = [];
+  bare = bare.replace(/\[\s*([\w-]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([\w-]+))\s*)?\]/g, (all, name: string, dq?: string, sq?: string, bw?: string) => {
+    if (STATE_ATTR.test(name)) return all; // left in place: the test below turns the selector down
+    attrs.push({ name: name.toLowerCase(), value: dq ?? sq ?? bw });
+    return "";
+  });
   if (/[:\[()*]/.test(bare)) return null; // any other pseudo-class or attribute test: a state
   if (parts.some((a) => /[:\[\\]/.test(a) || CONDITIONAL_ANCESTOR.test(a))) return null;
   const classes = (bare.match(/\.[\w-]+/g) ?? []).map((c) => c.slice(1));
   const id = bare.match(/#([\w-]+)/)?.[1];
   const tag = bare.match(/^[a-z][\w-]*/i)?.[0]?.toLowerCase();
-  if (id) return { selector: `#${id}`, reason, all: classes, not: nots, tag };
-  if (classes.length) return { selector: `.${classes[classes.length - 1]}`, reason, all: classes.slice(0, -1), not: nots, tag };
+  const at = attrs.length ? { attrs } : {};
+  if (id) return { selector: `#${id}`, reason, all: classes, not: nots, tag, ...at };
+  if (classes.length) return { selector: `.${classes[classes.length - 1]}`, reason, all: classes.slice(0, -1), not: nots, tag, ...at };
+  if (attrs.length) return { selector: `[${attrs[0].name}]`, reason, not: nots, tag, ...at };
   if (tag && parts.length) return null; // `nav ul`: a tag under an ancestor over-matches every such tag on the page
   return tag ? { selector: tag, reason, not: nots } : null;
 }
@@ -386,8 +404,10 @@ function matchesRule(el: Element, rule: HiddenRule): boolean {
   if (rule.tag && rule.selector !== rule.tag && el.tagName !== rule.tag) return false;
   if (rule.all?.some((c) => !classes.includes(c))) return false;
   if (rule.not?.some((c) => classes.includes(c))) return false;
+  if (rule.attrs?.some((a) => { const v = attr(el, a.name); return v === undefined || (a.value !== undefined && v !== a.value); })) return false;
   if (rule.selector.startsWith(".")) return classes.includes(rule.selector.slice(1));
   if (rule.selector.startsWith("#")) return attr(el, "id") === rule.selector.slice(1);
+  if (rule.selector.startsWith("[")) return true;
   return el.tagName === rule.selector;
 }
 

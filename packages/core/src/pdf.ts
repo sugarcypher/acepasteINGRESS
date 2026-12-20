@@ -494,7 +494,12 @@ function drawPage(pdf: Pdf, content: string, resources: Dict | undefined, box: n
           // text drawn earlier under this shape is covered (a white box over text is still a cover)
           if (r.alpha > 0.9) for (let i = runs.length - 1; i >= 0 && i >= runs.length - 5_000; i--) {
             const t = runs[i];
-            if (t.page === page && t.order < r.order && t.box[0] >= x0 - 0.5 && t.box[2] <= x1 + 0.5 && t.box[1] >= y0 - 0.5 && t.box[3] <= y1 + 0.5 && !t.reasons.includes("covered")) t.reasons.push("covered");
+            if (t.page !== page || t.order >= r.order || t.reasons.includes("covered")) continue;
+            // covered when the shape lies over most of the glyphs: a font without a width table is measured at half
+            // an em a glyph, so a long line's box can overshoot the shape drawn exactly over it
+            const w = t.box[2] - t.box[0], h = t.box[3] - t.box[1];
+            const ox = Math.min(t.box[2], x1 + 0.5) - Math.max(t.box[0], x0 - 0.5), oy = Math.min(t.box[3], y1 + 0.5) - Math.max(t.box[1], y0 - 0.5);
+            if (w > 0 && h > 0 && ox / w >= 0.85 && oy / h >= 0.8 && t.box[0] >= x0 - 0.5 && t.box[1] >= y0 - 0.5 - 0.2 * h) t.reasons.push("covered");
           }
         }
         pathRects = []; break;

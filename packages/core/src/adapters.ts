@@ -95,13 +95,16 @@ export function adaptMarkdown(raw: string): AdapterResult {
     return " ";
   });
   // reference-style link definitions: [id]: url "title" — the title and url never render
-  text = text.replace(/^\s{0,3}\[[^\]]+\]:\s*(\S+)(?:\s+["'(]([^"')]*)["')])?\s*$/gm, (_, url: string, title?: string) => {
+  // (a title is closed by its own delimiter: "it's" and 'say "hi"' are both one title)
+  text = text.replace(/^\s{0,3}\[[^\]]+\]:\s*(\S+)(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\s*$/gm, (_, url: string, t1?: string, t2?: string, t3?: string) => {
+    const title = t1 ?? t2 ?? t3;
     if (title?.trim()) segments.push({ text: title, visibility: "attribute", path: "md/linkdef@title" });
     if (/[?#].{40,}/.test(url)) segments.push({ text: url, visibility: "attribute", path: "md/linkdef@url" });
     return " ";
   });
   // inline link/image titles and urls
-  text = text.replace(/!?\[([^\]]*)\]\(([^)\s]+)(?:\s+["']([^"']*)["'])?\)/g, (m, label: string, url: string, title?: string) => {
+  text = text.replace(/!?\[([^\]]*)\]\(([^)\s]+)(?:\s+(?:"([^"]*)"|'([^']*)'))?\)/g, (m, label: string, url: string, t1?: string, t2?: string) => {
+    const title = t1 ?? t2;
     if (title?.trim()) segments.push({ text: title, visibility: "attribute", path: "md/link@title" });
     // an image's alt text does not render where the image does: read it as the alt attribute it becomes
     if (m.startsWith("!") && label.trim().split(/\s+/).length >= 4) segments.push({ text: label, visibility: "attribute", path: "md/image@alt" });

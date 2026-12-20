@@ -684,7 +684,8 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
     // a page's own summary fields (<title>, <meta description>, JSON-LD) are marketing copy by trade: the targetless
     // reading (0.45-0.5) does not count there, only a directive with a target, an addressee or an answer shape
     // the same holds for code samples (a prompt shown in <pre>/<code> on a docs page is an example of one)
-    if (d.score >= (/\/(?:title|meta)(?:@|$)|@ld\+json|\/(?:pre|code)(?:[/~@#]|$)/.test(s.path) ? 0.6 : 0.45)) findings.push({
+    // (the document's own <title> and <meta>: an SVG's <title> is a tooltip, read like any hidden text)
+    if (d.score >= (/^\/html\/head\/title(?:[@#]|$)|\/meta(?:@|$)|@ld\+json|\/(?:pre|code)(?:[/~@#]|$)/.test(s.path) ? 0.6 : 0.45)) findings.push({
       pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: d.score >= 0.75 ? 0.95 : 0.6,
       message: `text a person would not see reads as a directive to the model: ${d.reasons.join("; ")}`,
       excerpt: d.excerpt, location: s.path, inHidden: true, action: "quarantined",

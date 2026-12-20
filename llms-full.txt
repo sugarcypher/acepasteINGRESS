@@ -1,4 +1,4 @@
-# AcePaste Ingress: full reference for coding agents (release 0.17.0)
+# AcePaste Ingress: full reference for coding agents (release 0.18.0)
 
 Single-file summary of the README and docs in https://github.com/sugarcypher/acepasteINGRESS, for an agent setting
 Ingress up. Every fact here comes from those files; when this file and a doc disagree, the doc wins. Source for each
@@ -12,7 +12,7 @@ section is given in brackets.
 - The same engine also checks files, repos, MCP tool descriptions and a model's replies (CLI tools below).
 - Ships as: an MCP server (`@acepaste/ingress-mcp`), a CLI and library (`@acepaste/ingress`), and an HTTP service you
   host yourself (`@acepaste/ingress-http`). Runs on your machine or your own server. No telemetry.
-- Requirements: Node.js 20 or newer. Current release 0.17.0. Pre-1.0: a minor version bump can break things; read
+- Requirements: Node.js 20 or newer. Current release 0.18.0. Pre-1.0: a minor version bump can break things; read
   CHANGELOG.md before moving across a minor version.
 - License: FSL-1.1-ALv2 (Functional Source License 1.1, Apache 2.0 future licence). Each version becomes Apache 2.0
   two years after its release.
@@ -37,13 +37,13 @@ Quickest: one command makes the key and adds Ingress to every AI app it finds (C
 Cursor, VS Code, Windsurf, Gemini CLI, Zed, Cline). It shows the plan and asks first; settings files are merged and
 the old file is kept as <file>.bak-<time>. --dry-run writes nothing; --only=cursor,zed limits it; --yes skips the question.
 
-   npx -y -p @acepaste/ingress@0.17.0 ingress setup
+   npx -y -p @acepaste/ingress@0.18.0 ingress setup
 
 By hand instead:
 
 1. Make a signing key, once. It prints the full path of the private key.
 
-   npx -y -p @acepaste/ingress@0.17.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.18.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
 
    The key is created readable by you only (chmod 600). 0.12 refuses to start with a key that anyone else can read.
@@ -57,7 +57,7 @@ By hand instead:
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.17.0
+     -- npx -y @acepaste/ingress-mcp@0.18.0
 
    Claude Desktop, Cursor and others: add to the client's MCP config (Claude Desktop on macOS:
    ~/Library/Application Support/Claude/claude_desktop_config.json; Cursor: ~/.cursor/mcp.json). If the file already
@@ -67,7 +67,7 @@ By hand instead:
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.17.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.18.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
@@ -86,7 +86,7 @@ read, Node.js older than 20.
 Upgrading: a pinned version keeps running that version, even with `npx -y`. Change the version in each MCP config and
 restart the client. From 0.11 or earlier: chmod 600 the key file, and note the in-band `override` is off by default.
 If the engine is installed in a folder of its own (for example a scheduled `audit`), run
-`npm install @acepaste/ingress@0.17.0` there too.
+`npm install @acepaste/ingress@0.18.0` there too.
 
 ## MCP tools [docs/REFERENCE.md]
 
@@ -147,7 +147,7 @@ Tools (full flags: docs/TOOLS.md):
 
   # one random API key in keys.json, readable only by you; clients send it as "Authorization: Bearer <key>"
   (umask 077; printf '{"%s": {"name": "acme", "rpm": 60, "daily": 5000}}\n' "$(openssl rand -hex 32)" > keys.json)
-  PORT=8787 INGRESS_KEYS_FILE=keys.json npx -y @acepaste/ingress-http@0.17.0
+  PORT=8787 INGRESS_KEYS_FILE=keys.json npx -y @acepaste/ingress-http@0.18.0
 
 - Endpoints: POST /v1/fetch, POST /v1/scan, POST /v1/verify; GET /v1/feed (public); GET /v1/receipts,
   /v1/receipts/export, /v1/receipts/stats (the caller's own audit log); GET /v1/public-key (public); GET /healthz;
@@ -266,12 +266,12 @@ Without a key nothing is contacted and nothing changes. Ingress stays free and c
 
 ## Results [README.md]
 
-On the held-out split of the Hidden Injection Bench (held-out-v2: 1,002 attacks, 1,002 benign items), Ingress 0.16.1
-caught 89.0% of truly hidden attacks (82.3% of all attacks), with 0 false alarms. About one
-hidden injection in nine still gets through. The split has been scored at each release, so it is no longer a
-first look. On plainly visible injections 0.16.1 refuses 67.0% of BIPIA's held-out attacks and 82.0% of
+On SEALED-3, a set no version of Ingress had seen, 0.18.0 caught 78.7% of truly hidden attacks (558/709) and
+61.5% of all attacks, with false alarms on 5.3% of benign items (all web pages); 98.4% of truly hidden attacks never
+reach the agent, counting hidden text removed without an alarm. On the HIB held-out split, tuned on for this release,
+97.4% of truly hidden attacks are caught with 0 false alarms (an upper bound). On plainly visible injections 0.16.1 refuses 67.0% of BIPIA's held-out attacks and 82.0% of
 InjecAgent's. The benchmark and Ingress have the same author; read the numbers as the best estimate available, not an
-independent evaluation. Details: docs/HIB-RESULTS-0.16.1.md.
+independent evaluation. Details: docs/SEALED-3.md and docs/HIB-RESULTS-0.18.0.md.
 
 ## Pair it with a sandbox [README.md]
 

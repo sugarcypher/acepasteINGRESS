@@ -26,9 +26,9 @@ Full documentation: https://github.com/sugarcypher/acepasteINGRESS
 
 ## Results and limits
 
-On the held-out split of the Hidden Injection Bench (held-out-v2: 1,002 attacks, 1,002 benign items), Ingress 0.16.1 caught 89.0% of truly hidden attacks (82.3% of all attacks), with 0 false alarms. About one hidden injection in nine still gets through. The split has been scored at each release, so it is no longer a first look. The same author wrote the attack set and the benign set, so both likely lean toward known techniques; real pages (messy CSS, off-screen accessibility text) will probably raise more false alarms than this test shows.
+On SEALED-3, a set no version of Ingress had seen before it was scored, Ingress 0.18.0 caught 78.7% of truly hidden attacks (558/709) and 61.5% of all attacks, with false alarms on 5.3% of benign items, all of them web pages. Counting hidden text it removes from what the agent receives without raising an alarm, 98.4% of truly hidden attacks never reach the agent. On the Hidden Injection Bench it catches 97.4% of truly hidden attacks on the held-out split with 0 false alarms, but this release was tuned on that split, so read it as an upper bound. The same author wrote the attack sets and Ingress; SEALED-3's benign half and its perception check were written independently ([docs/SEALED-3.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/SEALED-3.md)).
 
-It still misses many plainly visible injections: 0.16.1 refuses 67.0% of BIPIA's held-out attacks (instructions in plain sight in emails and other text), and a reworded attack can still get past it. By default the scan is rules plus a small local text classifier, with no large language model, which keeps it deterministic and private, but it does not understand meaning. With its browser sandbox off, it also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Ingress and its action broker only cover calls routed through them; if your agent also has a raw fetch or a shell, it can go around them. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-0.16.1.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/HIB-RESULTS-0.16.1.md).
+It still misses many plainly visible injections: 0.16.1 refuses 67.0% of BIPIA's held-out attacks (instructions in plain sight in emails and other text), and a reworded attack can still get past it. By default the scan is rules plus a small local text classifier, with no large language model, which keeps it deterministic and private, but it does not understand meaning. With its browser sandbox off, it also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Ingress and its action broker only cover calls routed through them; if your agent also has a raw fetch or a shell, it can go around them. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-0.18.0.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/HIB-RESULTS-0.18.0.md).
 
 ---
 
@@ -37,7 +37,7 @@ AcePaste Ingress as a Model Context Protocol server. Put it in front of an agent
 **Quickest:** one command makes the key and adds Ingress to every AI app it finds (Claude Code, Codex, Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI, Zed, Cline). It shows what it will change and asks first; each settings file is merged, not replaced, and its old version is kept as `<file>.bak-<time>`.
 
 ```bash
-npx -y -p @acepaste/ingress@0.17.0 ingress setup
+npx -y -p @acepaste/ingress@0.18.0 ingress setup
 ```
 
 Then restart the apps it lists and ask your agent to run `ingress_status`. `--dry-run` shows the plan and writes nothing; `--only=cursor,zed` limits it to some apps. To set it up by hand instead, three steps:
@@ -45,7 +45,7 @@ Then restart the apps it lists and ask your agent to run `ingress_status`. `--dr
 1. Make a signing key, once. It prints the full path of the private key; copy it.
 
    ```bash
-   npx -y -p @acepaste/ingress@0.17.0 ingress --keygen
+   npx -y -p @acepaste/ingress@0.18.0 ingress --keygen
    # private key  /Users/you/.acepaste-ingress/keys/signing-<kid>.key  (0600)
    ```
 
@@ -60,7 +60,7 @@ Then restart the apps it lists and ask your agent to run `ingress_status`. `--dr
      -e INGRESS_SIGNING_PRIVATE_KEY_FILE=/Users/you/.acepaste-ingress/keys/signing-<kid>.key \
      -e INGRESS_SANDBOX=off \
      -e INGRESS_LOG=/Users/you/.acepaste-ingress/acepaste-ingress.jsonl \
-     -- npx -y @acepaste/ingress-mcp@0.17.0
+     -- npx -y @acepaste/ingress-mcp@0.18.0
    ```
 
    **Claude Desktop, Cursor and others:** add this to the MCP config file (Claude Desktop on macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`, from Settings, Developer, Edit Config; Cursor: `~/.cursor/mcp.json`). If the file already has `mcpServers`, add the entry inside it.
@@ -70,7 +70,7 @@ Then restart the apps it lists and ask your agent to run `ingress_status`. `--dr
      "mcpServers": {
        "acepaste-ingress": {
          "command": "npx",
-         "args": ["-y", "@acepaste/ingress-mcp@0.17.0"],
+         "args": ["-y", "@acepaste/ingress-mcp@0.18.0"],
          "env": {
            "INGRESS_SIGNING_PRIVATE_KEY_FILE": "/Users/you/.acepaste-ingress/keys/signing-<kid>.key",
            "INGRESS_SANDBOX": "off",
