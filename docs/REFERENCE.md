@@ -141,7 +141,7 @@ Limits, plainly: the broker enforces only on calls routed through it; a tool the
 ```sh
 # keys.json holds one entry per API key (chmod 600). Two random keys, the second with higher limits:
 (umask 077; printf '{"%s": {"name": "acme"}, "%s": {"name": "globex", "rpm": 120, "daily": 20000}}\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > keys.json)
-npx -y @acepaste/ingress@0.16.1 --keygen --key-dir=keys   # prints the private key's path
+npx -y @acepaste/ingress@0.16.2 --keygen --key-dir=keys   # prints the private key's path
 PORT=8787 INGRESS_KEYS_FILE=keys.json INGRESS_SIGNING_PRIVATE_KEY_FILE=keys/signing-<kid>.key INGRESS_FEED_FILE=feed.jsonl INGRESS_RECEIPTS_FILE=receipts.jsonl node packages/http/dist/server.js
 ```
 
