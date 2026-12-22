@@ -1,5 +1,5 @@
 torch>=2.4  # CPU build is enough
-transformers==5.10.1
+transformers==5.25.0
 sentencepiece
 protobuf
 onnx
