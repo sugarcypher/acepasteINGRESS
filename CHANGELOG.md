@@ -5,6 +5,13 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased
+
+- **Ingress Cloud.** `packages/cloud` (`@acepaste/ingress-cloud`) is a small stdio MCP server for hosted use, with three
+  read-only tools: `check_page`, `check_text` and `check_tools`. It writes no log of what it checks and keeps nothing
+  after it stops.
+- **parse5 8.1.1.** Fixes GHSA-wp8c-jm64-5g84, a crash on malformed Unicode.
+
 ## 0.18.0 (2026-12-20, ruleset 2026.12.20-1)
 
 Ingress finds more hidden text and reads more hidden requests as requests. On SEALED-3, a set no version had seen,

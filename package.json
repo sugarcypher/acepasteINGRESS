@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "build": "npm run build -w @acepaste/ingress && npm run build -w @acepaste/ingress-mcp && npm run build -w @acepaste/ingress-http",
-    "test": "npm test -w @acepaste/ingress && npm test -w @acepaste/ingress-mcp",
+    "test": "npm test -w @acepaste/ingress && npm test -w @acepaste/ingress-mcp && npm test -w @acepaste/ingress-cloud",
     "demo": "node packages/core/dist/src/cli.js",
     "eval": "node packages/core/dist/eval/run.js",
     "pint": "node packages/core/dist/eval/pint.js",
