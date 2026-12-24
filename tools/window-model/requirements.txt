@@ -1,7 +1,0 @@
-torch>=2.4  # CPU build is enough
-transformers==5.10.1
-sentencepiece
-protobuf
-onnx
-onnxruntime
-numpy

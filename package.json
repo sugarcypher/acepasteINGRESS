@@ -1,26 +1,19 @@
 {
   "name": "acepaste-ingress",
   "private": true,
-  "version": "0.18.0",
-  "description": "AcePaste Ingress: checks what your AI agent reads (web pages, files, MCP tool descriptions) for hidden prompt-injection instructions and refuses or flags them, with hash-chained receipts. Runs on your machine or your own server.",
+  "version": "0.19.0-hidden.1",
+  "description": "AcePaste Ingress, hidden-only edition: finds text people can't see that gives orders to an AI.",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @acepaste/ingress && npm run build -w @acepaste/ingress-mcp && npm run build -w @acepaste/ingress-http",
-    "test": "npm test -w @acepaste/ingress && npm test -w @acepaste/ingress-mcp",
+    "build": "npm run build -w @acepaste/ingress",
+    "test": "npm test -w @acepaste/ingress",
     "demo": "node packages/core/dist/src/cli.js",
-    "eval": "node packages/core/dist/eval/run.js",
-    "pint": "node packages/core/dist/eval/pint.js",
-    "email-eval": "node packages/core/dist/eval/email.js",
     "pages": "node tools/pages/score-pages.mjs"
   },
   "engines": {
     "node": ">=20"
-  },
-  "overrides": {
-    "hono": "^4.13.16",
-    "@hono/node-server": "^2.1.6"
   },
   "license": "FSL-1.1-ALv2",
   "funding": {

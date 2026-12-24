@@ -204,8 +204,8 @@ const nativeSource = (name: string) => fileURLToPath(new URL(`../../native/${nam
  */
 export function buildVisionHelper(out: string = join(stateDir(), "bin", "ingress-vision")): Promise<{ path: string; sha256: string }> { return buildNativeHelper("ingress-vision", out); }
 
-/** Compile one of the package's Swift helpers (ingress-vision, ingress-presence) and record its hash beside it. */
-export function buildNativeHelper(name: "ingress-vision" | "ingress-presence", out: string = join(stateDir(), "bin", name)): Promise<{ path: string; sha256: string }> {
+/** Compile one of the package's Swift helpers (ingress-vision) and record its hash beside it. */
+export function buildNativeHelper(name: "ingress-vision", out: string = join(stateDir(), "bin", name)): Promise<{ path: string; sha256: string }> {
   return new Promise((resolve, reject) => {
     if (process.platform !== "darwin") return reject(new Error("the helper is built on macOS only"));
     const src = nativeSource(name);

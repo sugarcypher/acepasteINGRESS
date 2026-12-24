@@ -1,8 +1,0 @@
-{
-  "name": "@tiny/a",
-  "version": "1.0.0",
-  "main": "src/sum.js",
-  "scripts": {
-    "test": "node --test test/sum.test.js"
-  }
-}

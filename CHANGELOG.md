@@ -5,6 +5,17 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## 0.19.0-hidden.1 (2026-12-24, ruleset 2026.12.24-hidden.1, branch `hidden-only`)
+
+An experimental edition that looks only for orders a person can't see. Measurements: [docs/HIDDEN-ONLY.md](docs/HIDDEN-ONLY.md).
+
+- **One hidden-text pass.** An order grammar in eighteen languages, the older request shapes and a small text model
+  trained on hidden text decide together, wherever the text sits.
+- **The screen decides what is hidden.** Page text that reads like an order is lifted off the page in a real browser
+  and the pictures are compared.
+- **Comments in styles and scripts are read**, and a scripted page is watched past its timers and first scroll.
+- **A short command line**: `ingress <url | file | folder>`, `--text`, `mcp <url>`.
+
 ## 0.18.0 (2026-12-20, ruleset 2026.12.20-1)
 
 Ingress finds more hidden text and reads more hidden requests as requests. On SEALED-3, a set no version had seen,

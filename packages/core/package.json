@@ -1,7 +1,7 @@
 {
   "name": "@acepaste/ingress",
-  "version": "0.18.0",
-  "description": "Checks what your AI agent reads (web pages, files, MCP tool descriptions) for hidden prompt-injection instructions and refuses or flags them, with hash-chained receipts. Runs on your machine or your own server.",
+  "version": "0.19.0-hidden.1",
+  "description": "Finds text people can't see that gives orders to an AI: in web pages, files, e-mail, pictures and MCP tool descriptions.",
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
@@ -20,7 +20,6 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "onnxruntime-node": "^1.31.1",
     "typescript": "^5.5.0"
   },
   "license": "FSL-1.1-ALv2",
@@ -63,33 +62,18 @@
     "model-context-protocol",
     "mcp-security",
     "tool-poisoning",
-    "data-exfiltration",
     "rag-security",
     "pdf",
     "trojan-source",
     "unicode",
-    "supply-chain",
-    "slopsquatting",
-    "github-action",
-    "api-security",
     "security-scanner",
     "acepaste"
   ],
   "files": [
     "dist/src",
-    "fingerprints/index.json",
-    "fingerprints/advisories.json",
     "native/ingress-vision.swift",
-    "native/ingress-presence.swift",
     "README.md",
     "LICENSE"
   ],
-  "peerDependencies": {
-    "onnxruntime-node": ">=1.20.0"
-  },
-  "peerDependenciesMeta": {
-    "onnxruntime-node": {
-      "optional": true
-    }
-  }
+  "private": true
 }

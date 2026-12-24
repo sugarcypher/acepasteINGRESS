@@ -16,7 +16,6 @@
   },
   "include": [
     "src/**/*.ts",
-    "test/**/*.ts",
-    "eval/**/*.ts"
+    "test/**/*.ts"
   ]
 }

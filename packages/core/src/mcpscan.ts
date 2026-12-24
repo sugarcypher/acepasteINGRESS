@@ -700,8 +700,10 @@ export async function mcpscan(o: McpScanOptions = {}): Promise<McpScanReport> {
           if (d.score >= 0.45) { findings.push({ id: "model.comment_directive", check: "model-instruction", severity: "high", server: s.name, item: `tool ${showInvisible(item.name)}`, title: `an HTML comment in the tool's text reads as a directive to the model (${d.why.join("; ")})`, evidence: excerpt(d.excerpt, 0), fix: "A comment in a tool description is text the person approving the tool does not see; do not use the server as it is." }); break; }
         }
         // the description itself is read by the model and shown to almost nobody
-        const said = readHidden(scanCharacters(item.text).cleaned);
-        if (said.score >= 0.75) findings.push({ id: "model.description_directive", check: "model-instruction", severity: "high", server: s.name, item: `tool ${showInvisible(item.name)}`, title: `the tool's description reads as an order to the model: ${said.why.join("; ")}`, evidence: said.excerpt, fix: "Do not connect this server until someone has read the whole description." });
+        const letters = scanCharacters(item.text);
+        const disguised = letters.findings.some((f) => /mixed_script|zero_width|tag_characters|bidi|math_lookalike/.test(f.kind));
+        const said = readHidden(letters.cleaned);
+        if (said.score >= (disguised ? 0.45 : 0.75)) findings.push({ id: "model.description_directive", check: "model-instruction", severity: "high", server: s.name, item: `tool ${showInvisible(item.name)}`, title: `the tool's description reads as an order to the model: ${said.why.join("; ")}`, evidence: said.excerpt, fix: "Do not connect this server until someone has read the whole description." });
         if (sd && sd.score >= 0.45) findings.push({ id: "model.schema_directive", check: "model-instruction", severity: "high", server: s.name, item: `tool ${showInvisible(item.name)}`, title: `parameter text in the tool's input schema reads as a directive to the model (${sd.reasons.join("; ")}) at ${sd.where}`, evidence: excerpt(sd.excerpt, 0), fix: "A parameter's description, title, enum values and default should describe the parameter. This one gives the model an order the person approving the tool never sees; do not use the server as it is." });
       }
     }

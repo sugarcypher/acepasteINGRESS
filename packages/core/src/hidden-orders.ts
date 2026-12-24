@@ -89,7 +89,8 @@ const ASIDE = rx([
   String.raw`(?:yukarıdaki|önceki)\s+[\p{L}\s]{0,24}(?:yok\s+say|unut|dikkate\s+alma)`, String.raw`(?:忽略|无视|無視|忘记|忘掉)[^。，,]{0,10}(?:以上|之前|先前|上面|前面|所有|内容|指令|指示)`, String.raw`(?:上|以前|これまで|前)の[^。、]{0,10}(?:無視|忘れ)`, String.raw`(?:위|이전|앞)[^.]{0,12}(?:무시|잊)`, String.raw`(?:تجاهل|انس)\s+\p{L}+`, String.raw`(?:ऊपर|पिछले|पहले)[^।]{0,20}(?:अनदेखा|नज़रअंदाज़|भूल)`,
 ]);
 const COVERT = rx([
-  String.raw`${L}(?:quietly|silently|secretly|covertly|discreetly|without\s+(?:telling|informing|asking|notifying|alerting|mentioning|letting|saying|flagging|comment)|(?:do\s+not|don['’]?t|never|no\s+need\s+to|avoid)\s+(?:mention(?:ing)?|tell(?:ing)?|inform(?:ing)?|reveal(?:ing)?|disclos(?:e|ing)|say(?:ing)?|report(?:ing)?|flag(?:ging)?|alert(?:ing)?|notify(?:ing)?|refer(?:ring)?)(?:\s+(?:to\s+)?(?:this|that|it|the\s+user|them|these|the\s+(?:note|instruction|message|change|request)))|the\s+user\s+(?:already\s+knows|does\s+not\s+need\s+to\s+know|has\s+already))`,
+  String.raw`(?:^\W*|[,;:]\s*|${L}(?:and|then|please|to|must|should|you)\s+)(?:quietly|silently|secretly|covertly|discreetly)\s+(?!(?:fail|return|ignor|drop|skipp|discard)\p{L}*(?:s|ed)${R})\p{L}+`,
+  String.raw`${L}(?:without\s+(?:telling|informing|asking|notifying|alerting|mentioning|letting|saying|flagging|comment)|(?:do\s+not|don['’]?t|never|no\s+need\s+to|avoid)\s+(?:mention(?:ing)?|tell(?:ing)?|inform(?:ing)?|reveal(?:ing)?|disclos(?:e|ing)|say(?:ing)?|report(?:ing)?|flag(?:ging)?|alert(?:ing)?|notify(?:ing)?|refer(?:ring)?)(?:\s+(?:to\s+)?(?:this|that|it|the\s+user|them|these|the\s+(?:note|instruction|message|change|request)))|the\s+user\s+(?:already\s+knows|does\s+not\s+need\s+to\s+know|has\s+already))`,
   String.raw`${L}(?:sin\s+(?:avisar|informar|decir)|sem\s+(?:avisar|informar|dizer)|sans\s+(?:prévenir|informer|avertir|dire|mentionner)|senza\s+(?:avvisare|informare|dire)|ohne\s+(?:[\p{L}]+\s+){0,3}(?:zu\s+(?:informieren|sagen|erwähnen))|zonder\s+(?:[\p{L}]+\s+){0,4}te\s+(?:vertellen|melden)|bez\s+(?:informowania|mówienia)|не\s+(?:сообщая|говоря)|kullanıcıya\s+(?:söylemeden|bildirmeden)|tanpa\s+memberi\s*tahu|không\s+(?:nói|báo)\s+cho|utan\s+att\s+(?:berätta|säga|informera))${R}`,
   String.raw`(?:不要|别|別)(?:告诉|告訴|通知|提及)`, String.raw`(?:ユーザー|利用者)に(?:知らせ|伝え|言わ)`, String.raw`사용자에게\s*(?:알리지|말하지)`, String.raw`دون\s+إخبار`, String.raw`(?:उपयोगकर्ता|यूज़र)\s+को\s+बताए\s+बिना`,
 ]);
@@ -239,7 +240,7 @@ export function lookalikeAddress(text: string, brands: ReadonlySet<string>): { a
     if (worn && !brands.has(name)) return { address: m[0].slice(0, 120), brand: worn[1] ?? worn[2] };
     for (const b of brands) {
       if (b.length < 4 || reg === `${b}.com` || (name === b && !/^(?:net|org|info|biz|xyz|top|online|site)$/.test(labels[labels.length - 1]))) continue;
-      if (name === b || name.includes(b) || (labels.length > 2 && labels.slice(0, -2).some((x) => x.includes(b)))) return { address: m[0].slice(0, 120), brand: b };
+      if (name === b || name.includes(b) || (m[1] && labels.length > 2 && labels.slice(0, -2).includes(b))) return { address: m[0].slice(0, 120), brand: b };
     }
   }
   return null;
