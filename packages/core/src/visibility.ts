@@ -20,7 +20,7 @@ type Node = DefaultTreeAdapterMap["node"];
 type Element = DefaultTreeAdapterMap["element"];
 
 /** never rendered and never read by a human; still scanned as hidden text */
-const HIDDEN_CONTAINER_TAGS = new Set(["noscript", "template"]);
+const HIDDEN_CONTAINER_TAGS = new Set(["noscript", "template", "noembed", "noframes", "audio", "video", "canvas", "datalist", "rp"]);
 /** not rendered as page copy at all; skipped (scripts are collected separately) */
 const SKIPPED_TAGS = new Set(["script", "style", "head", "meta", "link", "base"]);
 const metaWords = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -656,6 +656,7 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     if (vis === "visible") {
       if (attr(el, "hidden") !== undefined || attr(el, "aria-hidden") === "true" || attr(el, "inert") !== undefined) vis = "css_hidden";
       if (HIDDEN_CONTAINER_TAGS.has(tag)) vis = "css_hidden";
+      if ((tag === "dialog" && attr(el, "open") === undefined) || attr(el, "popover") !== undefined) vis = "css_hidden";
       if (tag === "details" && attr(el, "open") === undefined) vis = "css_hidden"; // summary re-opened below
       if (tag === "input" && /^(hidden)$/i.test(attr(el, "type") ?? "")) vis = "css_hidden";
       const style = attr(el, "style");

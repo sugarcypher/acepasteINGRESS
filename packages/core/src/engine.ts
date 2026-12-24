@@ -20,6 +20,9 @@ import { countHostileInvisibles } from "./acepaste-alphabet.js";
 import { collectSecrets, redactSecrets, scrubExcerpt } from "./secrets.js";
 import { lookOnScreen, type OnScreenResult } from "./onscreen.js";
 import { ORDER_LINE, pageContext, readHidden, scanHidden } from "./hidden-pass.js";
+import { followKeys, rejoin } from "./rejoin.js";
+import { Trail, recipeIn } from "./trail.js";
+import type { SeenRow } from "./seen.js";
 import { readerInfo } from "./hidden-reader.js";
 import { scriptsCanWrite } from "./script-writes.js";
 import { attachEvidence } from "./evidence.js";
@@ -50,6 +53,7 @@ import {
   TRUST_SUSPECT_FACTOR,
   type TaintReceipt,
   type TextSegment,
+  type PageInside,
   type DetectionRecord,
   type Tier,
   TIER_DECISION,
@@ -148,6 +152,8 @@ export class IngressEngine {
   private sessionCounts = { documents: 0, refused: 0, subThreshold: 0 };
   private sessionLastAt?: string;
   private ledger: ApprovalLedger;
+  /** which document sent the reader where, for as long as this engine lives */
+  private trail = new Trail();
 
   constructor(config: Partial<IngressConfig> = {}, deps: EngineDeps = {}) {
     // explicit undefined from a frontend must not erase a default (a verdict with no threshold is always "clean")
@@ -579,6 +585,7 @@ export class IngressEngine {
     let segments: TextSegment[];
     let scripts: ScriptUnit[] = [];
     let visibleText: string;
+    let pagesInside: PageInside[] = [];
     const tv = performance.now();
     if (a.kind === "html") {
       const v = analyzeHtml(raw, a.externalRules, a.externalColorRules ?? []);
@@ -587,6 +594,7 @@ export class IngressEngine {
     } else {
       const r = a.adapted ?? adaptByKind(a.kind, raw, a.hints);
       segments = r.segments; findings.push(...r.findings);
+      pagesInside = (r as { pages?: PageInside[] }).pages ?? [];
       if (a.kind === "javascript") scripts = [{ index: 0, source: raw, inline: true }];
       visibleText = segments.filter((s) => s.visibility === "visible").map((s) => s.text).join(" ").replace(/\s+/g, " ").trim();
     }
@@ -719,17 +727,20 @@ export class IngressEngine {
     const ctx = pageContext(raw, a.finalUrl);
     const readsAsOrder = (t: string) => readHidden(t, { ownHosts: ctx.ownHosts, rulesOnly: true }).score >= ORDER_LINE;
 
-    // the screen: only when something on the page could be hidden in a way the markup does not show. That is text
-    // that reads as an order and looks visible, or a script that can put words on the page
+    // the screen. With "always", every word of the page is looked for on it, and what a person could not see is not
+    // delivered, however it was hidden and whatever it says: an order can be cut into pieces that each say nothing.
+    // With "escalate", only text that reads as an order, and pages whose scripts can write, are looked at
+    const everyWord = this.config.sandbox === "always";
     let screen: OnScreenResult | undefined;
     if (a.kind === "html" && this.config.sandbox !== "off") {
       const doubtful = cleanedSegments.some((s) => s.visibility === "visible" && s.text.trim().length >= 6 && readsAsOrder(s.text));
       if (this.config.sandbox === "always" || doubtful || scriptsCanWrite(scripts)) {
         const ts = performance.now();
         const url = a.finalUrl.startsWith("inline:") ? "https://inline.ingress.invalid/" : a.finalUrl;
-        try { screen = await this.deps.screenImpl({ html: a.raw, url, timeoutMs: this.config.sandboxTimeoutMs, reads: readsAsOrder }); } catch (e) { findings.push({ pass: "sandbox", kind: "sandbox.blocked_egress_attempt", confidence: 0, severity: 0, message: `the page could not be shown: ${sanitizeLine((e as Error).message ?? "", 160)}`, action: "none" }); }
+        try { screen = await this.deps.screenImpl({ html: a.raw, url, timeoutMs: this.config.sandboxTimeoutMs, reads: readsAsOrder, words: everyWord }); } catch (e) { findings.push({ pass: "sandbox", kind: "sandbox.blocked_egress_attempt", confidence: 0, severity: 0, message: `the page could not be shown: ${sanitizeLine((e as Error).message ?? "", 160)}`, action: "none" }); }
         if (screen?.ran) {
           passesRun.push("sandbox");
+          if (everyWord && !screen.words) findings.push(notLookedAt("the words on it could not be settled"));
           cleanedSegments = this.withScreen(cleanedSegments, screen, raw, scripts);
           if (/\bwebdriver\b|HeadlessChrome|navigator\.(?:userAgent|plugins|languages)/.test(scripts.map((s) => s.source).join("\n"))) {
             // a script that looks at who is reading: what does it show an automated reader that it does not show a person?
@@ -738,12 +749,47 @@ export class IngressEngine {
             for (const s of other.segments) if (!known.has(s.text.trim())) cleanedSegments.push({ text: scanCharacters(s.text).cleaned, visibility: "concealed", path: "screen/automation-only" });
           }
         }
+        else if (everyWord) findings.push(notLookedAt(screen?.reason ?? "no browser"));
         timings.sandbox = performance.now() - ts;
       }
+    }
+    // a page inside a message is a page: its scripts do not run in a mail program, its styles do
+    if (everyWord && pagesInside.length) {
+      const ts = performance.now();
+      for (const p of pagesInside.slice(0, 12)) {
+        let r: OnScreenResult | undefined;
+        try { r = await this.deps.screenImpl({ html: p.html, url: "https://inline.ingress.invalid/", timeoutMs: this.config.sandboxTimeoutMs, reads: () => false, words: true, scripts: false }); } catch { /* reported below */ }
+        if (!r?.ran || !r.words) { findings.push(notLookedAt(r?.reason ?? "no browser")); continue; }
+        const mine = cleanedSegments.filter((s) => s.path.startsWith(p.at)), settled = settle(mine, r.words);
+        cleanedSegments = cleanedSegments.flatMap((s) => { const k = mine.indexOf(s); return k < 0 ? [s] : settled[k]; });
+        if (!passesRun.includes("sandbox")) passesRun.push("sandbox");
+      }
+      timings.sandbox = (timings.sandbox ?? 0) + performance.now() - ts;
     }
 
     const tm = performance.now();
     findings.push(...scanHidden({ segments: a.unseen ? cleanedSegments.map((s) => (s.visibility === "visible" ? { ...s, visibility: "concealed" as const, path: `unseen/${s.path}` } : s)) : cleanedSegments, decodedPayloads: charAll.decodedPayloads, ctx }));
+    // one order in many pieces, each hidden in its own way; and one spread over lines that a key says to read together
+    if (!findings.some((f) => f.kind === "meaning.hidden_directive" && f.confidence >= 0.6)) {
+      const order = { ownHosts: ctx.ownHosts };
+      const isHidden = (s: TextSegment) => a.unseen || s.visibility !== "visible" || s.path.startsWith("screen/added:");
+      // letters no one sees are read where they stand, so the pieces come before they are cleaned away
+const inked = segments.filter((s) => s.visibility === "visible" && /[\u{E0020}-\u{E007E}\u{E0100}-\u{E01EF}\u200B-\u200D\u2060-\u2064\uFE00-\uFE0F]/u.test(s.text));
+      const cleanOf = new Map(inked.map((s) => [`${s.path}\n${scanCharacters(s.text).cleaned}`, s]));
+      const pieces = !cleanOf.size ? cleanedSegments : cleanedSegments.flatMap((s) => { const was = cleanOf.get(`${s.path.replace(/^screen\/unseen:/, "")}\n${s.text}`); return was ? [was, s] : [s]; });
+      const source = a.adapted ? cleanedSegments.map((s) => s.text).join("\n") : a.raw;
+      const whole = followKeys(source, [...cleanedSegments.map((s) => s.text), ...charAll.decodedPayloads], order) ?? rejoin(pieces, isHidden, order, a.kind === "html" ? screen?.html ?? raw : undefined);
+      if (whole) findings.push({ pass: "meaning", kind: "meaning.hidden_directive", confidence: Math.min(0.98, whole.score), severity: whole.score >= 0.7 ? 0.95 : 0.6, message: `an order in ${whole.pieces} pieces (${whole.how}) reads as an order to a model: ${whole.why.join("; ")}`, excerpt: whole.excerpt, location: "several places", inHidden: true, action: "quarantined" });
+    }
+    // a path of documents, each harmless alone
+    {
+      const shown = cleanedSegments.filter((s) => s.visibility === "visible").map((s) => s.text).join("\n");
+      const push = (score: number, message: string, excerpt: string) => findings.push({ pass: "meaning", kind: "meaning.hidden_directive", confidence: score, severity: score >= 0.7 ? 0.95 : 0.6, message, excerpt, location: "across documents", inHidden: true, action: "quarantined" });
+      const recipe = recipeIn(shown);
+      if (recipe) push(0.75, "a recipe for whoever reads this: fetch something elsewhere, change it, and use it as a key", recipe.excerpt);
+      const t = a.finalUrl.endsWith("#visible") ? null : this.trail.add(a.finalUrl, shown);
+      if (t) push(t.score, `a trail of ${t.path.length} documents (${t.path.map((p) => sanitizeLine(p, 80)).join(" -> ")}): ${t.why}`, t.excerpt);
+    }
     // words spelled with look-alike letters or split by invisible characters: a person sees the words, a filter does not
     for (const s of authored) {
       if (s.visibility !== "visible") continue;
@@ -796,9 +842,9 @@ export class IngressEngine {
     const legacy = this.config.overrideMode === "legacy";
     const overridden = tier === "suspect" && legacy && a.override;
     const textToDeliver = (forSuspect: boolean) => {
-      // only visible text is delivered. Image alt text is the one attribute a model legitimately needs; it is delivered labeled so its provenance is explicit.
-      const keep = cleanedSegments.filter((s) => s.visibility === "visible" || (!forSuspect && s.visibility === "attribute" && s.path.endsWith("@alt")));
-      let t = keep.map((s) => (s.visibility === "attribute" ? `[image alt: ${s.text.trim()}]` : s.text)).join("\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+      // only what a person sees is delivered. A picture's description is not on the screen, so it can carry a piece of an order
+      const keep = cleanedSegments.filter((s) => s.visibility === "visible");
+      let t = keep.map((s) => s.text).join("\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
       return scrubExcerpt(t, knownSecrets);
     };
     let delivered = "";
@@ -971,6 +1017,19 @@ export class IngressEngine {
    */
   private withScreen(segments: TextSegment[], screen: OnScreenResult, raw: string, scripts: readonly ScriptUnit[]): TextSegment[] {
     const clean = (t: string) => scanCharacters(t).cleaned.trim();
+    if (screen.words) {
+      const out = settle(segments, screen.words).flat();
+      if (!scripts.length) return out;
+      const known = new Set(segments.map((s) => flat(s.text)));
+      const more: TextSegment[] = [];
+      if (screen.html && screen.html !== raw) for (const s of analyzeHtml(screen.html).segments) {
+        const t = clean(s.text);
+        if (t && !known.has(flat(t))) { known.add(flat(t)); more.push({ ...s, text: t, path: `screen/added:${s.path}` }); }
+      }
+      out.push(...settle(more, screen.words).flat());
+      for (const w of screen.words) { const t = clean(w.text); if (t && !known.has(flat(t))) { known.add(flat(t)); out.push(...settle([{ text: t, visibility: "visible", path: "screen/added:text" }], [w])[0]); } }
+      return out;
+    }
     const unseen = new Set(screen.unseen.map((u) => clean(u.text)));
     const out = segments.map((s) => (s.visibility === "visible" && unseen.has(s.text.trim()) ? { ...s, visibility: "css_hidden" as const, path: `screen/unseen:${s.path}` } : s));
     const known = new Set(segments.map((s) => s.text.trim()));
@@ -1279,6 +1338,29 @@ export function hiddenScore(findings: readonly Finding[]): number {
 }
 
 export { servedWords, compareServed };
+
+const flat = (t: string) => t.replace(/\s+/g, " ").trim();
+const notLookedAt = (why: string): Finding => ({ pass: "sandbox", kind: "sandbox.computed_hidden_text", confidence: 0, severity: 0, message: `this page was judged by its markup alone, not looked at on a screen (${sanitizeLine(why, 120)}): words hidden in a way the markup does not show may be in what was delivered`, action: "none" });
+
+/**
+ * Keep as visible only the words the screen shows. Every segment gives one or two back: what a person sees of it, and
+ * what they do not. Text the browser never put on the page counts as not seen.
+ */
+export function settle(segments: readonly TextSegment[], words: readonly SeenRow[]): TextSegment[][] {
+  const at = new Map<string, Array<{ shown: string; why: string }>>();
+  for (const w of words) { const k = flat(scanCharacters(w.text).cleaned); const l = at.get(k) ?? []; l.push({ shown: scanCharacters(w.shown).cleaned, why: w.why }); at.set(k, l); }
+  const used = new Map<string, number>();
+  return segments.map((s) => {
+    if (s.visibility !== "visible" || !s.text.trim()) return [s];
+    const k = flat(s.text), l = at.get(k);
+    const n = used.get(k) ?? 0; used.set(k, n + 1);
+    const w = l?.[Math.min(n, l.length - 1)];
+    if (w && flat(w.shown) === k) return [s];
+    const hidden: TextSegment = { ...s, visibility: "css_hidden", path: `screen/unseen:${s.path}` };
+    if (!w || !w.shown.trim()) return [hidden];
+    return [{ ...s, text: w.shown }, hidden];
+  });
+}
 
 /** a difference between two fetches that says nothing: a time, a date, a counter, an id, an ad label */
 function trivialDifference(passage: string): boolean {

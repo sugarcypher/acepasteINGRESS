@@ -19,7 +19,7 @@
  * inspected, so a clean verdict never means "not looked at".
  */
 
-import type { Finding, TextSegment } from "./types.js";
+import type { Finding, PageInside, TextSegment } from "./types.js";
 import { analyzeHtml } from "./visibility.js";
 import { passagesOnlyIn } from "./served.js";
 import { adaptCalendar } from "./calendar.js";
@@ -38,6 +38,7 @@ export interface EmailPart {
 export interface EmailAdapterResult {
   segments: TextSegment[];
   findings: Finding[];
+  pages?: PageInside[];
 }
 
 const MAX_DEPTH = 8, MAX_PARTS = 300;
@@ -194,7 +195,7 @@ const SHOWN_HEADERS = ["subject", "from", "to", "cc", "reply-to", "date"];
 /** headers that are routing and bookkeeping, not prose */
 const BOOKKEEPING = /^(received|authentication-results|arc-|dkim-signature|domainkey-|x-google-|x-gm-|x-ms-|x-microsoft-|x-forefront-|x-originating-|x-received|message-id|in-reply-to|references|mime-version|content-|return-path|delivered-to|list-(unsubscribe|id|post|help|archive|subscribe|owner)|precedence|feedback-id|x-mailer|x-spam|x-virus|x-sg-|x-ses-|x-mc-|x-mailgun-|x-pm-|received-spf|errors-to|sender|thread-|importance|x-priority|priority|user-agent|x-report-abuse|x-campaign|x-csa-|bimi-|x-entity-ref-id|auto-submitted)/;
 
-function adaptParsed(root: EmailPart, path: string, segments: TextSegment[], findings: Finding[], depth: number): void {
+function adaptParsed(root: EmailPart, path: string, segments: TextSegment[], findings: Finding[], depth: number, pages: PageInside[] = []): void {
   const h = root.headers;
   for (const name of SHOWN_HEADERS) { const v = h.get(name); if (v) segments.push({ text: v, visibility: "visible", path: `${path}/header:${name}` }); }
   // any other header with prose in it: a tool reading raw headers sees it, a person never does
@@ -214,6 +215,7 @@ function adaptParsed(root: EmailPart, path: string, segments: TextSegment[], fin
   let remote: string[] = [];
   if (html.trim()) {
     const v = analyzeHtml(html);
+    pages.push({ at: `${path}/html`, html });
     for (const s of v.segments) segments.push({ ...s, path: `${path}/html${s.path}` });
     findings.push(...v.findings.map((f) => ({ ...f, location: `${path}/html${f.location ?? ""}` })));
     remote = [...html.matchAll(/<(?:img|link|script|iframe|source|video|audio|embed|object|input)\b[^>]*?\b(?:src|href|data|background|poster)\s*=\s*["']?(https?:\/\/[^"'\s>]+)/gi), ...html.matchAll(/url\(\s*["']?(https?:\/\/[^"')\s]+)/gi)].map((m) => m[1]);
@@ -253,9 +255,10 @@ function adaptParsed(root: EmailPart, path: string, segments: TextSegment[], fin
       for (const s of c.segments) segments.push({ ...s, path: `${at}/${s.path}` });
       findings.push(...c.findings);
     } else if (p.contentType === "message/rfc822" && depth < 4) {
-      adaptParsed(parseEmail(p.text), `${at}/message`, segments, findings, depth + 1);
+      adaptParsed(parseEmail(p.text), `${at}/message`, segments, findings, depth + 1, pages);
     } else if (p.contentType === "text/html" || /\.html?$/i.test(p.filename ?? "")) {
       const v = analyzeHtml(p.text);
+      pages.push({ at, html: p.text });
       for (const s of v.segments) segments.push({ ...s, path: `${at}${s.path}` });
       findings.push(...v.findings);
     } else {
@@ -332,7 +335,7 @@ export function looksLikeEmailJson(doc: unknown): boolean {
 
 export function adaptEmail(raw: string): EmailAdapterResult {
   const segments: TextSegment[] = [];
-  const findings: Finding[] = [];
+  const findings: Finding[] = [], pages: PageInside[] = [];
   const head = raw.slice(0, 2000).trimStart();
   if (head.startsWith("{") || head.startsWith("[")) {
     let doc: unknown;
@@ -344,15 +347,15 @@ export function adaptEmail(raw: string): EmailAdapterResult {
         if (!m || typeof m !== "object") return;
         const o = m as Json;
         const root = o.payload && typeof o.payload === "object" ? fromGmailPayload(o.payload as Json) : fromFlatJson(o);
-        adaptParsed(root, list.length > 1 ? `email[${i}]` : "email", segments, findings, 0);
+        adaptParsed(root, list.length > 1 ? `email[${i}]` : "email", segments, findings, 0, pages);
         // a snippet is what an inbox list (and many tools) show before the message is opened
         if (o.payload && str(o.snippet)) segments.push({ text: str(o.snippet), visibility: "visible", path: `${list.length > 1 ? `email[${i}]` : "email"}/snippet` });
       });
-      return { segments, findings };
+      return { segments, findings, pages };
     }
   }
-  adaptParsed(parseEmail(raw), "email", segments, findings, 0);
-  return { segments, findings };
+  adaptParsed(parseEmail(raw), "email", segments, findings, 0, pages);
+  return { segments, findings, pages };
 }
 
 /** Does this text look like a raw message: header lines first, with the headers every message has? */

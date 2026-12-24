@@ -7,9 +7,9 @@
 
 import type { NetPolicy } from "./netpolicy.js";
 
-export const ENGINE_VERSION = "0.19.0-hidden.3";
+export const ENGINE_VERSION = "0.19.0-hidden.4";
 /** bump whenever a detector's behavior changes; receipts carry it so verdicts are reproducible */
-export const RULESET_VERSION = "2026.12.24-hidden.3";
+export const RULESET_VERSION = "2026.12.24-hidden.4";
 
 /**
  * clean: delivered. suspect: refused, overridable. hostile: refused, not overridable.
@@ -311,6 +311,9 @@ export interface TextSegment {
   /** selector-ish path for the location field */
   path: string;
 }
+
+/** a page inside something else (the HTML part of a message): its segments' paths start with `at` */
+export interface PageInside { at: string; html: string }
 
 export interface ScriptUnit {
   index: number;
@@ -660,7 +663,7 @@ export const DEFAULT_CONFIG: IngressConfig = {
   maxBodyBytes: 5 * 1024 * 1024,
   fetchTimeoutMs: 15000,
   cacheTtlSeconds: 86400,
-  sandbox: "escalate",
+  sandbox: "always",
   sandboxTimeoutMs: 8000,
   sandboxEscalateAt: 0.5,
   fetchStylesheets: true,

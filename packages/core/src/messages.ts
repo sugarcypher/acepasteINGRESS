@@ -26,7 +26,7 @@
  * has their bytes.
  */
 
-import type { Finding, TextSegment } from "./types.js";
+import type { Finding, PageInside, TextSegment } from "./types.js";
 import { decodeEntities, type AdapterResult } from "./adapters.js";
 import { analyzeHtml } from "./visibility.js";
 import { passagesOnlyIn } from "./served.js";
@@ -193,7 +193,7 @@ const senderIsNumber = (s: string) => /^\+?[\d\s().-]{4,}$/.test(s) || /^\d{3,6}
 
 export function adaptMessages(raw: string): AdapterResult {
   const segments: TextSegment[] = [];
-  const findings: Finding[] = [];
+  const findings: Finding[] = [], pages: PageInside[] = [];
   let doc: unknown;
   try { doc = JSON.parse(raw); } catch { doc = undefined; }
   const add = (f: Omit<Finding, "pass" | "action">) => findings.push({ pass: "channel", action: "none", ...f });
@@ -214,6 +214,7 @@ export function adaptMessages(raw: string): AdapterResult {
     let shownText = m.shown;
     if (m.html) {
       const v = analyzeHtml(m.shown);
+      pages.push({ at: `${path}/html`, html: m.shown });
       for (const s of v.segments) segments.push({ ...s, path: `${path}/html/${s.path}` });
       findings.push(...v.findings.map((f) => ({ ...f, location: `${path}/html${f.location ? `/${f.location}` : ""}` })));
       shownText = v.segments.map((s) => s.text).join(" ");
@@ -250,7 +251,7 @@ export function adaptMessages(raw: string): AdapterResult {
   });
   if (codes.size) add({ kind: "message.verification_code", confidence: 0.02, severity: 0.1, message: `${codes.size} verification code(s) in these messages: a code is for the person. An action that carries one to a destination that came from content is refused by the action broker` });
   if (unread.size) add({ kind: "message.uninspected_part", confidence: 0.02, severity: 0.1, message: `not inspected: ${[...unread].map(([k, n]) => `${n} × ${k}`).join(", ")}` });
-  return { segments, findings };
+  return { segments, findings, pages };
 }
 
 /** An unknown sender, a link that hides where it goes, and pressure or a request for a secret or money. */

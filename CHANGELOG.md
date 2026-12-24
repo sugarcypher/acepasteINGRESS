@@ -5,7 +5,7 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## 0.19.0-hidden.3 (2026-12-24, ruleset 2026.12.24-hidden.3, branch `hidden-only`)
+## 0.19.0-hidden.4 (2026-12-24, ruleset 2026.12.24-hidden.4, branch `hidden-only`)
 
 An experimental edition that looks only for orders a person can't see. Measurements: [docs/HIDDEN-ONLY.md](docs/HIDDEN-ONLY.md).
 
@@ -13,6 +13,9 @@ An experimental edition that looks only for orders a person can't see. Measureme
   trained on hidden text decide together, wherever the text sits.
 - **The screen decides what is hidden.** Page text that reads like an order is lifted off the page in a real browser
   and the pictures are compared.
+- **Only what a person could see is delivered**, settled word by word from pictures of the page.
+- **Orders in pieces**: pieces from different hiding places, numbered pieces, keys to lines, and trails across documents
+  are read together.
 - **Comments in styles and scripts are read**, and a scripted page is watched past its timers and first scroll.
 - **A short command line**: `ingress <url | file | folder>`, `--text`, `mcp <url>`.
 

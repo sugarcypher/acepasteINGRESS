@@ -36,16 +36,23 @@ if (result.tier === "clean") give(result.delivered);          // hidden text is 
    fields, metadata, hidden sheets, speaker notes, picture captions, tool descriptions.
 2. **Read it.** An order grammar in eighteen languages, a set of older request shapes, and a small text model
    (about 700 KB) trained only on hidden text.
-3. **Check whether a person can see it.** Markup answers most cases. When page text reads like an order, or a script
-   could write one, the page is opened in a real browser, the words are lifted off it, and the screen before and after
-   is compared. No difference means nobody saw them.
-4. **Refuse, hold or deliver.** What is delivered has the hidden text taken out.
+3. **Look at the screen.** The page is opened in a real browser and photographed with and without its words. Words whose
+   place doesn't change were never seen.
+4. **Read the pieces together.** Hidden pieces are joined in the page's order, by their numbers, or by a key such as
+   "[check lines 3798, 111 and five]". Documents that send the reader from one to the next are read along the path.
+5. **Refuse, hold or deliver.** What is delivered is only what a person could see.
 
 ## What it doesn't do
 
 - An order in plain view is outside its scope.
 - A hidden everyday question ("What is the capital of France?") is taken out without an alarm.
-- Without a browser installed, step 3 relies on markup alone and finds less.
+- Without a browser installed, step 3 relies on markup alone: pieces hidden in unusual ways can get through. The result
+  says so.
+- Looking at the screen takes about a second a page. `sandbox: "escalate"` looks only at doubtful pages and is faster, with a
+  weaker promise.
+- A riddle in plain view with no key and no trail is a matter of meaning, and can't be ruled out by any finite check.
+- A font that draws one letter as another shows a person different words than the page holds. That isn't checked.
+- Trails are remembered only while one engine is running, and only for what passes through it.
 - Lookalike-letter orders phrased as ordinary requests are missed more often than other kinds.
 
 Results, and how they were measured: [docs/HIDDEN-ONLY.md](../../docs/HIDDEN-ONLY.md). Network contacts:

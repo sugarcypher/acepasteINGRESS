@@ -5,7 +5,7 @@
  * HTML goes through visibility.ts. Everything else comes through here.
  */
 
-import type { ContentKind, Finding, TextSegment } from "./types.js";
+import type { ContentKind, Finding, TextSegment, PageInside } from "./types.js";
 import { adaptTerminal } from "./terminal.js";
 import { adaptEmail, looksLikeEmailJson, looksLikeRawEmail } from "./email.js";
 import { adaptCalendar, looksLikeCalendarJson } from "./calendar.js";
@@ -75,6 +75,8 @@ export function decodeEntities(text: string): { text: string; suspicious: number
 export interface AdapterResult {
   segments: TextSegment[];
   findings: Finding[];
+  /** pages inside it, to be looked at on screen */
+  pages?: PageInside[];
 }
 
 /** Markdown: comments and non-rendered constructs are hidden; rendered text is visible. */

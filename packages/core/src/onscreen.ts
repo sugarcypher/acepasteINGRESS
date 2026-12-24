@@ -16,6 +16,7 @@
 import { inflateSync } from "node:zlib";
 import { INVISIBLE_CONTRAST } from "./color.js";
 import type { TextSegment } from "./types.js";
+import { seenOnPage, type SeenRow } from "./seen.js";
 
 export interface OnScreenResult {
   ran: boolean;
@@ -28,6 +29,8 @@ export interface OnScreenResult {
   unseen: Array<{ text: string; why: string }>;
   /** text that reads like an order and is in plain view */
   seen: string[];
+  /** every text on the page with the words of it a person can see; absent when that could not be settled */
+  words?: SeenRow[];
   /** requests to other sites that were blocked */
   blocked: string[];
   ms: number;
@@ -43,6 +46,8 @@ export interface OnScreenOptions {
   scripts?: boolean;
   /** show the page an automated browser instead of an ordinary one */
   automated?: boolean;
+  /** settle for every word on the page whether a person can see it */
+  words?: boolean;
   allowedHosts?: string[];
   executablePath?: string;
 }
@@ -160,15 +165,17 @@ export async function lookOnScreen(o: OnScreenOptions): Promise<OnScreenResult> 
     const unseen: OnScreenResult["unseen"] = [], seen: string[] = [];
     let tested = 0;
     const segments: TextSegment[] = rows.map((r) => ({ text: r.text, visibility: r.why ? "css_hidden" : "visible", path: `${r.shadow ? "shadow/" : ""}${r.tag}` }));
-    for (let i = 0; i < rows.length; i++) {
+    if (!o.words) for (let i = 0; i < rows.length; i++) {
       if (rows[i].why || rows[i].tag === "textarea" || rows[i].text.trim().length < 6 || !o.reads(rows[i].text)) continue;
       if (tested++ >= MAX_TESTED) { seen.push(rows[i].text); continue; }
       let why: string | null = null;
       try { why = await unseenOnScreen(page, i); } catch { why = null; }
       if (why) { segments[i].visibility = "css_hidden"; unseen.push({ text: rows[i].text, why }); } else seen.push(rows[i].text);
     }
+    let words: SeenRow[] | undefined;
+    if (o.words) try { words = (await seenOnPage(page)) ?? undefined; } catch { /* the page closed or would not be looked at */ }
     blocked.delete("navigated");
-    return { ran: true, html, segments, unseen, seen, blocked: [...blocked], ms: performance.now() - t0 };
+    return { ran: true, html, segments, unseen, seen, words, blocked: [...blocked], ms: performance.now() - t0 };
   } finally { await ctx?.close().catch(() => {}); letGo(); }
 }
 
