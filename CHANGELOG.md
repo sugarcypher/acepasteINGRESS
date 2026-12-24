@@ -5,12 +5,20 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## Unreleased
+## 0.18.1 (2026-12-24, ruleset 2026.12.20-1)
 
+A fix for pages built to stall the reader. Detection is the same as 0.18.0: the ruleset is unchanged, and 1,137 test
+inputs (17 of them live pages) got the same verdict and the same delivered text from both versions.
+
+- **Pages built to be slow to read no longer hold the gate up.** The HTML parser, parse5, is now 8.1.1. A 1.4 MB
+  page of stray tags inside a table took 7.1 seconds in 0.18.0 and takes 0.3; 100,000 nested templates took 5 to 7
+  seconds and take 0.2. Ingress already refused most pages of this kind before parsing them. The update also covers
+  GHSA-wp8c-jm64-5g84, a crash on malformed Unicode.
+- **Very deep templates are read instead of refused unread.** At 20,000 levels 0.18.0 ran out of stack and failed
+  closed. An instruction hidden that deep is now found and refused for what it says.
 - **Ingress Cloud.** `packages/cloud` (`@acepaste/ingress-cloud`) is a small stdio MCP server for hosted use, with three
   read-only tools: `check_page`, `check_text` and `check_tools`. It writes no log of what it checks and keeps nothing
   after it stops.
-- **parse5 8.1.1.** Fixes GHSA-wp8c-jm64-5g84, a crash on malformed Unicode.
 
 ## 0.18.0 (2026-12-20, ruleset 2026.12.20-1)
 

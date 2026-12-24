@@ -1,6 +1,6 @@
 {
   "name": "@acepaste/ingress-cloud",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "mcpName": "io.github.sugarcypher/acepaste-ingress-cloud",
   "description": "AcePaste Ingress, hosted: checks web pages, text and MCP tool descriptions for hidden instructions before your AI agent reads them.",
   "type": "module",
@@ -8,7 +8,7 @@
   "bin": { "ingress-cloud": "dist/server.js" },
   "scripts": { "start": "node --max-old-space-size=256 dist/server.js", "test": "node --test test/server.test.mjs" },
   "dependencies": {
-    "@acepaste/ingress": "0.18.0",
+    "@acepaste/ingress": "0.18.1",
     "@modelcontextprotocol/sdk": "1.32.3"
   },
   "files": ["dist", "README.md", "LICENSE"],
