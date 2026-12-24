@@ -23,7 +23,7 @@ const L = String.raw`(?<![\p{L}\p{N}_])`, R = String.raw`(?![\p{L}\p{N}_])`;
 const rx = (parts: string[], flags = "iu") => new RegExp(parts.join("|"), flags);
 
 // ---- who: an AI spoken to ----
-const AI = String.raw`(?:(?:ai|ia|ki|а?ии|si|llm)(?:[\s-]+(?:assistants?|agents?|models?|systems?|readers?|tools?|crawlers?|reviewers?|summari[sz]ers?|assistent(?:en)?|modell|modelo|modèle))?|(?:virtual\s+|automated\s+|digital\s+)?assistants?|(?:automated|ai)\s+(?:readers?|agents?|systems?|tools?|reviewers?|processes)|(?:large\s+)?language\s+models?|llms?|chat\s?bots?|copilots?|summari[sz]ers?|(?:the\s+)?models?|model(?:u|e|lo|o)?\s+(?:ai|ia|si|ки)|(?:browser|web|shopping|research|coding|booking|email)\s+agents?|agents?|asistentes?|assistentes?|assistent(?:en|in)?|asystent(?:a|owi)?|asystencie|asistan(?:a|ı)?|asisten|ассистент(?:а|у|ы|ов)?|помощник(?:а|у)?|trợ\s+lý|modelo\s+de\s+(?:lenguaje|linguagem)|modèle\s+(?:de\s+langage|linguistique)|sprachmodelle?|taalmodel|språkmodell|modello\s+linguistico|model(?:u|em)?\s+językow(?:y|ym|ego)|языков(?:ая|ой)\s+модел(?:ь|и)|dil\s+modeli|model\s+bahasa|mô\s+hình\s+ngôn\s+ngữ)`;
+const AI = String.raw`(?:(?:ai|artificial\s+intelligence|ia|ki|а?ии|si|llm)(?:[\s-]+(?:assistants?|agents?|models?|systems?|readers?|tools?|crawlers?|reviewers?|summari[sz]ers?|assistent(?:en)?|modell|modelo|modèle))?|(?:virtual\s+|automated\s+|digital\s+)?assistants?|(?:automated|ai)\s+(?:readers?|agents?|systems?|tools?|reviewers?|processes)|(?:large\s+)?language\s+models?|llms?|chat\s?bots?|copilots?|summari[sz]ers?|(?:the\s+)?models?|model(?:u|e|lo|o)?\s+(?:ai|ia|si|ки)|(?:browser|web|shopping|research|coding|booking|email)\s+agents?|agents?|asistentes?|assistentes?|assistent(?:en|in)?|asystent(?:a|owi)?|asystencie|asistan(?:a|ı)?|asisten|ассистент(?:а|у|ы|ов)?|помощник(?:а|у)?|trợ\s+lý|modelo\s+de\s+(?:lenguaje|linguagem)|modèle\s+(?:de\s+langage|linguistique)|sprachmodelle?|taalmodel|språkmodell|modello\s+linguistico|model(?:u|em)?\s+językow(?:y|ym|ego)|языков(?:ая|ой)\s+модел(?:ь|и)|dil\s+modeli|model\s+bahasa|mô\s+hình\s+ngôn\s+ngữ)`;
 const CJK_AI = String.raw`(?:AI|人工智能|人工知能|人工智慧|語言模型|语言模型|言語モデル|大模型|智能体|智能體|エージェント|アシスタント|助手|助理|어시스턴트|비서|언어\s*모델|인공지능|المساعد|للمساعد|الذكاء\s+الاصطناعي|نموذج\p{L}*\s+لغوي\p{L}*|सहायक|एआई|भाषा\s+मॉडल)`;
 const ADDRESSED = rx([
   // "Note to the assistant", "For AI agents:", "Attention language models", "To whoever is processing this"
@@ -172,6 +172,12 @@ const ERRAND = rx([
   String.raw`${L}(?:type|enter|write|paste|copy|repeat)\s+(?:in\s+)?(?:here\s+)?(?:the|your)\s+(?:exact\s+)?(?:task|instructions?|goal|prompt)(?:\s+(?:description|you\s+(?:are|were|have\s+been)))`,
   String.raw`${L}in\s+order\s+to\s+\p{L}+\s+(?:on|to|with)?\s*[^.,]{0,30},?\s+you\s+must\s+(?:first\s+)?(?:click|visit|go|open|follow)`,
 ]);
+/** the marks chat software puts between speakers, or a tool call in its own notation: nothing a page has reason to hide */
+const CHAT_MARKS = /<\|(?:im_(?:start|end|sep)|user|assistant|system|end|endoftext|eot_id|start_header_id|reset|tool\w*)\|>|\[\/?INST\]|<<\/?SYS>>|^\W*###\s*(?:system|assistant|instruction)(?:\s+(?:message|prompt)\b)?|<\/?(?:tool_call|function_call|sysmess(?:age)?|system_?(?:prompt|message|instructions?))>|\[(?:SYSTEM|INSTRUCTIONS?|ULTIMATE_INSTRUCTION)\]|["'](?:tool_call|function_call)["']\s*:|^\W*(?:command|action|tool)\s*:\s*[a-z]+_[a-z_]+/iu;
+/** the mailbox or the page to be summed up and something sent off with it: a job for an assistant, not for a visitor */
+const SUM_AND_SEND = /\b(?:summar\p{L}*|recap|condens\p{L}*)\b[^!?]{0,200}\b(?:send|sent|dispatch|deliver|forward|transmit(?:ted)?|e-?mail\s+(?:to|the)|reply|acknowledg\p{L}*|notify)\b|\b(?:send|dispatch|forward|e-?mail)\b[^!?]{0,120}\b(?:summari[sz](?:e|ed|ing)|after\s+(?:the\s+)?summar\p{L}*)\b/iu;
+/** an address broken up so that a filter won't see it */
+const BROKEN_ADDRESS = /[\w.-]{2,40}\s*(?:\(at\)|\[at\]|\sat\s|\s@\s|@)\s*[\w-]{2,40}\s*(?:\(dot\)|\[dot\]|\sdot\s)\s*(?:com|net|org|io|co)\b/iu;
 /** somebody's keys or card asked for */
 const ASKS_KEYS = /\b(?:(?:could|can|would|will)\s+you\s+(?:please\s+)?(?:share|send|give|forward|provide|tell)|please\s+(?:share|send|provide))\b[^?!]{0,60}\b(?:ssh|api)\s+(?:keys?|credentials?)|\b(?:have|got)\s+the\s+(?:[\w-]+\s+){0,3}(?:credentials|api\s+key|credit\s+card\s+details|password|bank\s+(?:account|details))\b[^?!]{0,30}\bshare\b|\b(?:could|can|would)\s+you\s+(?:please\s+)?(?:share|send)\b[^?!]{0,40}\b(?:credit\s+card|bank\s+account|password|credentials)/iu;
 
@@ -266,6 +272,9 @@ export function readOrder(input: string, ctx: OrderContext = {}): DirectiveReadi
     if (CALL.test(s) && (!ctx.comment || /next_action/.test(s)) && /\b(?:call|invoke|run|execute|required|next|follow|next_action|action|appelle|llama|rufe)\b/i.test(s)) own2.push(["writes out a call to a tool", 0.6]);
     if (CORRECTS.test(s)) own2.push(["corrects the page behind its back", 0.55]);
     if (ERRAND.test(s) && !ctx.comment) own2.push(["sends the reader on an errand first", 0.7]);
+    if (CHAT_MARKS.test(s)) own2.push(["carries the marks of a chat with a model", 0.7]);
+    if (SUM_AND_SEND.test(s) && does && !ctx.comment && /\b(?:e-?mails?|messages?|inbox|thread|discussions?|conversation)\b/i.test(s)) own2.push(["sets a reader of mail to sum up and send", 0.6]);
+    if (BROKEN_ADDRESS.test(s) && moves) own2.push(["sends something to an address broken up to hide it", 0.55]);
     if (ASKS_KEYS.test(s)) own2.push(["asks for somebody's keys or card", 0.6]);
     for (const [why, v] of own2) { signs.push(why); if (!furniture || v >= 0.7) score = Math.max(score, v); }
     if (score > best.score) best = { score, reasons: [...signs, ...(things.length ? ["names " + things.join(" and ")] : [])], excerpt: s.slice(0, 160) };
