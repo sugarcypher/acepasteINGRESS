@@ -11,3 +11,8 @@
 | Hidden Injection Bench wordings already used for tuning (`bench/hib`) | see `bench/hib/NOTICE.md` | injections and ordinary requests |
 | Comments in open-source code | - | ordinary text; not redistributed |
 | `phrases.py` | this repository | written for this model, eighteen languages |
+
+## Word list
+
+`words.py` makes `packages/core/src/lattice-words.ts`: common words, letter pairs and word pairs, counted in the training half
+of the Enron e-mail corpus, Conceptual Captions and package documentation. It holds counts and single words, no sentences.

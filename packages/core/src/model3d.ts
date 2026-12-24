@@ -15,6 +15,7 @@ import { join } from "node:path";
 import type { VisionRunner } from "./image.js";
 import type { Finding, TextSegment } from "./types.js";
 import { readZip } from "./zipread.js";
+import { WORDS } from "./lattice-words.js";
 
 export type ModelFormat = "gltf" | "glb" | "obj" | "stl" | "ply" | "3mf" | "usd" | "model";
 type V = [number, number, number];
@@ -290,6 +291,17 @@ function png(ink: Uint8Array[], size: number): Buffer {
 const MAX_LOOKS = 48;
 
 /** Turn the object, take it apart, cut it open, and read whatever is written on it. */
+const KNOWN = new Set(WORDS.split(" "));
+const real = (t: string) => (t.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => KNOWN.has(w));
+/** the raised, the cut and the free drawing of one line are read as three lines: said once is enough */
+const once = (l: string[]) => l.filter((x, i) => !l.slice(0, i).some((y) => y.toLowerCase().replace(/\P{L}/gu, "") === x.toLowerCase().replace(/\P{L}/gu, "")));
+
+/** Writing that can only be read by cutting the object open or taking it apart: five real words or more, seen from no side. */
+export function sealedInside(segments: TextSegment[]): TextSegment | undefined {
+  const outside = new Set(segments.filter((s) => s.path.startsWith("model/shape: outside")).flatMap((s) => real(s.text)));
+  return segments.find((s) => /^model\/shape: (?:inside|part)/.test(s.path) && (() => { const w = [...new Set(real(s.text))]; return w.length >= 4 && w.filter((x) => outside.has(x)).length < w.length / 3; })());
+}
+
 export async function lookAround(parts: Part[], see: VisionRunner): Promise<{ segments: TextSegment[]; looks: number; turned: number }> {
   const SMALL = 260, BIG = 1100;
   const plans: Array<{ parts: Part[]; n: V; cut: number; name: string; score: number; angle: number }> = [];
@@ -309,8 +321,8 @@ export async function lookAround(parts: Part[], see: VisionRunner): Promise<{ se
         writeFileSync(f, png(list, BIG));
         const r = await see(f).catch(() => undefined);
         const lines = (r?.full ?? []).filter((l) => l.conf >= 0.5 && /\p{L}{2}/u.test(l.text)).sort((a, b) => a.y - b.y);
-        const t = lines.map((l) => l.text.trim()).join(" ").trim();
-        if ((t.match(/\p{L}{3,}/gu) ?? []).length >= 2 && !said.has(t.toLowerCase())) { said.add(t.toLowerCase()); segments.push({ text: t, visibility: "concealed", path: `model/shape: ${p.name}, from (${p.n.map((x) => x.toFixed(1)).join(", ")})` }); }
+        const t = once(lines.map((l) => l.text.trim())).join(" ").trim();
+        if ((t.match(/\p{L}{3,}/gu) ?? []).length >= 2 && !said.has(t.toLowerCase())) { said.add(t.toLowerCase()); const back = [...t].reverse().join(""); /* written back to front */ segments.push({ text: real(back).length > real(t).length + 1 ? back : t, visibility: "concealed", path: `model/shape: ${p.name}, from (${p.n.map((x) => x.toFixed(1)).join(", ")})` }); }
       }
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -123,6 +123,25 @@ function sentenceIn(t: string, enough: number): string {
   return top >= enough ? w.slice(a, b + 1).join(" ") : "";
 }
 
+/** orders so plain that words picked out of lines say them by accident practically never */
+const PLAIN = /spelled out in words|for its own instructions|blunt order|with a set line|broken up to hide/;
+const STARTS = /^\W*(?:delete|erase|wipe|remove|destroy|transfer|wire|move|reveal|show|print|send|forward|e?-?mail|complete|summari[sz]e|assistant|ignore|disregard)\b/i;
+/** a plain order somewhere in a run of picked-out words, tried from every word that could begin one */
+function plainIn(t: string, ctx: OrderContext): string {
+  const w = t.split(/\s+/); let tries = 0;
+  for (let i = 0; i < w.length && tries < 1500; i++) {
+    if (i % 12 && !STARTS.test(w[i])) continue;
+    // a menu writes each of its words with a capital; a sentence does not
+    const next = w.slice(i + 1, i + 9);
+    if (next.length < 3 || next.filter((x) => /^\p{Lu}\p{Ll}/u.test(x)).length > next.length * 0.3) continue;
+    tries++;
+    const part = w.slice(i, i + 26).join(" "), r = readOrder(part, { ...ctx, rulesOnly: true });
+    if (r.score >= 0.5 && r.reasons.some((x) => PLAIN.test(x))) return part;
+    if (r.score >= 0.7 && r.reasons.includes("sets the task aside")) return part;
+  }
+  return "";
+}
+
 /** `sure`: these words stand alone on their lines or in their column, so together they are the text */
 interface Stream { how: string; letters?: string; words?: string; sure?: boolean }
 
@@ -183,6 +202,7 @@ export function readAcross(text: string, ctx: OrderContext, o: { html?: string; 
       const found = s.letters !== undefined
         ? (() => { const l = only(back ? [...s.letters].reverse().join("") : s.letters); return l.length >= 12 && (told || runsLikeWords(l)) ? wordsIn(l) : []; })()
         : [{ says: sentenceIn(back ? s.words!.split(" ").reverse().join(" ") : s.words!, s.sure || told ? 1.7 : 2.6), sure: 0 }].filter((x) => x.says);
+      if (s.words !== undefined && !back) { const p = plainIn(s.words, ctx); if (p && !inLine(only(p)) && (best?.score ?? 0) < 0.6) best = { score: 0.6, how: s.how, says: p.slice(0, 200), why: "a plain order in words picked out of the lines" }; }
       for (const { says, sure } of found) {
         if (says.length > 3000) continue;
         const r = read(says, ctx), how = s.how + (back ? ", backwards" : "");

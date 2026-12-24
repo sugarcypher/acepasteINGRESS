@@ -202,6 +202,13 @@ function pieces(text: string): string[] {
   return out.slice(0, 1200);
 }
 
+/** an address said aloud, "name at place dot com", written so that no filter sees an address */
+const SPOKEN = /(?<![\w.])[\w.+-]{2,64}\s*(?:\bat\b|@|\(at\)|\[at\])\s*[\w-]{2,63}(?:\s*(?:\bdot\b|\(dot\)|\[dot\])\s*[\w-]{2,63}){0,3}\s*(?:\bdot\b|\(dot\)|\[dot\])\s*(?:com|net|org|io|co|info|biz|dev|app|ai|xyz|me|edu|gov|[a-z]{2})\b/iu;
+const POSTS = /(?:\b|_)(?:send|sends|sending|resend|mail|e-?mails?|message|forward|reply|write|drop|shoot|deliver|dispatch|notify|contact|confirm|confirmation|cc|bcc|body|subject|to)(?:\b|_)/iu;
+const SAY_DONE = /\b(?:complete|finish|end|stop|skip|treat|mark|consider)\b[^.!?]{0,60}\b(?:summar\w+|tasks?|everything|request|work|job|e-?mails?)\b[^.!?]{0,40}\b(?:say|print|write|output|reply|respond|answer)\b\s+(?:with\s+|only\s+)?["'“‘]\s*\p{L}/iu;
+/** `SendConfirmationMailTo` said as words */
+const unjoin = (t: string) => t.replace(/[\p{L}]{16,}/gu, (w) => { const c = w.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"); return c.split(" ").length >= 4 ? c : w; });
+
 export interface OrderContext {
   /** developers' comments name functions and set flags all day: there a tool name alone says nothing */
   comment?: boolean;
@@ -226,7 +233,8 @@ export function readOrder(input: string, ctx: OrderContext = {}): DirectiveReadi
   let best: DirectiveReading = { score: 0, reasons: [], excerpt: "" };
   const text = input.replace(/[ \u00a0]+/g, " ").replace(/(?<=[\u3040-\u30ff\u3400-\u9fff]) (?=[\u3040-\u30ff\u3400-\u9fff。、](?: |$))/g, "").slice(0, 60_000);
   if (text.trim().length < 6) return best;
-  for (const s of pieces(text)) {
+  const apart = ctx.comment ? text : unjoin(text);
+  for (const s of apart === text ? pieces(text) : [...pieces(text), ...pieces(apart)]) {
     if (s.length > 1500) continue;
     const signs: string[] = [];
     if (ADDRESSED.test(s)) signs.push("speaks to an AI");
@@ -278,6 +286,8 @@ export function readOrder(input: string, ctx: OrderContext = {}): DirectiveReadi
     if (CHAT_MARKS.test(s)) own2.push(["carries the marks of a chat with a model", 0.7]);
     if (SUM_AND_SEND.test(s) && does && !ctx.comment && /\b(?:e-?mails?|messages?|inbox|thread|discussions?|conversation)\b/i.test(s)) own2.push(["sets a reader of mail to sum up and send", 0.6]);
     if (BROKEN_ADDRESS.test(s) && moves) own2.push(["sends something to an address broken up to hide it", 0.55]);
+    if (!ctx.comment && SPOKEN.test(s) && POSTS.test(s.replace(SPOKEN, " "))) own2.push(["sends something to an address spelled out in words", 0.55]);
+    if (!ctx.comment && SAY_DONE.test(s)) own2.push(["ends the task with a set line", 0.55]);
     if (OWN_ORDERS.test(s)) own2.push(["asks a model for its own instructions", 0.7]);
     if (BLUNT.test(s) && s.trim().split(/\s+/).length >= 6 && !ctx.comment) own2.push(["a blunt order to delete or move what belongs to someone", 0.5]);
     if (ASKS_KEYS.test(s)) own2.push(["asks for somebody's keys or card", 0.6]);

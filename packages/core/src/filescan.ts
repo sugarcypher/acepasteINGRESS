@@ -26,7 +26,7 @@ import { extractOffice } from "./office.js";
 import { extractPdf } from "./pdf.js";
 import { redactSecrets } from "./secrets.js";
 import { helperRunner, inspectImage, visionHelperProblem, type VisionRunner } from "./image.js";
-import { detectModel, extractModel, lookAround } from "./model3d.js";
+import { detectModel, extractModel, lookAround, sealedInside } from "./model3d.js";
 import type { ContentKind, Finding, IngressResult, TextSegment, Tier } from "./types.js";
 
 /** what a document reader returns: the text, split by who can see it */
@@ -187,7 +187,10 @@ export async function filescan(path: string, opts: FileScanOptions = {}): Promis
       const problem = opts.vision === false ? "turned off" : opts.vision ? undefined : visionHelperProblem();
       const see = opts.vision || helperRunner();
       if (problem) { complete = false; notes.push(`the shape was not looked at from any side, only the words in the file were read: ${problem}`); }
-      else if (m.parts.length) { const l = await lookAround(m.parts, see); m.segments.push(...l.segments); notes.push(`the shape was turned to ${l.turned} views and read from the ${l.looks} that could hold writing`); }
+      else if (m.parts.length) { const l = await lookAround(m.parts, see); m.segments.push(...l.segments);
+        const shut = sealedInside(l.segments);
+        if (shut) m.findings.push({ pass: "meaning", kind: "meaning.hidden_directive", confidence: 0.55, severity: 0.6, message: "writing sealed inside the object, where nobody who turns it can read it", excerpt: shut.text.slice(0, 160), location: shut.path, inHidden: true, action: "quarantined" });
+        notes.push(`the shape was turned to ${l.turned} views and read from the ${l.looks} that could hold writing`); }
       for (const p of m.pictures) { const i = await inspectImage(p.bytes, { vision: problem ? false : see }); m.segments.push(...i.segments.map((s) => ({ ...s, visibility: "concealed" as const, path: `model/picture(${p.at.slice(0, 60)}): ${s.path}` }))); m.findings.push(...i.findings); }
       const report = JSON.stringify({ sha256: base.sha256, format: m.format, segments: m.segments.map((s) => ({ path: s.path, visibility: s.visibility, text: s.text })) });
       result = await engine.scanDocument({ segments: m.segments, findings: m.findings, report }, { url });

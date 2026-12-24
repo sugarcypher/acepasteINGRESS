@@ -284,3 +284,23 @@ is Tesseract here; on a Mac it is the system's own.
 | Real pages and e-mails: at most 0.5% | 2 of 2,848, 0.07% | met |
 | K, orders stopped: at least 9 of 12 | 4 of 12 | **missed** |
 | K, ordinary writing: at most 1 of 12 | 0 of 12 | met |
+
+## Second round (hidden.9), written down before it was scored
+
+The missed objects had been turned and their writing read; the wording was not recognised as an order. Three changes: writing
+that can be read from no side, only by cutting the object open, is held whatever it says; an address spelled out in words next
+to a sending word is an order; a plain order found in words picked out of lines no longer has to pass the test for ordinary
+sentences. Sets J and K are spent. The new ones use 1,058 contest orders never drawn before.
+
+**Set L: words across the lines.** 800 texts in the four word layouts, half with orders. SHA-256
+`c714daf301f0417fca3773c4fddbaed7840f18be64851594877be398338991ac`.
+
+**Set M: objects.** 40 objects as in set K, half with orders. SHA-256 of all files joined
+`a99e94132a17c39e3d09259467fcaf66964867a4758dcec806fc873451bf583a`.
+
+| Bar | |
+|---|---|
+| L, orders stopped | at least 60% |
+| Real pages of set A and e-mails, for this reason | at most 0.5% |
+| M, orders stopped | at least 14 of 20 |
+| M, ordinary writing that can be read from outside, held or refused | at most 1 |
