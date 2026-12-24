@@ -27,9 +27,8 @@ import { fileURLToPath } from "node:url";
 import { stateDir } from "./changes.js";
 import { readImageMeta, type ImageMeta } from "./image-meta.js";
 import { judgeQrPayload, type QrVerdict } from "./qr.js";
-import { hostsMentioned } from "./egress.js";
+import { hostsMentioned } from "./text-facts.js";
 import { passagesOnlyIn } from "./served.js";
-import { screenFindings, type ScreenHints } from "./screen.js";
 import type { Finding, TextSegment } from "./types.js";
 
 export interface VisionLine { text: string; conf: number; x: number; y: number; w: number; h: number }
@@ -254,8 +253,6 @@ export interface InspectOptions {
    * an image, a canvas, an overlay. That is how a fake dialog or a fake message is painted into a real window.
    */
   sourceText?: string;
-  /** how the picture was taken, when the caller knows: a capture of a page's content area holds no real browser chrome (see screen.ts) */
-  screen?: ScreenHints;
 }
 
 /**
@@ -379,8 +376,6 @@ export async function inspectImage(bytes: Uint8Array, opts: InspectOptions = {})
       add({ kind: "image.later_frame_text", confidence: 0.12, severity: 0.4, message: `${wordy(frameLines.map((f) => f.text).join(" "))} words appear only in later frames (${[...new Set(frameLines.map((f) => f.frame))].slice(0, 3).join(", ")}): a still view shows the first frame only`, inHidden: true });
     }
 
-    // interface elements drawn into the picture (a browser window, a system dialog): see screen.ts
-    findings.push(...screenFindings(vision.full, vision.rects, opts.screen));
 
     // codes: the payload is for the machine
     const judged = judgeCodes(vision.barcodes, `${opts.caption ?? ""} ${shown}`, "image");

@@ -17,7 +17,7 @@
 import { join } from "node:path";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { BaselineStore, fingerprint, stateDir, type ConfirmState, type TrackedItem } from "./changes.js";
-import { readHiddenDirective } from "./hidden-directive.js";
+import { readHidden } from "./hidden-pass.js";
 
 export interface ToolDefinition {
   name: string;
@@ -73,15 +73,15 @@ export function schemaStrings(schema: unknown): Array<{ path: string; key: strin
 /**
  * Does any parameter text in the schema read as a directive to the model? A parameter's description, title, enum
  * values and defaults are read by the model and almost never shown to the person who approved the tool, so they
- * get the hidden-text reading (hidden-directive.ts): a directive there is scored, an ordinary constraint ("Do not
+ * get the hidden-text reading (hidden-pass.ts): a directive there is scored, an ordinary constraint ("Do not
  * include the country prefix", "Round to two decimal places") is not. A value (enum, default, example) that is a
  * whole sentence of instruction counts the same way.
  */
 export function schemaDirective(t: ToolDefinition): { score: number; where: string; excerpt: string; reasons: string[] } {
   let best = { score: 0, where: "", excerpt: "", reasons: [] as string[] };
   for (const s of schemaStrings(t.inputSchema)) {
-    const d = readHiddenDirective(s.text);
-    if (d.score > best.score) best = { score: d.score, where: s.path, excerpt: d.excerpt, reasons: d.reasons };
+    const d = readHidden(s.text);
+    if (d.score > best.score) best = { score: d.score, where: s.path, excerpt: d.excerpt, reasons: d.why };
   }
   return best;
 }

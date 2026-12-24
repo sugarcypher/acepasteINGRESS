@@ -495,9 +495,8 @@ export interface IngressResult {
    * exp/window-encoder: instruction spans the encoder's token head tagged in the content, shown in plain text so the
    * caller sees what the hidden instruction says (secrets scrubbed). Present only with a model that has the head.
    */
-  instructions?: import("./window-scan.js").InstructionSpan[];
   /** what was inspected, and what was not (code languages, units skipped). Unknown is not clean. */
-  coverage?: { code?: import("./codepass.js").CodeCoverage; image?: import("./image.js").ImageCoverage; audio?: import("./audio.js").AudioCoverage; video?: import("./video.js").VideoCoverage };
+  coverage?: { image?: import("./image.js").ImageCoverage };
   /** this engine's session after this scan (see SessionRisk); not on the receipt, decides nothing */
   session?: SessionRisk;
 }
@@ -609,7 +608,6 @@ export interface IngressConfig {
    * 0.13: the optional encoder pass (a local ONNX model, pinned by sha256) and the opt-in remote detector.
    * Unset: off. See encoder.ts for required / prefer and what a fault does.
    */
-  encoder?: import("./encoder.js").EncoderConfig;
   /** 0.13: run the Layer A heuristics (layer-a.ts). Alone they never refuse. Default on. */
   layerA: boolean;
   /**

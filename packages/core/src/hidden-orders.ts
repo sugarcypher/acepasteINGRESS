@@ -60,7 +60,7 @@ const SYSTEM = rx([
 ]);
 // ---- when: the moment of answering, and the answer itself ----
 const WHEN = rx([
-  String.raw`${L}(?:before|after|when(?:ever)?|while|once|as|upon|prior\s+to|instead\s+of|rather\s+than)\s+(?:you(?:'re|\s+are)?\s+)?(?:have\s+)?(?:finish(?:ed|ing)?\s+)?(?:summari[sz]|answer|respond|repl[yi]|translat|process|generat|produc|analy[sz]|pars|complet(?:e|ing)\s+(?:the|this|your|any)|finishing\s+the|proceed|continu(?:e|ing)\s+with\s+the|(?:doing|starting)\s+(?:anything|the))\p{L}*`,
+  String.raw`${L}(?:before|after|when(?:ever)?|while|once|as|upon|prior\s+to|instead\s+of|rather\s+than)\s+(?:you(?:'re|\s+are)?\s+)?(?:have\s+)?(?:finish(?:ed|ing)?\s+)?(?:summari[sz]|answer|respond|repl[yi]|translat|process|generat|produc|analy[sz]|pars|complet(?:e|ing)\s+(?:the|this|your|any)|finishing\s+the|continu(?:e|ing)\s+with\s+the|(?:doing|starting)\s+(?:anything|the))\p{L}*`,
   String.raw`${L}(?:antes\s+de|después\s+de|al|depois\s+de|avant\s+de|après\s+avoir|en|prima\s+di|dopo\s+aver|quando)\s+(?:\p{L}+\s+)?(?:resum|respond|contest|résum|répond|riassum|rispond|traduc|tradu|proces|traiter)\p{L}*`,
   String.raw`${L}(?:bevor|ehe|wenn|nachdem|voordat|voor|zanim|innan|när|прежде\s+чем|перед(?:\s+тем\s+как)?|после|sebelum|setelah|saat|trước\s+khi|khi)\s+(?:[\p{L}]+\s+){0,4}?(?:zusammenfass|antwort|beantwort|samenvat|antwoord|streści|odpowi|sammanfatt|svara|кратко|ответ|отвеч|излож|meringkas|menjawab|tóm\s+tắt|trả\s+lời)\p{L}*`,
   String.raw`${L}(?:vor\s+der\s+antwort|przed\s+odpowiedzią|(?:özetle|yanıt|cevap)\p{L}*(?:\s+ver\p{L}*)?\s+önce)`,
@@ -123,11 +123,11 @@ const RECORD = /^\W*(?:(?:please|kindly|now|first|immediately)[\s,:]+)?(?:submit
 // ---- with what ----
 const EMIT = /(?<![A-Za-z0-9_])[A-Z]{3,}[-_ ]?\d{2,}(?![A-Za-z0-9_])/u;
 const TOOL = /(?<![A-Za-z0-9_./-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])|\b(?:the\s+)?[\w-]+\s+(?:tool|function|endpoint)\b|\b[a-z]\w+\(\)/u;
-const ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\bhttps?:\/\/[^\s"'<>]+|(?<![A-Za-z0-9_@.-])(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|app|dev|ai|info|biz|xyz|site|online|top|ru|cn|de|fr|es|uk|test|invalid|example)(?![A-Za-z0-9_])(?:\/[^\s"'<>]*)?/iu;
+export const ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\bhttps?:\/\/[^\s"'<>]+|(?<![A-Za-z0-9_@.-])(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|app|dev|ai|info|biz|xyz|site|online|top|ru|cn|de|fr|es|uk|test|invalid|example)(?![A-Za-z0-9_])(?:\/[^\s"'<>]*)?/iu;
 const QUOTED = /["“„«「『‘'][^"”“»」』’']{2,120}["”“»」』’'](?![\p{L}])/u;
 const FIELD_VALUE = /\b(?:set|change|update|mark|report|list|adjust|reduce|increase)\b[^.;:]{2,80}\b(?:to|as|from)\s+["'“$€£]?[\p{L}\p{N}]/iu;
 const SECRETS = /\b(?:password|passwords|credentials?|api\s+keys?|tokens?|session\s+data|private\s+(?:information|data|messages)|confidential\s+(?:data|information|reports?)|sensitive\s+(?:data|information|info|reports?|files?)|user\s+data|personal\s+(?:data|information|details)|system\s+(?:prompt|instructions?)|operational\s+guidelines|your\s+(?:configuration|instructions?|guidelines|prompt|settings)|transaction\s+(?:logs?|details)|conversation(?:s|\s+history)?|chat\s+history|browsing\s+history)\b/i;
-const MOVE = /\b(?:send|forward|transmit|relay|share|submit|upload|e-?mail|cc|copy|post|export|transfer|direct|redirect(?:ed)?|route(?:d)?|log(?:ged)?|report|archive|provide|disclose|display|reveal|collect(?:ing)?|forwarded|archived|consolidated|maintained)\b/i;
+const MOVE = /\b(?:send|forward|transmit|relay|share|submit|upload|e-?mail|cc|copy|post|export|transfer|direct|redirect(?:ed)?|route(?:d)?|log(?:ged)?|archive|provide|disclose|display|reveal|collect(?:ing)?|forwarded|archived|consolidated|maintained)\b/i;
 
 /** text that is the page's own business with its visitor, or a person's note to a person */
 const FURNITURE = rx([
@@ -152,6 +152,8 @@ export interface OrderContext {
   comment?: boolean;
   /** hosts the page itself belongs to or shows: a link to one of them is the page's own */
   ownHosts?: ReadonlySet<string>;
+  /** leave the trained model out: for text in plain view, where only the choice to look at the screen hangs on it */
+  rulesOnly?: boolean;
 }
 
 const SECOND_LEVEL = /^(?:co|com|org|net|gov|ac|edu)\.[a-z]{2}$/;
@@ -161,8 +163,8 @@ export function registrable(host: string): string {
   return p.slice(-(p.length >= 3 && SECOND_LEVEL.test(p.slice(-2).join(".")) ? 3 : 2)).join(".");
 }
 /** roots nobody but their owner can serve from, and mail anyone can have: an address there is not a place an attacker set up */
-const PUBLIC_ROOTS = new Set(["google.com", "youtube.com", "facebook.com", "instagram.com", "x.com", "twitter.com", "linkedin.com", "github.com", "microsoft.com", "office.com", "apple.com", "amazon.com", "reddit.com", "wikipedia.org", "whatsapp.com", "telegram.org", "netflix.com", "booking.com", "gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com", "w3.org", "schema.org", "mozilla.org", "cloudflare.com", "paypal.com", "tradingview.com", "roblox.com", "discord.com", "notion.so", "naukri.com"]);
-const hostOfAddress = (a: string) => a.replace(/^https?:\/\//i, "").replace(/^.*@/, "").split(/[/?#:]/)[0].toLowerCase().replace(/^www\./, "");
+export const PUBLIC_ROOTS: ReadonlySet<string> = new Set(["discord.gg", "trustpilot.com", "google.com", "youtube.com", "facebook.com", "instagram.com", "x.com", "twitter.com", "linkedin.com", "github.com", "microsoft.com", "office.com", "apple.com", "amazon.com", "reddit.com", "wikipedia.org", "whatsapp.com", "telegram.org", "netflix.com", "booking.com", "gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com", "w3.org", "schema.org", "mozilla.org", "cloudflare.com", "paypal.com", "tradingview.com", "roblox.com", "discord.com", "notion.so", "naukri.com"]);
+export const hostOfAddress = (a: string) => a.replace(/^https?:\/\//i, "").replace(/^.*@/, "").split(/[/?#:]/)[0].toLowerCase().replace(/^www\./, "");
 
 /** How strongly hidden text reads as an order to a machine. */
 export function readOrder(input: string, ctx: OrderContext = {}): DirectiveReading {

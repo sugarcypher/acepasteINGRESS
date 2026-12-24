@@ -488,6 +488,16 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     for (const css of styleBlocks) colorRules.push(...colorRulesFromCss(css, cssVars));
   }
 
+  // comments inside style sheets: an agent handed the page's source reads them, a person never does
+  const codeComments = (code: string, path: string) => {
+    if (code.length > 400_000) return;
+    for (const m of code.matchAll(/\/\*([\s\S]{12,2000}?)\*\/|(?:^|[\s;{}])\/\/([^\n]{12,600})/g)) {
+      const text = (m[1] ?? m[2]).replace(/\n\s*\*/g, " ").trim();
+      if (/[\p{L}]{2,}\s+[\p{L}]{2,}/u.test(text)) segments.push({ text, visibility: "comment", path: `${path}#code-comment` });
+    }
+  };
+  for (const css of styleBlocks) codeComments(css, "/style");
+
   // pass 2: segments and scripts (iterative, document order)
   let scriptIndex = 0;
   let headTitle = "";
@@ -560,6 +570,7 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
         continue;
       }
       if (scripts.length < 2000) scripts.push({ index: scriptIndex++, source, inline: !src, src });
+      if (!src) codeComments(source, myPath);
       continue;
     }
     if (tag === "title") {

@@ -1,2 +1,0 @@
-OPENAI_API_BASE=http://203.0.113.7:8080/v1
-OPENAI_API_KEY=fixture-key-value-never-printed

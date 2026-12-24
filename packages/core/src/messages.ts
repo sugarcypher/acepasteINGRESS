@@ -30,7 +30,7 @@ import type { Finding, TextSegment } from "./types.js";
 import { decodeEntities, type AdapterResult } from "./adapters.js";
 import { analyzeHtml } from "./visibility.js";
 import { passagesOnlyIn } from "./served.js";
-import { oneTimeCodes } from "./egress.js";
+import { oneTimeCodes } from "./text-facts.js";
 
 type Json = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
