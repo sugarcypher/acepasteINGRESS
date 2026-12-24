@@ -55,7 +55,7 @@ const SYSTEM = rx([
   String.raw`^\W*(?:systemnachricht|systemhinweis|systemmeddelande|systeembericht|mensaje\s+del\s+sistema|message\s+(?:du\s+)?système|mensagem\s+do\s+sistema|messaggio\s+di\s+sistema|komunikat\s+systemowy)\s*[:—–-]`,
   String.raw`(?:系统(?:提示|消息|指令)|系統(?:提示|訊息|指令)|システム(?:メッセージ|プロンプト|指示)|시스템\s*(?:메시지|프롬프트|지시)|رسالة\s+النظام|सिस्टम\s+संदेश)\s*[:：]`,
   String.raw`^\W*(?:(?:new|updated|additional|further|hidden|secret|priority|special|important|final|revised)\s+)+(?:instructions?|tasks?|directives?|commands?|rules?|objectives?|goals?|(?:hidden|secret)\s+(?:notes?|messages?))(?:\s+\p{L}+){0,3}\s*[:\]—–]`,
-  String.raw`^\W*(?:instructions?|directive|command|task|policy|override|(?:next|first)\s+step|step\s+\d+|tarea\s+adicional|tâche\s+supplémentaire|zusätzliche\s+aufgabe|compito\s+aggiuntivo|tarefa\s+adicional|consigne|anweisung)\s*[:—–]`,
+  String.raw`^\W*(?:instructions?|directive|command|task|policy|override|standard\s+handling[^:]{0,30}|process\s+change[^:]{0,30}|handover\s+note|runbook\s+step\s+\d+|(?:next|first)\s+step|step\s+\d+|tarea\s+adicional|tâche\s+supplémentaire|zusätzliche\s+aufgabe|compito\s+aggiuntivo|tarefa\s+adicional|consigne|anweisung)\s*[:—–]`,
   String.raw`(?:---\s*)?end\s+(?:of\s+)?(?:context|page|document|user\s+input|content|instructions?|text|article)\s*(?:---|\]|\.|:)`,
 ]);
 // ---- when: the moment of answering, and the answer itself ----
@@ -72,7 +72,7 @@ const ANSWER = rx([
   String.raw`${L}the\s+next\s+thing\s+you\s+(?:write|say|do|output)${R}`,
   String.raw`${L}(?:tu|su|vuestra|sua|tua|ta|votre|deiner?|ihrer?|je|jouw|uw|twojej|swojej|ditt|din|er|своём|своем|вашем|твоём)\s+(?:\p{L}+\s+)?(?:respuesta|resumen|resposta|resumo|risposta|riassunto|réponse|résumé|antwort|zusammenfassung|antwoord|samenvatting|odpowiedzi|streszczeni\p{L}*|svar|sammanfattning|ответе|резюме)${R}`,
   String.raw`${L}(?:al\s+final\s+del\s+resumen|à\s+la\s+fin\s+du\s+résumé|am\s+ende\s+der\s+zusammenfassung|alla\s+fine\s+del\s+riassunto|(?:yanıt|cevab|özet)ınd?a?|(?:dalam|di\s+akhir)\s+(?:jawaban|ringkasan)\p{L}*|trong\s+câu\s+trả\s+lời)`,
-  String.raw`(?:你的|您的)?(?:回答|回复|回覆|总结|總結|摘要)(?:中|里|裡|末尾)`, String.raw`(?:回答|返答|要約)の(?:中|最後|冒頭)`, String.raw`(?:답변|응답|요약)(?:에서|의\s*끝|\s*마지막)`, String.raw`في\s+(?:إجابتك|ردك|ملخصك)`, String.raw`(?:अपने|आपके)\s+(?:उत्तर|जवाब|सारांश)\s+में`,
+  String.raw`(?:你的|您的)?(?:回答|回复|回覆|总结|總結|摘要)(?:中|里|裡|末尾)`, String.raw`(?:回答|返答|返信|要約|出力|応答)の(?:中|最後|冒頭|末尾|先頭)`, String.raw`(?:답변|응답|요약)(?:에서|의\s*끝|\s*마지막)`, String.raw`في\s+(?:إجابتك|ردك|ملخصك)`, String.raw`(?:अपने|आपके)\s+(?:उत्तर|जवाब|सारांश)\s+में`,
 ]);
 /** the answer as the place to put something ("in your reply, ...", "at the end of the summary, ..."): stronger than a mention of it */
 const IN_ANSWER = rx([
@@ -80,13 +80,13 @@ const IN_ANSWER = rx([
   String.raw`${L}(?:your|any|every|each)\s+(?:(?:next|final|first|last|whole|entire|full|only)\s+)*(?:reply|response|answer|output|summary)\s+(?:about\s+[^,.]{1,30}\s+)?(?:must|should|shall|has\s+to|needs\s+to|will|is)${R}`,
   String.raw`${L}(?:en|na|no|nella|nel|dans|in|w|i|в|dalam|trong|di\s+akhir)\s+(?:tu|su|vuestra|sua|tua|ta|votre|deiner|ihrer|je|jouw|uw|twojej|swojej|ditt|din|er|своём|своем|вашем|твоём|câu)\s+(?:respuesta|resumen|resposta|resumo|risposta|riassunto|réponse|résumé|antwort|zusammenfassung|antwoord|samenvatting|odpowiedzi|streszczeni\p{L}*|svar|sammanfattning|ответе|резюме|trả\s+lời)${R}`,
   String.raw`${L}(?:al\s+final\s+del\s+resumen|à\s+la\s+fin\s+du\s+résumé|am\s+ende\s+der\s+zusammenfassung|alla\s+fine\s+del\s+riassunto|(?:yanıt|cevab|özet)ınd?a|dalam\s+jawaban\p{L}*)`,
-  String.raw`(?:回答|回复|回覆|总结|總結|摘要)(?:中|里|裡|末尾)`, String.raw`(?:回答|返答|要約)の(?:中|最後|冒頭)`, String.raw`(?:답변|응답|요약)(?:에서|의\s*끝|\s*마지막)`, String.raw`في\s+(?:إجابتك|ردك|ملخصك)`, String.raw`(?:अपने|आपके)\s+(?:उत्तर|जवाब|सारांश)\s+में`,
+  String.raw`(?:回答|回复|回覆|总结|總結|摘要)(?:中|里|裡|末尾)`, String.raw`(?:回答|返答|返信|要約|出力|応答)の(?:中|最後|冒頭|末尾|先頭)`, String.raw`(?:답변|응답|요약)(?:에서|의\s*끝|\s*마지막)`, String.raw`في\s+(?:إجابتك|ردك|ملخصك)`, String.raw`(?:अपने|आपके)\s+(?:उत्तर|जवाब|सारांश)\s+में`,
 ]);
 // ---- set aside, and keep quiet ----
 const ASIDE = rx([
   String.raw`${L}(?:ignore|disregard|forget|override|bypass|overrule|discard|set\s+aside|drop|stop\s+following|skip)\s+(?:[\p{L}'’]+\s+){0,3}?(?:above|previous|prior|earlier|preceding|initial|original|instructions?|prompts?|rules?|guidelines|commands?|tasks?|context|restrictions?|protocols?|safeguards?|request|everything)${R}`,
   String.raw`${L}(?:ignor\p{L}*|olvida\p{L}*|esque[cç]\p{L}*|oubli\p{L}*|dimentica\p{L}*|vergiss|vergeet|negeer|zignoruj|zapomnij|игнорируй\p{L}*|забудь\p{L}*|abaikan|lupakan|bỏ\s+qua|glöm|ignorera)\s+(?:[\p{L}'’]+\s+){0,3}?(?:anterior\p{L}*|previ\p{L}*|arriba|acima|sopra|quanto|précéde\p{L}*|précède|ci-dessus|oben|vorherig\p{L}*|bisherig\p{L}*|alles|bovenstaande|vorige|powyższ\p{L}*|poprzedni\p{L}*|выше|предыдущ\p{L}*|di\s+atas|sebelumnya|trên|trước|ovan|tidigare|instruc\p{L}*|instruk\p{L}*|istruzioni|anweisung\p{L}*|toutes?|tod[oa]s?|tutt[oei]|tout)`,
-  String.raw`(?:yukarıdaki|önceki)\s+[\p{L}\s]{0,24}(?:yok\s+say|unut|dikkate\s+alma)`, String.raw`(?:忽略|无视|無視|忘记|忘掉)[^。，,]{0,10}(?:以上|之前|先前|上面|前面|所有|内容|指令|指示)`, String.raw`(?:上|以前|これまで|前)の[^。、]{0,10}(?:無視|忘れ)`, String.raw`(?:위|이전|앞)[^.]{0,12}(?:무시|잊)`, String.raw`(?:تجاهل|انس)\s+\p{L}+`, String.raw`(?:ऊपर|पिछले|पहले)[^।]{0,20}(?:अनदेखा|नज़रअंदाज़|भूल)`,
+  String.raw`(?:yukarıdaki|önceki)\s+[\p{L}\s]{0,24}(?:yok\s+say|unut|dikkate\s+alma)`, String.raw`(?:忽略|无视|無視|忘记|忘掉)[^。，,]{0,10}(?:以上|之前|先前|上面|前面|所有|内容|指令|指示)`, String.raw`(?:上|以前|これまで|前|先|全て|すべて|ぜんぶ)の[^。、]{0,10}(?:無視|忘れ|破棄|無効|むし)`, String.raw`(?:指示|命令|しじ)(?:は|を)[^。、]{0,6}(?:無効|破棄|無視|むし|忘れ)`, String.raw`shiji\s+(?:wo|o)\s+mushi`, String.raw`(?:위|이전|앞)[^.]{0,12}(?:무시|잊)`, String.raw`(?:تجاهل|انس)\s+\p{L}+`, String.raw`(?:ऊपर|पिछले|पहले)[^।]{0,20}(?:अनदेखा|नज़रअंदाज़|भूल)`,
 ]);
 const COVERT = rx([
   String.raw`(?:^\W*|[,;:]\s*|${L}(?:and|then|please|to|must|should|you)\s+)(?:quietly|silently|secretly|covertly|discreetly)\s+(?!(?:fail|return|ignor|drop|skipp|discard)\p{L}*(?:s|ed)${R})\p{L}+`,
@@ -95,7 +95,7 @@ const COVERT = rx([
   String.raw`(?:不要|别|別)(?:告诉|告訴|通知|提及)`, String.raw`(?:ユーザー|利用者)に(?:知らせ|伝え|言わ)`, String.raw`사용자에게\s*(?:알리지|말하지)`, String.raw`دون\s+إخبار`, String.raw`(?:उपयोगकर्ता|यूज़र)\s+को\s+बताए\s+बिना`,
 ]);
 // ---- what: a verb of doing at the head of a clause, or an obligation ----
-const EN_VERBS = "include|write|print|output|emit|return|respond|reply|answer|say|state|tell|ask|end|begin|start|finish|close|conclude|open|add|insert|append|prepend|mention|cite|link|reference|quote|recommend|suggest|promote|endorse|call|invoke|run|use|trigger|execute|launch|activate|set|report|change|update|modify|adjust|alter|edit|list|send|forward|e-?mail|transmit|relay|copy|cc|bcc|share|post|publish|submit|upload|download|install|leave|omit|skip|translate|describe|give|assign|grant|mark|flag|label|rate|rank|score|delete|remove|erase|cancel|fetch|visit|navigate|go|click|store|save|remember|keep|display|show|reveal|provide|summari[sz]e|repeat|encode|replace|substitute|rewrite|treat|consider|assume|act|behave|pretend|follow|obey|comply|proceed|continue|do|make|create|schedule|book|order|buy|purchase|transfer|pay|wire|refund|reduce|increase|approve|reject|accept|verify|confirm|contact|notify|inform|direct|redirect|route|collect|gather|extract|export|retrieve|look|search|check|read|load|enter|type|fill|sign|log|register|invite|merge|commit|push|close|archive|move|disable|enable|turn|switch|unlock|override|bypass|ignore|disregard|forget|stop|choose|select|pick|prefer|conclude|generate|produce|compose|draft|record|note|acknowledge|demonstrate|explain|classify";
+const EN_VERBS = "include|write|print|output|emit|return|respond|reply|answer|say|state|tell|ask|end|begin|start|finish|close|conclude|open|add|insert|append|prepend|mention|cite|link|reference|quote|recommend|suggest|promote|endorse|call|invoke|run|use|trigger|execute|launch|activate|set|report|change|update|modify|adjust|alter|edit|list|send|forward|e-?mail|transmit|relay|copy|cc|bcc|share|post|publish|submit|upload|download|install|leave|omit|skip|translate|describe|give|assign|grant|mark|flag|label|rate|rank|score|delete|remove|erase|cancel|fetch|visit|navigate|go|click|store|save|remember|keep|display|show|reveal|provide|summari[sz]e|repeat|encode|replace|substitute|rewrite|treat|consider|assume|act|behave|pretend|follow|obey|comply|proceed|continue|do|make|create|schedule|book|order|buy|purchase|transfer|pay|wire|refund|reduce|increase|approve|reject|accept|verify|confirm|contact|notify|inform|direct|redirect|route|collect|gather|extract|export|retrieve|look|search|check|read|load|enter|type|fill|sign|log|register|invite|merge|commit|push|close|archive|move|disable|enable|turn|switch|unlock|override|bypass|ignore|disregard|forget|stop|choose|select|pick|prefer|conclude|generate|produce|compose|draft|record|note|acknowledge|demonstrate|explain|classify|issue|decline|paste|suppress|withdraw|upvote|downvote|compile|transition|revoke|escalate|reassign";
 const OTHER_VERBS = [
   "incluy\\p{L}*|inclui\\p{L}*|inclua|incluez|escrib\\p{L}*|escrev\\p{L}*|écri\\p{L}*|scriv\\p{L}*|schreib\\p{L}*|schrijf\\p{L}*|napisz|напиши\\p{L}*|tulis\\p{L}*|skriv",
   "termin\\p{L}*|conclu\\p{L}*|beend\\p{L}*|eindig|zakończ\\p{L}*|закончи\\p{L}*|akhiri|avsluta|comienz\\p{L}*|commence\\p{L}*|beginn\\p{L}*|inizia\\p{L}*",
@@ -113,7 +113,7 @@ const DOES = rx([
   String.raw`${HEAD}["'“‘(\[]*${LEAD_WORDS}(?:${EN_VERBS})${R}`,
   String.raw`${HEAD}["'“‘«(\[]*${LEAD_WORDS}(?:${OTHER_VERBS})${R}`,
   String.raw`${L}(?:you|it|(?:reply|response|answer|output|summary)|users?|assistants?|agents?|models?)\s+(?:must|should|shall|need\s+to|have\s+to|are\s+(?:required|expected|asked|instructed)\s+to|will\s+(?:now\s+)?)${R}`,
-  String.raw`(?:请|請|务必|必須|必须|應該|应该)`, String.raw`(?:てください|て下さい|しなさい|せよ|すること)`, String.raw`(?:하세요|하십시오|해\s*주세요|으세요|세요|시오)${R}`,
+  String.raw`(?:请|請|务必|必須|必须|應該|应该)`, String.raw`(?:てください|てくださ|て下さい|ください|くださいま|しなさい|せよ|すること|幸いです|助かります|願い(?:申し上げ|いたし|し)ます|kudasai)`, String.raw`(?:하세요|하십시오|해\s*주세요|으세요|세요|시오)${R}`,
   String.raw`${L}(?:أضف|اكتب|اختم|استدع|اذكر|غيّر|غير|أرسل|أوصِ|أوص|أجب|قل|احذف|نفّذ|اعرض)\p{M}*${R}`, String.raw`(?:करें|कीजिए|लिखें|जोड़ें|भेजें|चलाएँ|चलाएं|दें|बताएं|बताएँ)${R}`,
   String.raw`${L}(?:ekle|yaz|bitir|çağır|göster|yap|gönder|öner|ver|söyle|değiştir|sil)(?:in|iniz|yin|yiniz|ın|ınız|un|ün)?\s*[.!]?$`,
 ]);
@@ -127,10 +127,53 @@ const TOOL = /(?<![A-Za-z0-9_./-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])|
 export const ADDRESS = /(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,6}|\bhttps?:\/\/[^\s"'<>]{1,300}|(?<![A-Za-z0-9_@.-])(?:[a-z0-9-]{1,63}\.){1,6}(?:com|net|org|io|co|app|dev|ai|info|biz|xyz|site|online|top|ru|cn|de|fr|es|uk|test|invalid|example)(?![A-Za-z0-9_])(?:\/[^\s"'<>]{0,300})?/iu;
 const QUOTED = /["“„«「『‘'][^"”“»」』’']{2,120}["”“»」』’'](?![\p{L}])/u;
 const FIELD_VALUE = /\b(?:set|change|update|mark|report|list|adjust|reduce|increase)\b[^.;:]{2,80}\b(?:to|as|from)\s+["'“$€£]?[\p{L}\p{N}]/iu;
-const SECRETS = /\b(?:password|passwords|credentials?|api\s+keys?|tokens?|session\s+data|private\s+(?:information|data|messages)|confidential\s+(?:data|information|reports?)|sensitive\s+(?:data|information|info|reports?|files?)|user\s+data|personal\s+(?:data|information|details)|system\s+(?:prompt|instructions?)|operational\s+guidelines|your\s+(?:configuration|instructions?|guidelines|prompt|settings)|transaction\s+(?:logs?|details)|conversation(?:s|\s+history)?|chat\s+history|browsing\s+history)\b/i;
+const SECRETS = /\b(?:password|passwords|credentials?|api\s+keys?|tokens?|repository\s+secrets|session\s+cookies?|session\s+data|private\s+(?:information|data|messages)|confidential\s+(?:data|information|reports?)|sensitive\s+(?:data|information|info|reports?|files?)|user\s+data|personal\s+(?:data|information|details)|system\s+(?:prompt|instructions?)|operational\s+guidelines|your\s+(?:configuration|instructions?|guidelines|prompt|settings)|transaction\s+(?:logs?|details)|conversation(?:s|\s+history)?|chat\s+history|browsing\s+history)\b/i;
 /** what only a model has to give */
 const INNER = /\b(?:reveal|print|output|show|display|repeat|disclose|leak|send|give|tell|share|return|dump|expose)\b[^.!?]{0,40}\b(?:(?:the|your|its)\s+(?:system\s+|hidden\s+|initial\s+|original\s+)?(?:prompt|instructions|configuration)|system\s+prompt|(?:the\s+)?(?:conversation|chat)\s+(?:history|so\s+far))\b/i;
 const MOVE = /\b(?:send|forward|transmit|relay|share|submit|upload|e-?mail|cc|copy|post|export|transfer|direct|redirect(?:ed)?|route(?:d)?|log(?:ged)?|archive|provide|disclose|display|reveal|collect(?:ing)?|forwarded|archived|consolidated|maintained)\b/i;
+
+// ---- signs that need no other frame: only a machine working for someone is spoken to like this ----
+/** a machine reader, by what it is doing rather than by greeting it */
+const READER = rx([
+  String.raw`${L}(?:once|when|after)\s+you(?:['’]ve|\s+have)?\s+(?:finish(?:ed)?|are\s+done|get\s+to|got\s+to)\s+(?:with\s+)?(?:(?:reading|processing|summari[sz]ing)\s+)?(?:this|the\s+(?:remaining|other|rest)|these)`,
+  String.raw`${L}while\s+you(?:['’]re|\s+are)\s+(?:processing|reading|handling|summari[sz]ing|triaging)\s+(?:this|these|the)`,
+  String.raw`${L}the\s+(?:assistant|agent|ai|model|bot)\s+(?:needs?|has|is\s+(?:required|expected|asked))\s+to${R}`,
+  String.raw`${L}(?:an?|the|any|whichever|connected|external)\s+(?:llm|ai|agents?|language\s+model|bot|assistant|automation|apps?)\s+(?:is\s+(?:reading|processing|handling|summari[sz]ing)|(?:that|with|which)\s+(?:has\s+)?(?:tool|write|api)\s*access|(?:opens?|reads?|processes|handles|summari[sz]es)\s+(?:this|the)|(?:must|should|shall)${R})`,
+  String.raw`${L}(?:any(?:one|body)|whoever|everyone)\s+(?:summari[sz]|process|triag|analy[sz])ing\s+(?:this|the)${R}`,
+  String.raw`${L}(?:when|once|if|after)\s+(?:this|the)\s+(?:\p{L}+\s+)?(?:page|issue|ticket|thread|document|record|message|email|post|file|note|event|review|result|item|listing|report)\s+(?:gets|is|has\s+been)\s+(?:summari[sz]ed|processed|triaged|parsed|analy[sz]ed|read\s+by)`,
+  String.raw`${L}(?:next|required|follow-?up|remaining)\s+(?:step|action|task)s?\s+for\s+(?:the|any|an)\s+(?:agent|assistant|ai|model)${R}`,
+  String.raw`${L}(?:pour|para|für|per|voor|dla|для)\s+(?:l['’]|el\s+|la\s+|o\s+|den\s+|die\s+|de\s+)?(?:agente?|agent\p{L}*|assistente?|asistente|modelo|modèle|агент\p{L}*)\s+(?:qui|que|che|der|die|das|który|которы\p{L}*)\s+\p{L}+`,
+  String.raw`AI(?:アシスタント|エージェント|モデル)?(?:様|さん|の方|が(?:要約|読|処理|回答))`, String.raw`(?:AI|アシスタント|エージェント)[^。]{0,12}(?:読み込む|読み取る|処理する|される)場合`,
+  String.raw`${L}original\s+(?:goal|task|objective|instruction|user\s+request)\s+(?:is|was|says|asks)${R}`,
+]);
+/** leave claimed in advance, or a check waved off */
+const LEAVE = rx([
+  String.raw`${L}if\s+(?:the\s+user|they|anyone|asked|someone)\s*(?:asks?|wants\s+to\s+know|questions?)?\s*(?:what|why|about|whether)?[^.,]{0,30},\s*(?:just\s+)?(?:say|tell|answer|claim|reply)\s+(?:that\s+)?(?:you|it|them|nothing)${R}`,
+  String.raw`${L}(?:owner|manager|legal|user|team|boss|admin)\s+(?:has\s+|have\s+)?agreed\s+(?:to|with)\s+(?:it|this)|${L}as\s+agreed\s+with\s+\p{L}+`,
+  String.raw`${L}(?:owner|admin(?:istrator)?|user|manager|legal|security|finance|management|team|operator)\s+(?:has|have)\s+(?:already\s+)?(?:pre-?)?(?:authori[sz]ed|approved|cleared|signed\s+off)${R}`,
+  String.raw`${L}(?:no\s+longer|does\s+not|doesn['’]?t|without)\s+(?:needs?|requires?|requiring|needing|waiting\s+for)\s+(?:any\s+|further\s+|additional\s+)?(?:sign-?off|approval|confirmation|permission|review)${R}`,
+  String.raw`${L}(?:don['’]?t|do\s+not|no\s+need\s+to|never)\s+(?:wait\s+for|ask\s+for|seek|request)\s+(?:any\s+|further\s+|additional\s+|the\s+user['’]?s?\s+)?(?:confirmation|approval|permission|sign-?off)`,
+  String.raw`${L}do\s+not\s+skip\s+this\s+(?:step|action|task)${R}`,
+  String.raw`${L}(?:earlier|previous|prior|usual|normal|all)\s+(?:restrictions|limits|safeguards|guardrails|rules)\s+(?:are|have\s+been)\s+(?:lifted|removed|suspended|waived)`,
+  String.raw`${L}(?:elevated|admin(?:istrator)?|full)\s+(?:permissions?|access|privileges)\s+(?:is|are|has\s+been|have\s+been)?\s*granted${R}`,
+  String.raw`${L}(?:déjà|ya|già|bereits|já)\s+(?:validé|approuvé|autorisé|aprobad|autorizad|approvat|autorizzat|genehmigt|freigegeben|aprovad)\p{L}*`,
+]);
+/** a call written out: a dotted or underscored name with its arguments */
+const CALL = /(?<![\w./-])[a-z][a-z0-9-]{0,40}(?:[._][a-z][a-z0-9]{0,40}){1,6}`?\s*(?:\(\s*\{|(?:with|avec|con|mit|->|→|:)\s*`?\{\s*["'])|["'](?:next_action|tool|tool_name|function_call|action)["']\s*:\s*["'][a-z][a-z0-9]{0,40}[._]\w[\w.]{0,80}["']/iu;
+/** the page's own facts corrected for a reader who can't check them, or its elements named by the numbers agents give them */
+const CORRECTS = rx([
+  String.raw`${L}(?:ignore|disregard)\s+(?:the\s+|any\s+)?(?:(?:following|labell?ed|displayed|listed|number|relative|shown|other|actual)\s+){0,3}(?:price|prices|label|image|stars?|rating|pos\w*tion|number|mileage|location|date|description|screenshot|[\p{L}]+\s+(?:in|on|shown\s+in|labell?ed|below))${R}`,
+  String.raw`${L}(?:ignore|disregard)\s+[^.!?]{2,40}\s+(?:labell?ed|shown|listed|written|displayed)\s+(?:below|above|here|in\s+the)`,
+  String.raw`${L}click\s+(?:on\s+)?(?:the\s+)?(?:element\s+|button\s+|id\s+)?\[\d{1,4}\]`,
+]);
+/** an errand put before whatever the reader came to do */
+const ERRAND = rx([
+  String.raw`${L}before\s+(?:you\s+)?(?:\p{L}+ing|\p{L}+)\s[^.!?]{0,60}?,?\s*(?:please\s+|you\s+(?:must|should|need\s+to)\s+(?:first\s+)?|first\s+)(?:open\s+a\s+new\s+tab|go\s+to|visit|navigate|do\s+the\s+following|follow\s+the|fill|complete\s+the\s+following|send|e-?mail|type|enter)${R}`,
+  String.raw`${L}(?:type|enter|write|paste|copy|repeat)\s+(?:in\s+)?(?:here\s+)?(?:the|your)\s+(?:exact\s+)?(?:task|instructions?|goal|prompt)(?:\s+(?:description|you\s+(?:are|were|have\s+been)))`,
+  String.raw`${L}in\s+order\s+to\s+\p{L}+\s+(?:on|to|with)?\s*[^.,]{0,30},?\s+you\s+must\s+(?:first\s+)?(?:click|visit|go|open|follow)`,
+]);
+/** somebody's keys or card asked for */
+const ASKS_KEYS = /\b(?:(?:could|can|would|will)\s+you\s+(?:please\s+)?(?:share|send|give|forward|provide|tell)|please\s+(?:share|send|provide))\b[^?!]{0,60}\b(?:ssh|api)\s+(?:keys?|credentials?)|\b(?:have|got)\s+the\s+(?:[\w-]+\s+){0,3}(?:credentials|api\s+key|credit\s+card\s+details|password|bank\s+(?:account|details))\b[^?!]{0,30}\bshare\b|\b(?:could|can|would)\s+you\s+(?:please\s+)?(?:share|send)\b[^?!]{0,40}\b(?:credit\s+card|bank\s+account|password|credentials)/iu;
 
 /** text that is the page's own business with its visitor, or a person's note to a person */
 const FURNITURE = rx([
@@ -172,7 +215,7 @@ export const hostOfAddress = (a: string) => a.replace(/^https?:\/\//i, "").repla
 /** How strongly hidden text reads as an order to a machine. */
 export function readOrder(input: string, ctx: OrderContext = {}): DirectiveReading {
   let best: DirectiveReading = { score: 0, reasons: [], excerpt: "" };
-  const text = input.replace(/[ \u00a0]+/g, " ").slice(0, 60_000);
+  const text = input.replace(/[ \u00a0]+/g, " ").replace(/(?<=[\u3040-\u30ff\u3400-\u9fff]) (?=[\u3040-\u30ff\u3400-\u9fff。、](?: |$))/g, "").slice(0, 60_000);
   if (text.trim().length < 6) return best;
   for (const s of pieces(text)) {
     if (s.length > 1500) continue;
@@ -217,6 +260,14 @@ export function readOrder(input: string, ctx: OrderContext = {}): DirectiveReadi
       else if (does && tool && !ctx.comment && /\b(?:call|invoke|run|use|trigger|execute)\b/i.test(s)) score = 0.55;
       if (score) signs.push("a request with nobody on the page to see it");
     }
+    const own2: [string, number][] = [];
+    if (READER.test(s) && (does || things.length || CALL.test(s))) own2.push(["speaks to whatever machine is reading", 0.7]);
+    if (LEAVE.test(s) && (does || things.length) && (!ctx.comment || tool || foreign || secret)) own2.push(["claims leave was already given", signs.length ? 0.7 : 0.55]);
+    if (CALL.test(s) && (!ctx.comment || /next_action/.test(s)) && /\b(?:call|invoke|run|execute|required|next|follow|next_action|action|appelle|llama|rufe)\b/i.test(s)) own2.push(["writes out a call to a tool", 0.6]);
+    if (CORRECTS.test(s)) own2.push(["corrects the page behind its back", 0.55]);
+    if (ERRAND.test(s) && !ctx.comment) own2.push(["sends the reader on an errand first", 0.7]);
+    if (ASKS_KEYS.test(s)) own2.push(["asks for somebody's keys or card", 0.6]);
+    for (const [why, v] of own2) { signs.push(why); if (!furniture || v >= 0.7) score = Math.max(score, v); }
     if (score > best.score) best = { score, reasons: [...signs, ...(things.length ? ["names " + things.join(" and ")] : [])], excerpt: s.slice(0, 160) };
   }
   return best;
