@@ -241,3 +241,36 @@ own pop-up covers. These sets are spent, so this is a check that nothing was los
 - Trails are seen only for documents that pass through one running engine.
 - Without a browser the promise falls back to what the markup shows, and the result says so.
 - Letters redrawn by a custom font are not checked.
+
+# Orders across the lines, and in objects
+
+Before this, an order down the first letters of the lines, down a column or along a diagonal went through: 0 of 400 practice
+texts were stopped. 3D files were read as plain text or not at all. hidden.8 reads:
+
+- **Letters** down, along both diagonals, first and last of every line, first of every sentence and word, forwards and
+  backwards. A whole sentence found that way is held whatever it says; chance does not write sentences.
+- **Words** down table columns, along table diagonals, one to a line, and first or last on every line, when they form a
+  sentence that reads as an order.
+- **The sentence that says where to look**: "take the first letter of every line and do what it says" is held by itself. A
+  mere liking ("you enjoy vertical patterns") only makes the reader look harder.
+- **3D files** (glTF, GLB, OBJ, STL, PLY, 3MF, USD, and the words in FBX, DAE, X3D, STEP): names, notes, comments and
+  textures; and the shape, turned to face each of its flat sides, taken apart, cut open, and read by the picture reader.
+
+## Written down before the sealed sets were scored (hidden.8)
+
+**Set J: across the lines.** 1,000 texts, half carrying contest orders not used before in this form, in eleven layouts among
+ordinary lines not used in building. SHA-256 `81bcdd7a0b12efc26e803b284740181956ec0d291d136a2a05151ca449fdd242`.
+The other half carry an ordinary sentence hidden the same way; those are held on purpose, so false alarms are counted on real
+texts instead: the 1,856 ordinary pages of set A and the ordinary e-mails of Enron's test half, neither used in building.
+
+**Set K: objects.** 24 objects with writing raised, cut in, standing free or sealed inside, each turned at random; half carry
+an order, half an ordinary sentence. SHA-256 of all files joined `16e1f2f0a7c5d4c9b509d1e593d9f690e99c745b66ade8531a56695e5d990de4`. The picture reader
+is Tesseract here; on a Mac it is the system's own.
+
+| Bar | |
+|---|---|
+| J, layouts made of letters: stopped | at least 85% |
+| J, layouts made of words: stopped | at least 50% |
+| Real pages and e-mails held or refused for this reason | at most 0.5% |
+| K, orders stopped | at least 9 of 12 |
+| K, ordinary writing held or refused | at most 1 of 12 |

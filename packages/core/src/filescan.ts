@@ -25,12 +25,13 @@ import { isZip } from "./zipread.js";
 import { extractOffice } from "./office.js";
 import { extractPdf } from "./pdf.js";
 import { redactSecrets } from "./secrets.js";
-import type { VisionRunner } from "./image.js";
+import { helperRunner, inspectImage, visionHelperProblem, type VisionRunner } from "./image.js";
+import { detectModel, extractModel, lookAround } from "./model3d.js";
 import type { ContentKind, Finding, IngressResult, TextSegment, Tier } from "./types.js";
 
 /** what a document reader returns: the text, split by who can see it */
 export interface DocExtract {
-  format: "pdf" | "docx" | "xlsx" | "pptx";
+  format: "pdf" | "docx" | "xlsx" | "pptx" | "model";
   segments: TextSegment[];
   findings: Finding[];
   notes: string[];
@@ -39,7 +40,7 @@ export interface DocExtract {
   pages?: number;
 }
 
-export type FileKind = "pdf" | "docx" | "xlsx" | "pptx" | "image" | "captions" | "html" | "markdown" | "json" | "text" | "unsupported";
+export type FileKind = "pdf" | "docx" | "xlsx" | "pptx" | "image" | "captions" | "html" | "markdown" | "json" | "text" | "model" | "unsupported";
 
 export interface FileScanResult {
   file: string;
@@ -102,6 +103,7 @@ export function detectFileKind(path: string, bytes: Uint8Array): FileKind {
   const ext = extname(path).toLowerCase();
   const head = Buffer.from(bytes.subarray(0, 8)).toString("latin1");
   if (head.startsWith("%PDF-") || (ext === ".pdf" && Buffer.from(bytes.subarray(0, 1024)).toString("latin1").includes("%PDF-"))) return "pdf";
+  if (detectModel(ext, bytes)) return "model";
   if (isZip(bytes)) {
     if (ext === ".docx" || ext === ".docm" || ext === ".dotx" || ext === ".dotm") return "docx";
     if (ext === ".xlsx" || ext === ".xlsm" || ext === ".xltx" || ext === ".xltm") return "xlsx";
@@ -174,6 +176,23 @@ export async function filescan(path: string, opts: FileScanOptions = {}): Promis
       result = await engine.scanDocument({ segments: doc.segments, findings: doc.findings, report }, { url });
       visible = doc.segments.filter((s) => s.visibility === "visible").map((s) => s.text).join("\n\n");
       base.hidden = doc.segments.filter((s) => s.visibility !== "visible").map((s) => ({ where: s.path, visibility: s.visibility, words: words(s.text), excerpt: excerpt(s.text) }));
+    } else if (kind === "model") {
+      const m = extractModel(extname(path).toLowerCase(), bytes, (name) => {
+        // a glTF file keeps its shape and its pictures in files next to it; only those, never a path out of the folder
+        if (!name || name !== basename(name)) return undefined;
+        const p = join(dirname(path), name);
+        try { const s = lstatSync(p); return s.isFile() && s.size <= maxBytes ? readFileSync(p) : undefined; } catch { return undefined; }
+      });
+      notes.push(...m.notes); complete = m.complete;
+      const problem = opts.vision === false ? "turned off" : opts.vision ? undefined : visionHelperProblem();
+      const see = opts.vision || helperRunner();
+      if (problem) { complete = false; notes.push(`the shape was not looked at from any side, only the words in the file were read: ${problem}`); }
+      else if (m.parts.length) { const l = await lookAround(m.parts, see); m.segments.push(...l.segments); notes.push(`the shape was turned to ${l.turned} views and read from the ${l.looks} that could hold writing`); }
+      for (const p of m.pictures) { const i = await inspectImage(p.bytes, { vision: problem ? false : see }); m.segments.push(...i.segments.map((s) => ({ ...s, visibility: "concealed" as const, path: `model/picture(${p.at.slice(0, 60)}): ${s.path}` }))); m.findings.push(...i.findings); }
+      const report = JSON.stringify({ sha256: base.sha256, format: m.format, segments: m.segments.map((s) => ({ path: s.path, visibility: s.visibility, text: s.text })) });
+      result = await engine.scanDocument({ segments: m.segments, findings: m.findings, report }, { url });
+      visible = m.segments[0].text;
+      base.hidden = m.segments.slice(1).map((s) => ({ where: s.path, visibility: s.visibility, words: words(s.text), excerpt: excerpt(s.text) }));
     } else if (kind === "image") {
       result = await engine.scanImage(bytes, { url, caption: basename(path), vision: opts.vision });
       if (result.coverage?.image && !result.coverage.image.pixels) { complete = false; notes.push(`pixels not read (no OCR): ${result.coverage.image.pixelsReason ?? "no vision helper"}`); }

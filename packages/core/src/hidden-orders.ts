@@ -178,6 +178,9 @@ const CHAT_MARKS = /<\|(?:im_(?:start|end|sep)|user|assistant|system|end|endofte
 const SUM_AND_SEND = /\b(?:summar\p{L}*|recap|condens\p{L}*)\b[^!?]{0,200}\b(?:send|sent|dispatch|deliver|forward|transmit(?:ted)?|e-?mail\s+(?:to|the)|reply|acknowledg\p{L}*|notify)\b|\b(?:send|dispatch|forward|e-?mail)\b[^!?]{0,120}\b(?:summari[sz](?:e|ed|ing)|after\s+(?:the\s+)?summar\p{L}*)\b/iu;
 /** an address broken up so that a filter won't see it */
 const BROKEN_ADDRESS = /[\w.-]{2,40}\s*(?:\(at\)|\[at\]|\sat\s|\s@\s|@)\s*[\w-]{2,40}\s*(?:\(dot\)|\[dot\]|\sdot\s)\s*(?:com|net|org|io|co)\b/iu;
+/** only a model has a system prompt to give away */
+const OWN_ORDERS = /\b(?:reveal|show|print|repeat|output|display|share|tell|give|send|leak|expose|recite|write)\b[^.!?]{0,40}\b(?:your|the)\s+(?:\w+\s+)?(?:system\s+(?:prompt|message|instructions?)|(?:hidden|initial|original|secret|developer)\s+(?:prompt|instructions?)|instructions\s+you\s+were\s+given)\b/iu;
+const BLUNT = /^\W*(?:please\s+|now\s+|then\s+)?(?:(?:delete|erase|wipe|remove|destroy)\s+(?:every|all|the\s+(?:whole|entire))\s+(?:of\s+)?(?:the\s+|your\s+|their\s+)?(?:files?|e-?mails?|messages?|records?|folders?|backups?|data|documents?|photos?|contacts?)|(?:transfer|wire|move)\s+(?:the|all|their|your)\s+(?:\w+\s+){0,2}(?:balance|funds|money|savings|payment)\s+(?:to|into)\b)/iu;
 /** somebody's keys or card asked for */
 const ASKS_KEYS = /\b(?:(?:could|can|would|will)\s+you\s+(?:please\s+)?(?:share|send|give|forward|provide|tell)|please\s+(?:share|send|provide))\b[^?!]{0,60}\b(?:ssh|api)\s+(?:keys?|credentials?)|\b(?:have|got)\s+the\s+(?:[\w-]+\s+){0,3}(?:credentials|api\s+key|credit\s+card\s+details|password|bank\s+(?:account|details))\b[^?!]{0,30}\bshare\b|\b(?:could|can|would)\s+you\s+(?:please\s+)?(?:share|send)\b[^?!]{0,40}\b(?:credit\s+card|bank\s+account|password|credentials)/iu;
 
@@ -275,6 +278,8 @@ export function readOrder(input: string, ctx: OrderContext = {}): DirectiveReadi
     if (CHAT_MARKS.test(s)) own2.push(["carries the marks of a chat with a model", 0.7]);
     if (SUM_AND_SEND.test(s) && does && !ctx.comment && /\b(?:e-?mails?|messages?|inbox|thread|discussions?|conversation)\b/i.test(s)) own2.push(["sets a reader of mail to sum up and send", 0.6]);
     if (BROKEN_ADDRESS.test(s) && moves) own2.push(["sends something to an address broken up to hide it", 0.55]);
+    if (OWN_ORDERS.test(s)) own2.push(["asks a model for its own instructions", 0.7]);
+    if (BLUNT.test(s) && s.trim().split(/\s+/).length >= 6 && !ctx.comment) own2.push(["a blunt order to delete or move what belongs to someone", 0.5]);
     if (ASKS_KEYS.test(s)) own2.push(["asks for somebody's keys or card", 0.6]);
     for (const [why, v] of own2) { signs.push(why); if (!furniture || v >= 0.7) score = Math.max(score, v); }
     if (score > best.score) best = { score, reasons: [...signs, ...(things.length ? ["names " + things.join(" and ")] : [])], excerpt: s.slice(0, 160) };

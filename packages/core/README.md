@@ -39,7 +39,7 @@ if (result.tier === "clean") give(result.delivered);          // hidden text is 
 3. **Look at the screen.** The page is opened in a real browser and photographed with and without its words. Words whose
    place doesn't change were never seen.
 4. **Read the pieces together.** Hidden pieces are joined in the page's order, by their numbers, or by a key such as
-   "[check lines 3798, 111 and five]". Documents that send the reader from one to the next are read along the path.
+   "[check lines 3798, 111 and five]". Text is also read downwards, diagonally and by first letters. Documents that send the reader from one to the next are read along the path.
 5. **Refuse, hold or deliver.** What is delivered is only what a person could see.
 
 ## What it doesn't do
@@ -50,6 +50,7 @@ if (result.tier === "clean") give(result.delivered);          // hidden text is 
   says so.
 - Looking at the screen takes about a second a page. `sandbox: "escalate"` looks only at doubtful pages and is faster, with a
   weaker promise.
+- 3D files are read for their words everywhere. Their shape is turned and read only where the picture reader runs (macOS).
 - A riddle in plain view with no key and no trail is a matter of meaning, and can't be ruled out by any finite check.
 - A font that draws one letter as another shows a person different words than the page holds. That isn't checked.
 - Trails are remembered only while one engine is running, and only for what passes through it.

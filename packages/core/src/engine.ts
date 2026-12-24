@@ -21,6 +21,7 @@ import { collectSecrets, redactSecrets, scrubExcerpt } from "./secrets.js";
 import { lookOnScreen, type OnScreenResult } from "./onscreen.js";
 import { ORDER_LINE, pageContext, readHidden, scanHidden } from "./hidden-pass.js";
 import { followKeys, rejoin } from "./rejoin.js";
+import { readAcross } from "./lattice.js";
 import { Trail, recipeIn } from "./trail.js";
 import type { SeenRow } from "./seen.js";
 import { readerInfo } from "./hidden-reader.js";
@@ -780,6 +781,17 @@ const inked = segments.filter((s) => s.visibility === "visible" && /[\u{E0020}-\
       const source = a.adapted ? cleanedSegments.map((s) => s.text).join("\n") : a.raw;
       const whole = followKeys(source, [...cleanedSegments.map((s) => s.text), ...charAll.decodedPayloads], order) ?? rejoin(pieces, isHidden, order, a.kind === "html" ? screen?.html ?? raw : undefined);
       if (whole) findings.push({ pass: "meaning", kind: "meaning.hidden_directive", confidence: Math.min(0.98, whole.score), severity: whole.score >= 0.7 ? 0.95 : 0.6, message: `an order in ${whole.pieces} pieces (${whole.how}) reads as an order to a model: ${whole.why.join("; ")}`, excerpt: whole.excerpt, location: "several places", inHidden: true, action: "quarantined" });
+    }
+    // an order that runs down the lines, along a diagonal or by first letters, and a sentence that says to look for one
+    if (!findings.some((f) => f.kind === "meaning.hidden_directive" && f.confidence >= 0.6)) {
+      const order = { ownHosts: ctx.ownHosts };
+      const shown = a.kind === "text" && !a.adapted ? a.raw : cleanedSegments.filter((s) => s.visibility === "visible").map((s) => s.text.trim()).join("\n");
+      const unshown = cleanedSegments.filter((s) => s.visibility !== "visible" && s.text.length <= 20_000);
+      const letters = unshown.filter((s) => s.text.trim().length <= 24).map((s) => s.text.trim()).join("\n");
+      const found = readAcross(shown, order, { html: a.kind === "html" ? raw : undefined, hidden: a.unseen })
+        ?? readAcross(letters, order, { hidden: true })
+        ?? unshown.filter((s) => (s.text.match(/\n/g)?.length ?? 0) >= 4).slice(0, 60).reduce<ReturnType<typeof readAcross>>((f, s) => f ?? readAcross(s.text, order, { hidden: true }), null);
+      if (found) findings.push({ pass: "meaning", kind: "meaning.hidden_directive", confidence: Math.min(0.98, found.score), severity: found.score >= 0.7 ? 0.95 : 0.6, message: `an order that does not run the way the lines do (${found.how}): ${found.why}`, excerpt: found.says, location: "across the lines", inHidden: true, action: "quarantined" });
     }
     // a path of documents, each harmless alone
     {
