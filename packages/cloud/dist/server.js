@@ -83,7 +83,7 @@ async function call(name, a = {}) {
   return fail(`Unknown tool: ${name}`);
 }
 
-const server = new Server({ name: "acepaste-ingress-cloud", version: "0.18.0" }, { capabilities: { tools: {} } });
+const server = new Server({ name: "acepaste-ingress-cloud", version: "0.18.1" }, { capabilities: { tools: {} } });
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
 server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   try { return await call(params.name, params.arguments); }

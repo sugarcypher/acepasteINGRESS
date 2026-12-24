@@ -32,6 +32,8 @@ edit("package.json", setVersion);
 edit("packages/core/package.json", setVersion);
 edit("packages/mcp/package.json", (s) => setPin(setVersion(s)));
 edit("packages/http/package.json", (s) => setPin(setVersion(s)));
+edit("packages/cloud/package.json", (s) => setPin(setVersion(s)));
+edit("packages/cloud/dist/server.js", (s) => s.replace(/(name: "acepaste-ingress-cloud", version: ")[^"]+(")/, `$1${version}$2`));
 edit("packages/core/src/types.ts", (s) => {
   let out = s.replace(/(ENGINE_VERSION = ")[^"]+(")/, `$1${version}$2`);
   if (ruleset) out = out.replace(/(RULESET_VERSION = ")[^"]+(")/, `$1${ruleset}$2`);

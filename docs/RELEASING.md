@@ -16,6 +16,7 @@ Use this list for each release. Every **publish**, **merge to main** and **live-
 | `packages/core/package.json` | `version`, `description`, `keywords` |
 | `packages/http/package.json` | `version`, the `@acepaste/ingress` pin, `description`, `keywords` |
 | `packages/mcp/package.json` | `version`, the `@acepaste/ingress` pin, `description`, `keywords`, `mcpName` stays |
+| `packages/cloud/package.json`, `packages/cloud/dist/server.js` | `version`, the `@acepaste/ingress` pin, the server version |
 | `packages/core/src/types.ts` | `ENGINE_VERSION` (the user agent `AcePasteIngress/<major.minor>` follows it) |
 | `package-lock.json` | root `version`, the three entries in `packages`, the pins |
 | `server.json` | `version`, the package entry `version`, `description` (100 characters max) |
