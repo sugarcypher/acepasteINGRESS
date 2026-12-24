@@ -1,0 +1,23 @@
+{
+  "name": "@acepaste/ingress-cloud",
+  "version": "0.18.0",
+  "mcpName": "io.github.sugarcypher/acepaste-ingress-cloud",
+  "description": "AcePaste Ingress, hosted: checks web pages, text and MCP tool descriptions for hidden instructions before your AI agent reads them.",
+  "type": "module",
+  "main": "dist/server.js",
+  "bin": { "ingress-cloud": "dist/server.js" },
+  "scripts": { "start": "node --max-old-space-size=256 dist/server.js", "test": "node --test test/server.test.mjs" },
+  "dependencies": {
+    "@acepaste/ingress": "0.18.0",
+    "@modelcontextprotocol/sdk": "1.32.3"
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "engines": { "node": ">=20" },
+  "license": "FSL-1.1-ALv2",
+  "author": "Briar Morgan Greenway (ThinkWell Labs)",
+  "repository": { "type": "git", "url": "git+https://github.com/sugarcypher/acepasteINGRESS.git", "directory": "packages/cloud" },
+  "homepage": "https://acepaste.xyz/ingress",
+  "bugs": { "url": "https://github.com/sugarcypher/acepasteINGRESS/issues" },
+  "publishConfig": { "access": "public" },
+  "keywords": ["mcp", "model-context-protocol", "mcp-server", "prompt-injection", "ai-security", "agent-security", "hidden-text", "tool-poisoning"]
+}
