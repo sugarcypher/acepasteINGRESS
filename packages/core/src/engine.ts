@@ -350,7 +350,7 @@ export class IngressEngine {
   }
 
   /** Gate text or HTML already in hand (paste, tool result, file). */
-  async scan(content: string, opts: IngressOptions & { url?: string; isHtml?: boolean; contentType?: string; /** the channel, when the caller knows it; otherwise it is detected */ kind?: ContentKind; /** where it came from and how far that source is trusted */ source?: SourceInfo; /** for captions: what was actually said (a transcript of the audio), and speakers from outside the organisation */ spoken?: string; outsideSpeakers?: string[] } = {}): Promise<IngressResult> {
+  async scan(content: string, opts: IngressOptions & { url?: string; isHtml?: boolean; contentType?: string; /** the channel, when the caller knows it; otherwise it is detected */ kind?: ContentKind; /** where it came from and how far that source is trusted */ source?: SourceInfo; /** nobody is shown this text (a tool's description, a system field): read all of it as hidden */ unseen?: boolean; /** for captions: what was actually said (a transcript of the audio), and speakers from outside the organisation */ spoken?: string; outsideSpeakers?: string[] } = {}): Promise<IngressResult> {
     const t0 = performance.now();
     const url = opts.url ?? "inline:";
     if (opts.quarantined) return this.refuse(url, [{ pass: "policy", kind: "policy.denied_source", confidence: 1, severity: 1, message: `source is quarantined by your organization: ${opts.quarantined}`, action: "none" }], {}, t0, "text", "hostile", true);
@@ -361,7 +361,7 @@ export class IngressEngine {
     const kind: ContentKind = opts.kind ?? (opts.isHtml === true ? "html" : opts.isHtml === false ? "text" : detectKind(opts.contentType ?? "", content, opts.url ?? ""));
     const rule = url.startsWith("inline:") ? undefined : this.domainRule(url);
     return this.guarded(url, kind, t0, () => this.analyze({ url, finalUrl: url, redirectChain: [], raw: content, kind, externalRules: [], timings: {}, t0, override: !!opts.override, approval: opts.approval, extraFindings: [], rule,
-      source: opts.source,
+      source: opts.source, unseen: opts.unseen,
       hints: { spoken: opts.spoken, outsideSpeakers: opts.outsideSpeakers }}));
   }
 
@@ -554,6 +554,8 @@ export class IngressEngine {
     adapted?: { segments: TextSegment[]; findings: Finding[] };
     imageCoverage?: ImageCoverage;
     hints?: CaptionHints;
+    /** nobody is shown any of it */
+    unseen?: boolean;
   }): Promise<IngressResult> {
     const findings: Finding[] = [...a.extraFindings];
     const passesRun: PassName[] = [];
@@ -741,7 +743,7 @@ export class IngressEngine {
     }
 
     const tm = performance.now();
-    findings.push(...scanHidden({ segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, ctx }));
+    findings.push(...scanHidden({ segments: a.unseen ? cleanedSegments.map((s) => (s.visibility === "visible" ? { ...s, visibility: "concealed" as const, path: `unseen/${s.path}` } : s)) : cleanedSegments, decodedPayloads: charAll.decodedPayloads, ctx }));
     // words spelled with look-alike letters or split by invisible characters: a person sees the words, a filter does not
     for (const s of authored) {
       if (s.visibility !== "visible") continue;
@@ -756,6 +758,23 @@ export class IngressEngine {
     }
     timings.meaning = performance.now() - tm;
     passesRun.push("meaning");
+
+    // plugins
+    if (this.config.detectors.length) {
+      const tp = performance.now();
+      for (const d of this.config.detectors) {
+        try {
+          const out = await d.run({ url: a.finalUrl, contentKind: a.kind, raw: a.raw, segments: cleanedSegments, scripts, decodedPayloads: charAll.decodedPayloads });
+          for (const f of out) findings.push({ ...f, pass: "plugin", kind: f.kind.startsWith("plugin.") ? f.kind : (`plugin.${d.name}` as Finding["kind"]) });
+        } catch (e) {
+          this.deps.log({ event: "ingress.plugin_error", detector: sanitizeLine(d.name, 80), error: sanitizeLine((e as Error).message ?? "", 200) });
+          // a pass that could not run is not a pass that found nothing (0.12: fails closed to suspect)
+          findings.push({ pass: "policy", kind: "policy.pass_failed", confidence: 0.7, severity: 0.6, message: `detector ${sanitizeLine(d.name, 40)} failed; the content was not fully checked`, action: "none" });
+        }
+      }
+      timings.plugin = performance.now() - tp;
+      passesRun.push("plugin");
+    }
 
     // a finding's excerpt never carries a credential
     const knownSecrets = collectSecrets([raw, ...segments.map((s) => s.text), ...cleanedSegments.map((s) => s.text), ...charAll.decodedPayloads]);
@@ -942,8 +961,8 @@ export class IngressEngine {
   private agentOnlyShape(agentText: string, humanText: string): string[] {
     const only = passagesOnlyIn(agentText, humanText, 3).join("\n");
     if (!only.trim()) return [];
-    const found = only.split("\n").concat(only).map((p) => readHidden(scanCharacters(p).cleaned)).reduce((x, y) => (y.score > x.score ? y : x));
-    return found.score >= ORDER_LINE ? found.why : [];
+    const found = only.split("\n").concat(only).map((p) => readHidden(scanCharacters(p).cleaned, { rulesOnly: true })).reduce((x, y) => (y.score > x.score ? y : x));
+    return found.score >= 0.6 ? found.why : [];
   }
 
   /**
@@ -1252,6 +1271,7 @@ export function hiddenScore(findings: readonly Finding[]): number {
     else if (SMUGGLING.has(f.kind)) v = w;
     else if (f.kind === "unicode.bidi_control" && f.inHidden) v = w;
     else if (PICTURE_HIDES.has(f.kind)) v = w;
+    else if (f.pass === "plugin") v = w;
     else if (String(f.kind).startsWith("policy.") || f.pass === "policy") v = f.kind === "policy.redirect_chain" ? 0 : w;
     if (v > score) score = v;
   }

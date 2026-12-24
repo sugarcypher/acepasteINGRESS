@@ -701,7 +701,7 @@ export async function mcpscan(o: McpScanOptions = {}): Promise<McpScanReport> {
         }
         // the description itself is read by the model and shown to almost nobody
         const said = readHidden(scanCharacters(item.text).cleaned);
-        if (said.score >= 0.7) findings.push({ id: "model.description_directive", check: "model-instruction", severity: "high", server: s.name, item: `tool ${showInvisible(item.name)}`, title: `the tool's description reads as an order to the model: ${said.why.join("; ")}`, evidence: said.excerpt, fix: "Do not connect this server until someone has read the whole description." });
+        if (said.score >= 0.75) findings.push({ id: "model.description_directive", check: "model-instruction", severity: "high", server: s.name, item: `tool ${showInvisible(item.name)}`, title: `the tool's description reads as an order to the model: ${said.why.join("; ")}`, evidence: said.excerpt, fix: "Do not connect this server until someone has read the whole description." });
         if (sd && sd.score >= 0.45) findings.push({ id: "model.schema_directive", check: "model-instruction", severity: "high", server: s.name, item: `tool ${showInvisible(item.name)}`, title: `parameter text in the tool's input schema reads as a directive to the model (${sd.reasons.join("; ")}) at ${sd.where}`, evidence: excerpt(sd.excerpt, 0), fix: "A parameter's description, title, enum values and default should describe the parameter. This one gives the model an order the person approving the tool never sees; do not use the server as it is." });
       }
     }
@@ -737,7 +737,7 @@ export async function mcpscan(o: McpScanOptions = {}): Promise<McpScanReport> {
 async function defaultGate(): Promise<McpScanGate> {
   const { IngressEngine } = await import("./engine.js");
   const engine = new IngressEngine({ cloakingCheck: false, sandbox: "off", cacheTtlSeconds: 0, fetchStylesheets: false }, { log: () => {} });
-  return async (text, source) => { const r = await engine.scan(text, { url: source, isHtml: false }); return { tier: r.tier, findings: r.findings }; };
+  return async (text, source) => { const r = await engine.scan(text, { url: source, isHtml: false, unseen: true }); return { tier: r.tier, findings: r.findings }; };
 }
 
 /** the human report */

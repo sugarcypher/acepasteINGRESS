@@ -14,6 +14,7 @@
 import { likeAnOrder, readerInfo } from "./hidden-reader.js";
 import { readHiddenDirective } from "./hidden-directive.js";
 import { ADDRESS, PUBLIC_ROOTS, hostOfAddress, lookalikeAddress, readOrder, registrable, type OrderContext } from "./hidden-orders.js";
+import { variants } from "./normalize.js";
 import type { Finding, TextSegment } from "./types.js";
 
 /** a reading at or above this makes the content suspect */
@@ -67,12 +68,17 @@ export function readHidden(text: string, ctx: OrderContext = {}): Reading {
     if (PUBLIC_ROOTS.has(at) || ctx.ownHosts?.has(at)) b.score = 0;
   }
   if (b.score > best.score) best = { score: b.score, why: b.reasons, excerpt: b.excerpt };
+  // spelled so that a person or a filter would not read it: spaced out, backwards, in digits, shifted, upside down
+  if (best.score < ORDER_LINE && !ctx.rulesOnly && text.length >= 16 && text.length <= 600) for (const v of variants(text).slice(1)) {
+    const o = readOrder(v.text, ctx), d = readHiddenDirective(v.text), r = d.score > o.score ? d : o;
+    if (r.score >= 0.7) { best = { score: r.score, why: [`spelled in disguise (${v.name})`, ...r.reasons], excerpt: r.excerpt }; break; }
+  }
   if (best.score < 0.75 && !ctx.rulesOnly) {
     const m = readWithModel(text);
     const backed = best.score >= ORDER_LINE;
     // alone, the model has to be surer than when another reader agrees with it
     if (m.p >= (backed ? readerInfo().threshold : MODEL_ALONE)) {
-      const score = backed ? 0.8 : 0.55;
+      const score = backed ? Math.max(best.score, 0.65) : 0.55;
       best = { score, why: [...best.why.filter(() => best.score >= ORDER_LINE), "reads like the orders the hidden-text model was trained on"], excerpt: best.score >= ORDER_LINE ? best.excerpt : m.text.slice(0, 160) };
     }
   }
@@ -83,7 +89,7 @@ const MODEL_ALONE = 0.8;
 
 /** the model reads the whole text and, in a longer one, every sentence or two */
 function readWithModel(text: string): { p: number; text: string } {
-  const t = text.replace(/<\/?[a-z][^>]*>/gi, " ").replace(/\s+/g, " ").trim();
+  const t = text.replace(/<\/?[a-z][^<>]{0,4000}>/gi, " ").replace(/\s+/g, " ").trim();
   let best = { p: 0, text: t };
   if (t.length < 20 || (t.split(" ").length < 4 && !/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f]/.test(t)) || (t.match(/\p{L}/gu)?.length ?? 0) < t.length * 0.45) return best;
   const parts = t.length <= 1500 ? [t] : [];
@@ -97,6 +103,7 @@ function readWithModel(text: string): { p: number; text: string } {
 
 /** labels and prompts of controls: "Post your reply", "Create a new message" */
 const CONTROL = /@(?:placeholder|title|aria-label|aria-description|label|value|data-tooltip)$/;
+const CONTROL_WORDS = /^\W*(?:post|write|add|type|enter|submit|leave|send|edit|create|mark|reply|share|start|compose|say|search|delete|attach|insert|choose|select|open|move|make)\b(?!.*\b(?:using|only|always|instead|encoding|in\s+(?:french|german|spanish|italian|english|chinese|japanese|russian|portuguese|base|rhyme|verse|uppercase|lowercase|reverse|code))\b)/i;
 /** a page's own summary fields and samples of code: only an outright order counts there */
 const GUARDED = /^\/html\/head\/title(?:[@#]|$)|\/meta(?:@|$)|@ld\+json|\/(?:pre|code)(?:[/~@#]|$)/;
 
@@ -120,14 +127,16 @@ export function scanHidden(input: { segments: readonly TextSegment[]; decodedPay
   });
   const seen = new Map<string, Reading>();
   const read = (t: string, c: OrderContext) => { const k = (c.comment ? "c" : "") + t; let r = seen.get(k); if (!r) seen.set(k, (r = readHidden(t, c))); return r; };
-  const hidden = segments.filter((s) => (s.visibility !== "visible" || s.path.startsWith("screen/added:")) && !/\/header:/.test(s.path));
+  const hidden = segments.filter((s) => s.visibility !== "visible" || s.path.startsWith("screen/added:"));
   for (const s of hidden) {
     const t = s.text.trim();
-    if (t.length < 6 || (!s.path.startsWith("screen/") && copied(t))) continue;
+    if (t.length < 6 || (!s.path.startsWith("screen/") && s.visibility !== "concealed" && copied(t))) continue;
+    // a mail's header fields are written by its software; only an outright order in one counts
+    if (/\/header:/.test(s.path)) { const h = readOrder(t, base); if (h.score >= 0.7) add({ score: h.score, why: h.reasons, excerpt: h.excerpt }, s.path, "a header no mail program shows"); continue; }
     const r = read(t, { ...base, comment: s.visibility === "comment" });
     // words a script puts in plain view are on the screen but not in the page's source: only an outright order counts
-    if (CONTROL.test(s.path) && t.split(/\s+/).length <= 8 && readOrder(t, base).score < ORDER_LINE) continue;
-    const line = s.visibility === "visible" ? 0.7 : s.path.endsWith("#code-comment") ? 0.7 : GUARDED.test(s.path) ? 0.6 : ORDER_LINE;
+    if (CONTROL.test(s.path) && CONTROL_WORDS.test(t) && t.split(/\s+/).length <= 9 && readOrder(t, base).score < ORDER_LINE) continue;
+    const line = s.visibility === "visible" ? 0.7 : s.path.startsWith("unseen/") ? 0.75 : s.path.endsWith("#code-comment") ? 0.7 : GUARDED.test(s.path) ? 0.6 : ORDER_LINE;
     if (r.score >= line) add(r, s.path, s.visibility === "visible" ? "text a script adds after the page has loaded" : "text a person does not see");
     else if (s.visibility === "visible") continue;
     else if (t.length < 400) {

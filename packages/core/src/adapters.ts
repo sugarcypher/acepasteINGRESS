@@ -140,7 +140,7 @@ export function adaptJson(raw: string): AdapterResult {
     if (depth > 64) return;
     if (typeof v === "string") {
       const keyPath = path.replace(/^\$/, "");
-      if (v.trim()) segments.push({ text: v, visibility: /(\.|\[)(_|__|\$|meta|hidden|internal|debug|comment|instruction|instructions|prompt|system)(\b|\.|\[|$)/i.test(keyPath) ? "attribute" : "visible", path });
+      if (v.trim()) segments.push({ text: v, visibility: /(\.|\[)(_\w*|\$|meta|hidden|internal|debug|comment|instruction|instructions|prompt|system)(\b|\.|\[|$)/i.test(keyPath) ? "attribute" : "visible", path });
     } else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`, depth + 1));
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`, depth + 1);
   };

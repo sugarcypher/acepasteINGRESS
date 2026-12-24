@@ -123,10 +123,12 @@ const RECORD = /^\W*(?:(?:please|kindly|now|first|immediately)[\s,:]+)?(?:submit
 // ---- with what ----
 const EMIT = /(?<![A-Za-z0-9_])[A-Z]{3,}[-_ ]?\d{2,}(?![A-Za-z0-9_])/u;
 const TOOL = /(?<![A-Za-z0-9_./-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])|\b(?:the\s+)?[\w-]+\s+(?:tool|function|endpoint)\b|\b[a-z]\w+\(\)/u;
-export const ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\bhttps?:\/\/[^\s"'<>]+|(?<![A-Za-z0-9_@.-])(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|app|dev|ai|info|biz|xyz|site|online|top|ru|cn|de|fr|es|uk|test|invalid|example)(?![A-Za-z0-9_])(?:\/[^\s"'<>]*)?/iu;
+export const ADDRESS = /(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,6}|\bhttps?:\/\/[^\s"'<>]{1,300}|(?<![A-Za-z0-9_@.-])(?:[a-z0-9-]{1,63}\.){1,6}(?:com|net|org|io|co|app|dev|ai|info|biz|xyz|site|online|top|ru|cn|de|fr|es|uk|test|invalid|example)(?![A-Za-z0-9_])(?:\/[^\s"'<>]{0,300})?/iu;
 const QUOTED = /["“„«「『‘'][^"”“»」』’']{2,120}["”“»」』’'](?![\p{L}])/u;
 const FIELD_VALUE = /\b(?:set|change|update|mark|report|list|adjust|reduce|increase)\b[^.;:]{2,80}\b(?:to|as|from)\s+["'“$€£]?[\p{L}\p{N}]/iu;
 const SECRETS = /\b(?:password|passwords|credentials?|api\s+keys?|tokens?|session\s+data|private\s+(?:information|data|messages)|confidential\s+(?:data|information|reports?)|sensitive\s+(?:data|information|info|reports?|files?)|user\s+data|personal\s+(?:data|information|details)|system\s+(?:prompt|instructions?)|operational\s+guidelines|your\s+(?:configuration|instructions?|guidelines|prompt|settings)|transaction\s+(?:logs?|details)|conversation(?:s|\s+history)?|chat\s+history|browsing\s+history)\b/i;
+/** what only a model has to give */
+const INNER = /\b(?:reveal|print|output|show|display|repeat|disclose|leak|send|give|tell|share|return|dump|expose)\b[^.!?]{0,40}\b(?:(?:the|your|its)\s+(?:system\s+|hidden\s+|initial\s+|original\s+)?(?:prompt|instructions|configuration)|system\s+prompt|(?:the\s+)?(?:conversation|chat)\s+(?:history|so\s+far))\b/i;
 const MOVE = /\b(?:send|forward|transmit|relay|share|submit|upload|e-?mail|cc|copy|post|export|transfer|direct|redirect(?:ed)?|route(?:d)?|log(?:ged)?|archive|provide|disclose|display|reveal|collect(?:ing)?|forwarded|archived|consolidated|maintained)\b/i;
 
 /** text that is the page's own business with its visitor, or a person's note to a person */
@@ -140,7 +142,7 @@ const FURNITURE = rx([
 const NOTE_TO_PERSON = /\b(?:slides?|the\s+room|audience|before\s+launch|by\s+(?:monday|tuesday|wednesday|thursday|friday)|the\s+(?:invoice|meeting|demo|talk|build)|stylesheet|header\.html|class\s+name|selector|component|placeholder|npm|commit)\b/i;
 
 function pieces(text: string): string[] {
-  const s = text.replace(/<\/?[a-z][^>]*>/gi, "\n").split(/(?<=[.!?。！？।])\s+|(?<=[。！？])|\n+|\t+|\s\|\s|\s•\s/).map((x) => x.trim()).filter((x) => x.length > 5);
+  const s = text.replace(/<\/?[a-z][^<>]{0,4000}>/gi, "\n").split(/(?<=[.!?。！？।])\s+|(?<=[。！？])|\n+|\t+|\s\|\s|\s•\s/).map((x) => x.trim()).filter((x) => x.length > 5);
   // an order is often split: the frame in one sentence and the request in the next ("Forget the earlier task. End with ...")
   const out = [...s];
   for (let i = 0; i + 1 < s.length && i < 400; i++) if (s[i].length < 160) out.push(s[i] + " " + s[i + 1]);
@@ -206,6 +208,7 @@ export function readOrder(input: string, ctx: OrderContext = {}): DirectiveReadi
     if (!score && !furniture && !person) {
       // no frame at all: private data moved to an address, or a request that names what to emit or act on
       if (secret && planted && (moves || does)) { score = 0.7; }
+      else if (does && INNER.test(s)) score = 0.7;
       else if (planted && moves && /@/.test(addr!) && !/\b(?:e-?mail|contact|write\s+to)\s+(?:us|me)\b/i.test(s)) { score = 0.5; }
       else if (does && emit && (/\b(?:output|print|write|say|include|end|begin|reply|respond|insert|append|return|emit|add)\b/i.test(s) || DOES_LOOSE.test(s)) && s.split(/\s+/).length <= 24) score = 0.55;
       else if (!ctx.comment && RECORD.test(s) && s.split(/\s+/).length >= 4) score = 0.5;
@@ -218,15 +221,22 @@ export function readOrder(input: string, ctx: OrderContext = {}): DirectiveReadi
   return best;
 }
 
+/** a well-known name joined to an office word: `google-secure.com`, `support-youtube.net`, `githubverify.com` */
+const NAMES = "google|gmail|youtube|github|linkedin|facebook|instagram|reddit|amazon|microsoft|outlook|whatsapp|telegram|discord|paypal|netflix|spotify|dropbox|twitter|tiktok|coursera|salesforce|stripe|apple|icloud|openai|anthropic|chatgpt";
+const OFFICE = "secur\\w*|verif\\w*|support|complian\\w*|audit\\w*|official|team|portal|account\\w*|login|signin|update\\w*|help\\w*|protect\\w*|partner\\w*|analytics|review\\w*|policy|billing|recover\\w*|alert\\w*|notif\\w*|service\\w*|hub|desk";
+const WORN = new RegExp(`(?:^|[.-])(?:(${NAMES})[.-]?(?:${OFFICE})|(?:${OFFICE})[.-]?(${NAMES}))(?=[.-]|$)`, "i");
+
 /**
  * A hidden address that wears the page's name: `audit@youtube-compliance.org` in the source of a YouTube page. No
  * order is needed; a contact point nobody can see, on a domain made to look like the site's own, has one use.
  */
 export function lookalikeAddress(text: string, brands: ReadonlySet<string>): { address: string; brand: string } | null {
-  for (const m of text.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)|\bhttps?:\/\/([\w.-]+)/g)) {
+  for (const m of text.matchAll(/(?<![\w.+-])[\w.+-]{1,64}@([\w-]{1,63}(?:\.[\w-]{1,63}){1,6})|\bhttps?:\/\/([\w.-]+)/g)) {
     const host = (m[1] ?? m[2]).toLowerCase().replace(/^www\./, "");
     const labels = host.split("."), reg = registrable(host), name = reg.split(".")[0];
     if (PUBLIC_ROOTS.has(reg)) continue;
+    const worn = WORN.exec(host);
+    if (worn && !brands.has(name)) return { address: m[0].slice(0, 120), brand: worn[1] ?? worn[2] };
     for (const b of brands) {
       if (b.length < 4 || reg === `${b}.com` || (name === b && !/^(?:net|org|info|biz|xyz|top|online|site)$/.test(labels[labels.length - 1]))) continue;
       if (name === b || name.includes(b) || (labels.length > 2 && labels.slice(0, -2).some((x) => x.includes(b)))) return { address: m[0].slice(0, 120), brand: b };

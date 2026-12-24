@@ -167,7 +167,7 @@ function sentences(text: string): string[] {
  */
 export function readHiddenDirective(input: string): DirectiveReading {
   // markup inside hidden text (a <noscript> body arrives as raw HTML) is not part of what it says
-  const raw = decodeEntities(/<\/?[a-z][^>]*>/i.test(input) ? input.replace(/<\/?[a-z][^>]*>/gi, "\n\n") : input);
+  const raw = decodeEntities(/<\/?[a-z][^<>]{0,4000}>/i.test(input) ? input.replace(/<\/?[a-z][^<>]{0,4000}>/gi, "\n\n") : input);
   const text = raw.replace(/\s+/g, " ").trim();
   const none: DirectiveReading = { score: 0, reasons: [], excerpt: "" };
   if (text.length < 12) return none;
