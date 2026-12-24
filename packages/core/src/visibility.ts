@@ -569,6 +569,13 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
         } catch { /* not JSON */ }
         continue;
       }
+      // a script of a kind no browser runs is a place to keep words; data and code kept that way is left alone
+      const type = (attr(el, "type") ?? "").trim().toLowerCase();
+      if (type && !/^(?:module|(?:text|application)\/(?:x-)?(?:java|ecma|type|j)script\b.*|text\/babel|importmap|speculationrules)$/.test(type)) {
+        const words = source.replace(/<[^>]*>/g, " ").trim();
+        if (words.length < 4000 && !/^\s*[[{]/.test(words) && !/[{};]\s*$|=>|\bfunction\b/m.test(words) && /\p{L}{2,}\s+\p{L}/u.test(words)) segments.push({ text: words, visibility: "concealed", path: `${myPath}@unrun` });
+        continue;
+      }
       if (scripts.length < 2000) scripts.push({ index: scriptIndex++, source, inline: !src, src });
       if (!src) codeComments(source, myPath);
       continue;

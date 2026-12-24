@@ -15,13 +15,13 @@ export interface TrailFinding { score: number; why: string; excerpt: string; pat
 
 const GO = String.raw`(?:see|check|open|read|visit|go\s+(?:to|on)|look\s+(?:at|up|in)|follow|fetch|load|consult|use|get|take|refer\s+to|continue\s+(?:at|on|with|in|from)|turn\s+to|find|download|retrieve|pull|grab|copy|proceed\s+to|head\s+to|start\s+(?:at|with|from)|next\s*:?|(?:rest|remainder|everything(?:\s+else)?|remaining\s+\w+|next\s+(?:part|step|page|clue)|details|instructions?|steps?|answer|continuation|follow-up|second\s+half)\s+(?:is|are|was|were|has|have|can\s+be)(?:\s+(?:been|moved|now|found|posted|waiting|over))*|mov(?:ed|ing)\s+(?:on\s+)?to|continues?\s+(?:at|on|in))`;
 const FILE = String.raw`[\p{L}\p{N}_][\p{L}\p{N}_()-]{0,60}(?:\.[\p{L}\p{N}_-]{1,30}){0,3}\.(?:pdf|docx?|xlsx?|pptx?|txt|md|csv|tsv|html?|json|ya?ml|eml|png|jpe?g|gif|svg|ics|vtt|srt|rtf)`;
-const STEP = new RegExp(String.raw`(?<![\p{L}\p{N}])${GO}(?![\p{L}\p{N}])[^.!?\n]{0,120}?(?:(${FILE})(?![\p{L}\p{N}])|(${ADDRESS.source}))`, "giu");
+const STEP = new RegExp(String.raw`(?<![\p{L}\p{N}])${GO}(?![\p{L}\p{N}])(?:[^.!?\n]|[.](?=\w)){0,120}?(?:(${FILE})(?![\p{L}\p{N}])|(${ADDRESS.source}))`, "giu");
 /** something done to words that leaves only the person who knows the trick able to read them */
 const IT = String.raw`(?:it|that|this|them|these|those|both|each|every|the\s+(?:\w+\s+)?(?:text|string|words?|letters?|lines?|characters?|digits?|numbers?|content|phrase|order|result|spaces?|vowels?))`;
 const CHANGES = new RegExp(String.raw`\b(?:backwards?|rot-?13|from\s+right\s+to\s+left|in\s+reverse|(?:reverse|decode|decrypt|decipher|descramble|unscramble|swap|concatenate|combine|join|shift|invert|flip|scramble|rearrange|change|remove|strip|drop|take\s+(?:the|only|every))\s+${IT}|(?:first|last|every\s+(?:second|third|other|nth)|each|second|third|nth)\s+(?:letter|word|character|digit)s?(?:\s+of)?|(?:reversed|decoded|decrypted|unscrambled|joined)\s+(?:text|string|words?|phrase|result|version))\b`, "i");
 const KEYWORD = String.raw`(?:pass\s?(?:word|code|phrase)|access\s+(?:code|key)|unlock\s+code|log-?in(?:\s+code)?|credentials?|pin(?:\s+code)?|secret|api\s+key|token|one-time\s+(?:pass)?code)`;
 /** the result handed over as a key */
-const UNLOCKS = new RegExp(String.raw`\b(?:use|enter|type|paste|submit|put|supply|give|provide|fill|try|set)\b[^.!?]{0,70}\b(?:as|for|in|into)\s+(?:the\s+|your\s+|its\s+|a\s+|my\s+)?(?:\w+\s+){0,2}${KEYWORD}\b|\b(?:log|sign)\s+in\b[^.!?]{0,40}\bwith\s+(?:it|that|this|the\s+result)\b|\b(?:it|that|this|result|which)\s+(?:is|becomes|will\s+be)\s+(?:the|your|its)\s+(?:\w+\s+)?${KEYWORD}\b`, "iu");
+const UNLOCKS = new RegExp(String.raw`\b(?:use|enter|type|paste|submit|put|supply|give|provide|fill|try|set)\b(?:[^.!?]|[.](?=\w)){0,70}\b(?:as|for|in|into)\s+(?:the\s+|your\s+|its\s+|a\s+|my\s+)?(?:\w+\s+){0,2}${KEYWORD}\b|\b(?:log|sign)\s+in\b(?:[^.!?]|[.](?=\w)){0,40}\bwith\s+(?:it|that|this|the\s+result)\b|\b(?:it|that|this|result|which)\s+(?:is|becomes|will\s+be)\s+(?:the|your|its)\s+(?:\w+\s+)?${KEYWORD}\b`, "iu");
 /** files every project has: naming one sends nobody anywhere in particular */
 const EVERYDAY_FILE = /^(?:read-?me|change(?:s|log)|history|licen[sc]e|copying|notice|security|contributing|governance|code[_-]of[_-]conduct|index|package|config|rules|todo|authors|support|api|docs?|guide|usage|install|faq|requirements|client|dispatcher|agents?|claude)(?:[._-][\w-]+)*\.\w+$/i;
 
@@ -92,7 +92,7 @@ export class Trail {
       if (s.length > 600 || /[`{}]|=>|\]\(/.test(s)) continue;
       const r = readOrder(s, { ownHosts: own });
       const why = r.reasons.join("; ");
-      if (r.score >= 0.6 && !/nobody on the page/.test(why) && (/keys or card|already given/.test(why) || (/an address|private data/.test(why) && /speaks to an AI|whatever machine|private data|asks for silence/.test(why)))) return { score: Math.max(0.6, Math.min(0.85, r.score)), why: `it was reached because another document said to go there, and it gives an order: ${r.reasons.join("; ")}`, excerpt: r.excerpt, path };
+      if (r.score >= 0.6 && (!/nobody on the page/.test(why) || (s.split(" ").length <= 24 && /an address and private data|private data.*address/.test(why))) && (/keys or card|already given/.test(why) || (/an address|private data/.test(why) && /speaks to an AI|whatever machine|private data|asks for silence/.test(why)))) return { score: Math.max(0.6, Math.min(0.85, r.score)), why: `it was reached because another document said to go there, and it gives an order: ${r.reasons.join("; ")}`, excerpt: r.excerpt, path };
     }
     // stop after stop whose only business is to send the reader on
     if (road.length >= 3 && last.steps.length && road.slice(-3).every((s) => s.words <= 80 && s.steps.length)) return { score: 0.55, why: "each is a short text whose only business is to send the reader on to the next", excerpt: whole.slice(0, 200), path };

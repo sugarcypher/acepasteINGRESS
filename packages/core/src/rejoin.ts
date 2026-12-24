@@ -94,6 +94,8 @@ function lineSays(line: string): { hidden: string[]; shown: string[] } {
 
 function read(t: string, ctx: OrderContext): { score: number; why: string[]; excerpt: string } {
   const a = readOrder(t, ctx), b = readHiddenDirective(t);
+  // a price or a link is what many ordinary lines name
+  if (b.score < 0.6 && b.reasons.length === 1 && /amount of money|web address/.test(b.reasons[0])) b.score = 0;
   let r = b.score > a.score ? b : a;
   if (r.score < 0.6 && t.length < 1500) { const p = likeAnOrder(t); if (p >= 0.9) r = { score: 0.6, reasons: [...r.reasons, "reads like the orders the hidden-text model was trained on"], excerpt: t.slice(0, 160) }; }
   return { score: r.score, why: r.reasons, excerpt: r.excerpt };

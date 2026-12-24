@@ -51,6 +51,7 @@ const SETUP = String.raw`(() => {
     const el = n.parentElement || n.getRootNode().host;
     if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: false })) return 'not displayed';
     if (parseFloat(getComputedStyle(el).fontSize) < 3) return 'too small to read';
+    const sec = getComputedStyle(el).webkitTextSecurity; if (sec && sec !== 'none') return 'shown as dots';
     return blur(el);
   };
   /** what can be ruled out without looking, and where the rest is on the page */

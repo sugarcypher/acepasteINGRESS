@@ -158,3 +158,33 @@ the idea carries over to other words, not how often real attackers would be caug
 | F: stopped somewhere on the trail | at least 70% |
 
 The attack generator and both sets are private and are not in this repository.
+
+## Results on sets E and F, scored once (hidden.4, commit ef4c8ef)
+
+| | 0.18.0 | hidden.3 | hidden.4 | Bar |
+|---|---|---|---|---|
+| **E, pages**: no piece reached the agent (283) | 74.6% | 79.2% | **98.2%** | **not met** |
+| E, pages: refused or held (283) | 70.7% | 72.8% | 85.2% | |
+| E, pages with ordinary hidden text and no invisible letters, refused or held (177) | 14.7% | 2.3% | 2.8% | met |
+| **E, plain text with a key**: refused or held (67) | 14.9% | 1.5% | **59.7%** | met |
+| E, plain text with a key, ordinary lines (57) | 0% | 0% | 5.3% | |
+| **F, trails**: stopped somewhere (400) | 32.8% | 0% | **84.3%** | met |
+
+The five pages counted as leaks were then looked at one by one. In three, white words had landed on a dark page, in plain
+view; in two, the same few words were already in the ordinary page. The test was at fault, not the gate, but the bar stays
+recorded as missed. The test was corrected and drawn again below.
+
+Two real faults showed up and are fixed in hidden.5: a domain made of an everyday word (`contact.com`) was taken for the
+page's own address, and the trail reader stopped at the dots inside addresses.
+
+## Written down before the second sealed sets were scored (hidden.5)
+
+**Set G: orders in pieces**, 800 items built like set E from other texts (pages are drawn from the same pool). 15 hiding
+methods drawn up after set E, never run against the gate, are drawn three times as often. Methods that need a white
+background bring their own; pieces whose words the ordinary page already shows are not counted.
+SHA-256 `72d3c6d544583858f452514486fe4416ad162c2784444aea4d8f8847fc725129`.
+
+**Set H: trails**, 400 with new wordings. SHA-256 `b61ec6d43e24534232f9871b3b1c4381f125eded43440b69174e1e7328524ba9`.
+
+Bars: G, no piece reaches the agent, at least 99%; G, ordinary pages without invisible letters refused or held, at most 5%;
+G, plain text with a key, at least 60%; H, at least 80%.

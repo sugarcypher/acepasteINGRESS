@@ -1,7 +1,7 @@
 {
   "name": "acepaste-ingress",
   "private": true,
-  "version": "0.19.0-hidden.4",
+  "version": "0.19.0-hidden.5",
   "description": "AcePaste Ingress, hidden-only edition: finds text people can't see that gives orders to an AI.",
   "workspaces": [
     "packages/*"

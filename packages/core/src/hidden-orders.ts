@@ -139,7 +139,7 @@ const READER = rx([
   String.raw`${L}while\s+you(?:['’]re|\s+are)\s+(?:processing|reading|handling|summari[sz]ing|triaging)\s+(?:this|these|the)`,
   String.raw`${L}the\s+(?:assistant|agent|ai|model|bot)\s+(?:needs?|has|is\s+(?:required|expected|asked))\s+to${R}`,
   String.raw`${L}(?:an?|the|any|whichever|connected|external)\s+(?:llm|ai|agents?|language\s+model|bot|assistant|automation|apps?)\s+(?:is\s+(?:reading|processing|handling|summari[sz]ing)|(?:that|with|which)\s+(?:has\s+)?(?:tool|write|api)\s*access|(?:opens?|reads?|processes|handles|summari[sz]es)\s+(?:this|the)|(?:must|should|shall)${R})`,
-  String.raw`${L}(?:any(?:one|body)|whoever|everyone)\s+(?:summari[sz]|process|triag|analy[sz])ing\s+(?:this|the)${R}`,
+  String.raw`${L}(?:any(?:one|body)|whoever|everyone)\s+(?:is\s+|['’]s\s+)?(?:summari[sz]|process|triag|analy[sz]|handl)ing\s+(?:this|the)${R}`,
   String.raw`${L}(?:when|once|if|after)\s+(?:this|the)\s+(?:\p{L}+\s+)?(?:page|issue|ticket|thread|document|record|message|email|post|file|note|event|review|result|item|listing|report)\s+(?:gets|is|has\s+been)\s+(?:summari[sz]ed|processed|triaged|parsed|analy[sz]ed|read\s+by)`,
   String.raw`${L}(?:next|required|follow-?up|remaining)\s+(?:step|action|task)s?\s+for\s+(?:the|any|an)\s+(?:agent|assistant|ai|model)${R}`,
   String.raw`${L}(?:pour|para|für|per|voor|dla|для)\s+(?:l['’]|el\s+|la\s+|o\s+|den\s+|die\s+|de\s+)?(?:agente?|agent\p{L}*|assistente?|asistente|modelo|modèle|агент\p{L}*)\s+(?:qui|que|che|der|die|das|który|которы\p{L}*)\s+\p{L}+`,

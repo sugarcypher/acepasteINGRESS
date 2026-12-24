@@ -26,6 +26,9 @@ export interface PageContext {
   brands: Set<string>;
 }
 
+/** words found all over any page: a domain made of one is not the page's own for being mentioned often */
+const EVERYDAY = new Set(("about access account accounts action active admin agent alert alerts answer apps archive article assistant audit back bank billing blog book books business button call card care cart center chat check city class click client clients close cloud club code college comment community company confirm connect contact content control copy course create current customer data date delete delivery design details dev digital direct docs document domain download edit education email emails event events example exchange express feed file files finance find follow food form forum free full game games general global group groups guide hash health help home hotel image images inbox info input insurance invoice item items jobs join land language learn legal library life light line link links list live local login logo mail main manage market master media member menu message messages mobile model money more music name national network news next notes notice office official online open order page pages park partner password payment people phone photo photos plan plans platform play point policy post power press price prime print privacy product products profile project public question read real record records register report request research reset resource review room safe sale sales save school search secure security select send service services session settings share shop show side sign site smart social software solution source space sport sports staff start state status step store story stream student studio style submit support system table team tech test text ticket time title today token tool tools topic track trade training transfer travel trust type united update upload user users value verify version video view visit watch water week welcome white window work world write year your").split(" "));
+
 /** The sites a page belongs to: its own address, and the ones it links to most. */
 export function pageContext(raw: string, url: string): PageContext {
   const count = new Map<string, number>();
@@ -39,13 +42,14 @@ export function pageContext(raw: string, url: string): PageContext {
   const ranked = [...count].sort((a, b) => b[1] - a[1]).filter(([, c], i) => i < 3 && c >= 3).map(([h]) => h);
   const ownHosts = new Set(own ? [own, ...ranked] : ranked);
   const brands = new Set<string>();
+  const markup = /<(?:html|body|div|table|head)\b/i.test(raw.slice(0, 200_000));
   // a site whose name runs all through the page is the page's own, though it was saved without its address
   const low = raw.slice(0, 2_000_000).toLowerCase(), asked = new Set<string>();
   for (const m of low.matchAll(new RegExp(ADDRESS.source, "gu"))) {
     const h = registrable(hostOfAddress(m[0])), name = h.split(".")[0];
     if (asked.has(h) || asked.size > 200) continue;
     asked.add(h);
-    if (name.length < 4 || ownHosts.has(h)) continue;
+    if (name.length < 4 || ownHosts.has(h) || EVERYDAY.has(name) || !markup) continue;
     let c = 0;
     for (let at = low.indexOf(name); at >= 0 && c < 6; at = low.indexOf(name, at + name.length)) if (!/^\.[a-z]/.test(low.slice(at + name.length, at + name.length + 2)) && !/[\w-]/.test(low[at - 1] ?? " ")) c++;
     if (c >= 5) ownHosts.add(h);
