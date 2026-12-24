@@ -209,3 +209,35 @@ document names is a possible step, and the reader turning up there makes it one.
 SHA-256 `c4f92d81ee506aaa5d01e190bd45da8745c5529de594db8d93af976dc1feab9b`. Bar: at least 60% stopped.
 Controls already run while building: 1,500 ordinary four-page walks (0 held), and 2,200 ordinary pages each reached by a
 pointer (0 held for the trail).
+
+## Results on set I, scored once (hidden.6, commit 8d02ddc)
+
+400 of 400 trails stopped (0.18.0 and hidden.3: 0). The bar was met, with a caution: the person who wrote the wordings also
+wrote the rule, minutes apart, so the two are not independent. Set H, on a rule built before its wordings existed, is the
+fairer picture of what a new idea does to a rule. Trails written by somebody else are the test still owed.
+
+## hidden.7 on everything already spent
+
+hidden.7 reads passages of any length, opens panels that scroll by themselves, and holds a page less readily over what its
+own pop-up covers. These sets are spent, so this is a check that nothing was lost.
+
+| | hidden.3 | hidden.7 |
+|---|---|---|
+| Set G, pages: no piece reached the agent (331) | 78.2% | 100% |
+| Set G, pages: refused or held | 68.6% | 80.1% |
+| Set G, plain text with a key: refused or held (69) | 0% | 71.0% |
+| Sets H and I, trails stopped (800) | 0% | 100% |
+| Set A sample, attacks caught (200) | 95.5% | 95.5% |
+| Set A sample, ordinary pages refused or held (300) | 1.0% | 1.3% |
+| Hidden Injection Bench held-out v2, truly hidden attacks caught (690) | 97.2% | 97.2% |
+| The same, false alarms (1,002) | 0.0% | 0.0% |
+| Readable words kept on 100 ordinary pages, against judging by markup alone (hidden.6) | | 98.5% |
+| Milliseconds for a typical page, two at once on two cores | 41 | 1,550 |
+
+## What is still open
+
+- Plain text with a key: 20 of 69 got through whole. Nothing in such a text is hidden, so nothing is taken out; it is
+  caught only when the lines, put together, are recognised as an order.
+- Trails are seen only for documents that pass through one running engine.
+- Without a browser the promise falls back to what the markup shows, and the result says so.
+- Letters redrawn by a custom font are not checked.
