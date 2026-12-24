@@ -12,3 +12,6 @@ dist/
 # Pro Rules signing key: never commit (tools/pro-rules/sign.mjs --keygen)
 pro-rules-signing.key
 *.signing.key
+
+# Ingress Cloud is plain JavaScript with no build step: its dist/ is the source
+!packages/cloud/dist/
