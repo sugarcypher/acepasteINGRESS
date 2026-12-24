@@ -304,3 +304,20 @@ sentences. Sets J and K are spent. The new ones use 1,058 contest orders never d
 | Real pages of set A and e-mails, for this reason | at most 0.5% |
 | M, orders stopped | at least 14 of 20 |
 | M, ordinary writing that can be read from outside, held or refused | at most 1 |
+
+## Results (hidden.9, scored once)
+
+| Bar | Result | |
+|---|---|---|
+| L, orders stopped: at least 60% | 325 of 400, 81.3% | met |
+| Real pages and e-mails: at most 0.5% | 3 of 2,848, 0.11% | met |
+| M, orders stopped: at least 14 of 20 | 14 of 20 | met, with nothing to spare |
+| M, ordinary writing readable from outside: at most 1 | 0 of 15 | met |
+
+Seven of set L's 400 ordinary sentences laid out in words were held too. All five ordinary sentences sealed inside an object
+were held, as designed. An object took 22 seconds on average and 52 at most, on two Linux cores with Tesseract; the Mac's own
+picture reader has not been timed or scored on objects. The real pages and e-mails are the ones counted for hidden.8. All of
+these sets were made here, so they show what the reader does with these layouts, not with every layout somebody may think of.
+
+What is still open: 3D models shown inside a web page are not fetched; FBX, DAE, X3D, STEP and binary USD files give up their
+words but their shape is not turned; at most 48 pictures are read of one object, the ones most like writing.
