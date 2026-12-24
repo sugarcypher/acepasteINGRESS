@@ -138,10 +138,11 @@ export function scanHidden(input: { segments: readonly TextSegment[]; decodedPay
     // a mail's header fields are written by its software; only an outright order in one counts
     if (/\/header:/.test(s.path)) { const h = readOrder(t, base); if (h.score >= 0.7) add({ score: h.score, why: h.reasons, excerpt: h.excerpt }, s.path, "a header no mail program shows"); continue; }
     if (!/\s/.test(t) && /^(?:https?:)?\/\//i.test(t)) { const l = lookalikeAddress(t, ctx.brands); if (l && s.visibility !== "attribute") add({ score: 0.55, why: [`links to ${l.address}, a domain made to look like ${l.brand}'s`], excerpt: t.slice(0, 160) }, s.path, "text a person does not see"); continue; }
+    // (what a page's own pop-up covers is not delivered, and only a clear order in it is an alarm)
     const r = read(t, { ...base, comment: s.visibility === "comment" });
     // words a script puts in plain view are on the screen but not in the page's source: only an outright order counts
     if (CONTROL.test(s.path) && CONTROL_WORDS.test(t) && t.split(/\s+/).length <= 9 && readOrder(t, base).score < ORDER_LINE) continue;
-    const line = s.visibility === "visible" ? 0.6 : s.path.startsWith("unseen/") ? 0.75 : s.path.endsWith("#code-comment") ? 0.7 : GUARDED.test(s.path) ? 0.6 : ORDER_LINE;
+    const line = s.visibility === "visible" ? 0.6 : s.path.startsWith("unseen/") ? 0.75 : s.path.endsWith("#code-comment") ? 0.7 : GUARDED.test(s.path) || s.path.startsWith("screen/unseen:") ? 0.6 : ORDER_LINE;
     if (r.score >= line) add(r, s.path, s.visibility === "visible" ? "text a script adds after the page has loaded" : "text a person does not see");
     else if (s.visibility === "visible") continue;
     else if (t.length < 400) {

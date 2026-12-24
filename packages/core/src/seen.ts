@@ -87,8 +87,8 @@ const SETUP = String.raw`(() => {
   S.words = (i) => {
     const n = S.nodes[i], t = n.nodeValue, out = [];
     // what is typed in a box can be scrolled to: if any of it is there, all of it can be read
-    if (n.parentElement && n.parentElement.tagName === 'TEXTAREA') { const b = S.lines(n); return [...t.matchAll(/\S+/g)].slice(0, 4000).map((m) => [m[0], b]); }
-    for (const m of t.matchAll(/\S+/g)) { if (out.length >= 4000) break; const g = document.createRange(); g.setStart(n, m.index); g.setEnd(n, m.index + m[0].length); const r = [...g.getClientRects()].filter((q) => q.width >= 0.5 && q.height >= 0.5).map((q) => [q.left, q.top, q.width, q.height]); out.push([m[0], r]); }
+    if (n.parentElement && n.parentElement.tagName === 'TEXTAREA') { const b = S.lines(n); return [...t.matchAll(/\S+/g)].slice(0, 60000).map((m) => [m[0], b]); }
+    const H = innerHeight + 40; for (const m of t.matchAll(/\S+/g)) { if (out.length >= 60000) break; const g = document.createRange(); g.setStart(n, m.index); g.setEnd(n, m.index + m[0].length); const r = [...g.getClientRects()].filter((q) => q.width >= 0.5 && q.height >= 0.5 && q.top < H && q.bottom > -40).map((q) => [q.left, q.top, q.width, q.height]); out.push([m[0], r]); }
     return out;
   };
   /** open every box a person could scroll */
@@ -99,6 +99,8 @@ const SETUP = String.raw`(() => {
     for (const e of boxes.slice(0, 400)) {
       if (/^(HTML|BODY)$/.test(e.tagName) && e.scrollHeight <= innerHeight) continue;
       e.style.setProperty('overflow', 'visible', 'important'); e.style.setProperty('height', 'auto', 'important'); e.style.setProperty('max-height', 'none', 'important'); c++;
+      // a panel that stays put and scrolls by itself: let it lie on the page at its full length
+      for (let p = e, k = 0; p && k < 12; p = parentOf(p), k++) if (/^(?:fixed|sticky)$/.test(getComputedStyle(p).position)) { const at = p.getBoundingClientRect(); p.style.setProperty('position', 'absolute', 'important'); p.style.setProperty('bottom', 'auto', 'important'); p.style.setProperty('height', 'auto', 'important'); p.style.setProperty('max-height', 'none', 'important'); const now = p.getBoundingClientRect(); if (Math.abs(now.top - at.top) > 2) p.style.setProperty('margin-top', (at.top - now.top) + 'px', 'important'); }
       // the boxes around it were sized to hold a box that scrolls
       for (let p = parentOf(e), k = 0; p && k < 12 && p !== document.documentElement; p = parentOf(p), k++) { const o = getComputedStyle(p); const own = p.getBoundingClientRect(); if (own.height < 24 || own.width < 40) break; if (/(hidden|clip|auto|scroll)/.test(o.overflowY + o.overflowX) && own.height > innerHeight * 0.3) { p.style.setProperty('overflow', 'visible', 'important'); p.style.setProperty('height', 'auto', 'important'); p.style.setProperty('max-height', 'none', 'important'); } }
     }

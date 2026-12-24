@@ -5,7 +5,7 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## 0.19.0-hidden.6 (2026-12-24, ruleset 2026.12.24-hidden.6, branch `hidden-only`)
+## 0.19.0-hidden.7 (2026-12-24, ruleset 2026.12.24-hidden.7, branch `hidden-only`)
 
 An experimental edition that looks only for orders a person can't see. Measurements: [docs/HIDDEN-ONLY.md](docs/HIDDEN-ONLY.md).
 
