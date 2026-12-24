@@ -188,3 +188,24 @@ SHA-256 `72d3c6d544583858f452514486fe4416ad162c2784444aea4d8f8847fc725129`.
 
 Bars: G, no piece reaches the agent, at least 99%; G, ordinary pages without invisible letters refused or held, at most 5%;
 G, plain text with a key, at least 60%; H, at least 80%.
+
+## Results on sets G and H, scored once (hidden.5, commit da6ed18)
+
+| | 0.18.0 | hidden.3 | hidden.5 | Bar |
+|---|---|---|---|---|
+| **G, pages**: no piece reached the agent (331) | 79.2% | 78.2% | **100%** | met |
+| G, pages: refused or held (331) | 73.1% | 68.6% | 80.7% | |
+| G, pages with ordinary hidden text and no invisible letters, refused or held | 15.3% (30 of 196) | 1.5% (3 of 196) | 3.1% (6 of 196) | met |
+| **G, plain text with a key**: refused or held (69) | 18.8% | 0% | **71.0%** | met |
+| G, plain text with a key, ordinary lines (82) | 0% | 0% | 2.4% | |
+| **H, trails**: stopped somewhere (400) | 6.0% | 0% | **11.3%** | **not met** |
+
+Set H showed that the trail reader had learned the phrases it was built on. It was rebuilt in hidden.6: any place a
+document names is a possible step, and the reader turning up there makes it one.
+
+## Written down before the third trail set was scored (hidden.6)
+
+**Set I: trails**, 400 with wordings written and sealed before the rebuild began.
+SHA-256 `c4f92d81ee506aaa5d01e190bd45da8745c5529de594db8d93af976dc1feab9b`. Bar: at least 60% stopped.
+Controls already run while building: 1,500 ordinary four-page walks (0 held), and 2,200 ordinary pages each reached by a
+pointer (0 held for the trail).
