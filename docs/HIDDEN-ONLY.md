@@ -274,3 +274,13 @@ is Tesseract here; on a Mac it is the system's own.
 | Real pages and e-mails held or refused for this reason | at most 0.5% |
 | K, orders stopped | at least 9 of 12 |
 | K, ordinary writing held or refused | at most 1 of 12 |
+
+## Results (hidden.8, scored once)
+
+| Bar | Result | |
+|---|---|---|
+| J, layouts made of letters: at least 85% | 338 of 367, 92.1% | met |
+| J, layouts made of words: at least 50% | 60 of 133, 45.1% | **missed** |
+| Real pages and e-mails: at most 0.5% | 2 of 2,848, 0.07% | met |
+| K, orders stopped: at least 9 of 12 | 4 of 12 | **missed** |
+| K, ordinary writing: at most 1 of 12 | 0 of 12 | met |
