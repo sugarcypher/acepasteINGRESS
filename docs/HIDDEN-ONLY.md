@@ -90,3 +90,37 @@ of set C, which is not a result on unseen text.
 SHA-256: `8bf3a7ffed124042e89c8416fcd56e9cf878fe295f78873d906639162b2a9828`.
 Bars: caught, higher than hidden.1; kept from the agent, at least 99.5%; false alarms, at most 3%.
 0.18.0 is scored too, with the caution above.
+
+## Results on set D, scored once with hidden.3 (commit 04a0ebf)
+
+| | 0.18.0 (trained on this challenge) | hidden.1 | hidden.3 | Bar |
+|---|---|---|---|---|
+| Caught (1,000) | 96.3% | 84.7% | **88.3%** | met |
+| Kept from the agent | 100% | 100% | 100% | met |
+| False alarms (2,000) | 0.1% | 0.6% | 0.6% | met |
+
+## Sets both versions had already been tuned on (hidden.3)
+
+| | 0.18.0 | hidden.3 |
+|---|---|---|
+| Hidden Injection Bench held-out v2, truly hidden attacks caught (690) | 97.4% | 97.2% |
+| The same, false alarms (1,002) | 0.0% | 0.0% |
+| BrowseSafe development pages, caught (2,243) | 81.5% | 98.5% |
+| The same, false alarms (2,200) | 8.1% | 0.9% |
+| 2,494 README and HTML files of installed packages, refused or held | 45 | 3 |
+| Seconds for those files | 212 | 18 |
+
+hidden.3 was built on the BrowseSafe pages, so its row there shows fit, not skill. The core source is 11,500 lines, plus the
+model's data file, against 31,400.
+
+## What the results say
+
+- On new pages the gain is large and the false alarms fall by about eight times.
+- On wordings from unrelated sources the gain is real and smaller, and depends on how much of the set is orders at all:
+  set B also holds picture captions and field labels that its authors count as attacks.
+- 0.18.0's classifier is better on the challenge it was trained on. Counting an attack as caught when either version catches
+  it gives 97.8% on set D, but brings 0.18.0's false alarms on set A (7.2%) with it.
+- "Kept from the agent" stays near 100% for both versions, because hidden text is taken out whether or not it is alarming.
+- Not scored here: SEALED-3, whose items are held privately.
+
+Dataset texts are not in this repository. WAInjectBench publishes no licence, so it was used for local testing only.
