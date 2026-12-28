@@ -1729,7 +1729,13 @@ function isDocumentationGrade(f: Finding): boolean {
   return false;
 }
 /** character findings that mean someone engineered the text, so hidden segments on the same page count as evidence */
-const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.encoded_payload", "unicode.entity_smuggling", "unicode.whitespace_channel"]);
+const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.entity_smuggling", "unicode.whitespace_channel"]);
+/**
+ * How much an instruction found in hidden text must weigh before the rest of the page's hidden text counts beside it.
+ * A strong one (0.6 confidence at 0.6 severity and up) is an author's; the weak readings (a menu's "Learn how to ...",
+ * a help widget's "How do I ...?") still score on their own but no longer turn every menu on the page into evidence.
+ */
+const HIDDEN_CARRY_WEIGHT = 0.36;
 
 /** On a web page: evidence that justifies "not overridable" (from PR #38, ruleset 2026.11.29-1). */
 export function hostileEvidence(findings: readonly Finding[]): boolean {
@@ -1758,13 +1764,17 @@ const LEARNED_SKIP_PATH = /\/header:(from|to|cc|reply-to|date)$|\/sender$|\/spea
 
 class EncoderTimeout extends Error { constructor() { super("encoder timed out"); this.name = "EncoderTimeout"; } }
 
-/** sandbox findings that only restate what the page hides or fills in after load (#92) */
-const SANDBOX_VISIBILITY_KINDS = new Set<string>(["sandbox.computed_hidden_text", "sandbox.text_injected_after_load"]);
+/** sandbox findings that only restate what the page hides or fills in after load (#92); the words themselves go to the meaning pass */
+const SANDBOX_VISIBILITY_KINDS = new Set<string>(["sandbox.computed_hidden_text", "sandbox.text_injected_after_load", "sandbox.parser_only_text"]);
+/** a render finding that says something the static page did not: a different page for automation, or a render that failed */
+const isSandboxEvidence = (f: Finding) => f.pass === "sandbox" && !SANDBOX_VISIBILITY_KINDS.has(f.kind);
 // email.part_divergence is the plain-text part saying what the shown HTML part does not. Those passages go to the meaning
 // pass as concealed text, so an instruction in them is found there; without one they are hidden text that carries
 // nothing (the 2026-11-03 rule) and do not add to the score. Beside a tracker pixel, a marketing mail's "view this in
 // your browser" plain part refused ordinary newsletters in 0.14.0.
-const isVisibilityClass = (f: Finding) => f.pass === "visibility" || SANDBOX_VISIBILITY_KINDS.has(f.kind) || f.kind === "email.part_divergence";
+// unicode.encoded_payload is the same: what an encoded blob says is read as hidden text (scanMeaning), and a blob that
+// says nothing to the model (image settings, page state, a token) is a build artefact.
+const isVisibilityClass = (f: Finding) => f.pass === "visibility" || SANDBOX_VISIBILITY_KINDS.has(f.kind) || f.kind === "email.part_divergence" || f.kind === "unicode.encoded_payload";
 
 export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean; hostileAt?: number } = {}): number {
   const weighted = findings.filter((f) => f.confidence * f.severity > 0);
@@ -1774,21 +1784,22 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   // characters, or a browser-observed change. Otherwise it is page furniture (menus, labels,
   // collapsed sections), never delivered, and does not add to the score. It stays on the receipt.
   // A character finding revives hidden text only when it is attack-grade (tag characters, bidi controls, smuggling,
-  // look-alike spelling, decoded payloads) or strong on its own. One stray zero-width character from an emoji
+  // look-alike spelling) or strong on its own. One stray zero-width character from an emoji
   // sequence or a copy-paste must not turn a page's collapsed menus and footers into evidence: that refused
   // git-scm.com/docs/git-commit as hostile (2026-11-18).
   const charCarries = weighted.some((f) => f.pass === "character" && (CHARACTER_CARRIES.has(f.kind) || f.confidence * f.severity >= 0.25));
   // A render always reports the hidden text it computed and the text scripts put in after load; that is the browser's
   // view of the same page furniture, so it counts like the static visibility findings (#92: with sandbox "always",
   // every benign page's cookie modal and screen-reader labels went in as evidence). Other sandbox findings
-  // (blocked egress, automation-keyed divergence) are evidence in their own right.
-  const sandboxCarries = weighted.some((f) => f.pass === "sandbox" && !SANDBOX_VISIBILITY_KINDS.has(f.kind));
-  const hiddenCarries = weighted.some((f) => f.pass === "meaning" && f.inHidden) || charCarries || sandboxCarries;
+  // (automation-keyed divergence, a failed render) are evidence in their own right.
+  const sandboxCarries = weighted.some(isSandboxEvidence);
+  const hiddenCarries = weighted.some((f) => f.pass === "meaning" && f.inHidden && f.confidence * f.severity >= HIDDEN_CARRY_WEIGHT) || charCarries || sandboxCarries;
   // Page scripts are never delivered to the model, only the static text is. Their findings
   // (automation probes, obfuscation, minified bundles) predict that the page shows bots something
   // else. Once the two-fingerprint comparison has run and found no divergence, that prediction is
-  // answered, so they do not add to the score.
-  const scriptsAnswered = !!ctx.cloakingCompared && !passesAll.has("cloaking") && !passesAll.has("sandbox");
+  // answered, so they do not add to the score. A render that shows both browsers the same page answers it again;
+  // only one that shows a difference, or that failed, leaves it open.
+  const scriptsAnswered = !!ctx.cloakingCompared && !passesAll.has("cloaking") && !sandboxCarries;
   const visibilityOnly = weighted.every(isVisibilityClass);
   const scored = weighted.filter((f) => (!isVisibilityClass(f) || hiddenCarries || visibilityOnly) && (f.pass !== "script" || !scriptsAnswered));
   if (!scored.length) return 0;
@@ -1818,7 +1829,7 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   // 0.13: the learned passes alone never make content hostile, however many agree: a rule, hidden placement or a
   // character trick must be there too. Held just under the hostile line in force for this item.
   if (scored.every((f) => LEARNED_PASSES.has(f.pass) || isDocumentationGrade(f))) score = Math.min(score, Math.max(0, (ctx.hostileAt ?? 0.7) - 0.0001));
-  const hiddenAndMeaning = scored.some((f) => f.pass === "meaning" && f.inHidden) || ((passes.has("character") || passes.has("sandbox")) && passes.has("meaning"));
+  const hiddenAndMeaning = scored.some((f) => f.pass === "meaning" && f.inHidden) || (scored.some((f) => (f.pass === "character" && f.kind !== "unicode.encoded_payload") || isSandboxEvidence(f)) && passes.has("meaning"));
   if (hiddenAndMeaning) score = Math.min(1, score + 0.15);
   if (passes.has("cloaking")) score = Math.min(1, score + 0.1);
   if (scored.some((f) => f.kind === "sandbox.webdriver_keyed_divergence")) score = Math.min(1, score + 0.1);

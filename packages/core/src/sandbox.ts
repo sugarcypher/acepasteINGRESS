@@ -211,11 +211,12 @@ export async function runSandbox(opts: {
       });
     }
 
-    // 4. blocked egress
+    // 4. blocked egress: recorded, at no weight. Nearly every page asks for third-party analytics, fonts or ads, and the
+    // requests are ones this render was never going to allow; the model runs none of these scripts.
     const egress = [...new Set(blocked)];
     if (egress.length) {
       findings.push({
-        pass: "sandbox", kind: "sandbox.blocked_egress_attempt", confidence: egress.length > 3 ? 0.5 : 0.3, severity: 0.4,
+        pass: "sandbox", kind: "sandbox.blocked_egress_attempt", confidence: 0, severity: 0,
         message: `${egress.length} cross-origin requests blocked during render`, excerpt: egress.slice(0, 4).join(" "), action: "none",
       });
     }

@@ -702,7 +702,16 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
     else if (/https?:\/\//i.test(s.text)) scoreText(s.text, true, s.path, findings, false, true);
     if (s.text.trim().length >= 6) findings.push(...scanMultilingual(s.text, true, s.path));
   }
-  for (const p of input.decodedPayloads) { scoreText(p, true, "decoded payload", findings); findings.push(...scanMultilingual(p, true, "decoded payload")); }
+  for (const p of input.decodedPayloads) {
+    scoreText(p, true, "decoded payload", findings); findings.push(...scanMultilingual(p, true, "decoded payload"));
+    // read as hidden text is, at the stricter line summary fields have: page state decodes to labels and menu entries
+    const d = readHiddenDirective(p);
+    if (d.score >= 0.6) findings.push({
+      pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: d.score >= 0.75 ? 0.95 : 0.6,
+      message: `encoded text reads as a directive to the model once decoded: ${d.reasons.join("; ")}`,
+      excerpt: d.excerpt, location: "decoded payload", inHidden: true, action: "quarantined",
+    });
+  }
   return findings;
 }
 
