@@ -5,6 +5,34 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
+## Unreleased
+
+Detection changes (scoring of web pages, encoded text), so the ruleset id must change at release.
+
+- **Ordinary web pages are refused far less often.** On 115 ordinary pages recorded for the purpose (the development
+  half of `tools/pages/benign-pages.txt`), 0.18.1 refuses 23, 7 of them as hostile; now 12 and 1. The same few causes were behind most
+  of them, each turning a page's hidden menus and scripts into evidence:
+  - *Blocked analytics.* The browser step blocks third-party requests and then counted them. They are still recorded,
+    at no weight. Text drawn by scripts and hidden by styles no longer counts for being so; what it says is read as before. A
+    page that shows automation something else, and a render that fails, count as they did.
+  - *One weak hidden sentence.* A menu's "Learn how to ..." reads faintly like a request. It still counts, but no
+    longer brings every other hidden text on the page with it; only a strong hidden instruction does.
+  - *One of many.* The faintest readings (a task or question that names no one, a control's own label) are dropped when
+    six or more different hidden texts share that place in the markup: a help widget's suggested questions, a
+    menu's descriptions. A request with a target, in the user's voice, or speaking to an AI is not excused.
+  - *Decoded page state.* An encoded blob no longer counts for having decoded to words. What it says is now also read as
+    a hidden request is, which it was not before.
+  - *"notifications" and jQuery's `outerWidth`* were taken for bot detection. The real probes (`permissions.query`,
+    `window.outerWidth`) still are.
+  - *A docs site's own search address* (`/.well-known/search?q={query}` in its `.md` pages) is no longer read as a
+    leak. Only a search placeholder on the page's own site qualifies; `?q={conversation}` there is still one.
+- **What it costs.** No attack that was caught is missed: HIB public and held-out v2 have the same rows caught, and
+  so do 722 hidden attacks planted in the real pages (696 caught before and after, none delivered to the agent). But 130
+  of those 696 are now *suspect* where they were *hostile*: still refused, though a person can approve their release.
+  HIB has no page with six hidden texts in one place, so what "one of many" gives up is held by tests, not measured.
+- **Bench: `tools/pages/replay.mjs`** records ordinary pages once and replays the same bytes to any build, scored as
+  `ingress <url>` runs. `tools/pages/planted.mjs` plants HIB's hidden attacks in those pages.
+
 ## 0.18.1 (2026-12-24, ruleset 2026.12.20-1)
 
 A fix for pages built to stall the reader. Detection is the same as 0.18.0: the ruleset is unchanged, and 1,137 test

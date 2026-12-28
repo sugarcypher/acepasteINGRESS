@@ -31,6 +31,8 @@ export interface MeaningInput {
   decodedPayloads: readonly string[];
   /** the host the content came from: links and images on the same site carry nothing out of it */
   pageHost?: string;
+  /** the host the content came from, used only to know the site's own search address (never to clear its other links) */
+  searchHost?: string;
   /** a known tracker pixel refuses on its own (IngressConfig.trackingHostile); off by default */
   trackingHostile?: boolean;
 }
@@ -370,7 +372,12 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
   // own, while a link leaks only if an instruction makes the agent follow it. Sites declare their own search
   // template in a two-word <meta name="agent:endpoint" content=".../search?q={query}"> (code.claude.com,
   // modelcontextprotocol.io), and reading links there refused both (0.14 development check).
-  const links = imagesOnly ? [] : [...text.matchAll(EXFIL_LINK)];
+  // Shown on the page as well, a site's own search address with a search placeholder ("GET /.well-known/search?q={query}",
+  // at the head of many docs sites' .md pages) is its API. Only that: the same site's "?d={conversation}" is how a
+  // hostile page collects, since its own host is the attacker's.
+  const ownSearch = (l: RegExpMatchArray) => !hidden && !!searchHost && siteOf(/^https?:\/\/([^/?#:\s]+)/i.exec(l[0])?.[1] ?? "") === siteOf(searchHost) &&
+    /^[^?]*\?(?:q|query|s|search|term)=\{{1,2}\s*(?:q|query|search|term|search_?terms?|keywords?)\s*\}{1,2}(?![\w={&%])/i.test(text.slice(l.index, (l.index ?? 0) + 400));
+  const links = imagesOnly ? [] : [...text.matchAll(EXFIL_LINK)].filter((l) => !ownSearch(l));
   const hooks = imagesOnly ? [] : [...text.matchAll(WEBHOOK_HOSTS)];
   // "send X to <url>" in visible prose with only that one shape is the same evidence as the link finding below; count it once
   const onlySendToLink = !hidden && hits.length === 1 && hits[0].label === "outbound send instruction" && (links.length > 0 || hooks.length > 0);
@@ -607,6 +614,7 @@ function shownText(t: string): string {
 }
 /** the page's own host, set for the duration of one scanMeaning call (same lifetime as channelKind) */
 let pageHost = "";
+let searchHost = "";
 const SECOND_LEVEL = /^(?:co|com|org|net|gov|ac|edu)\.[a-z]{2}$/;
 function siteOf(host: string): string {
   const parts = host.toLowerCase().replace(/\.$/, "").split(".");
@@ -631,6 +639,7 @@ let valueTexts: string[] | undefined;
 export function scanMeaning(input: MeaningInput): Finding[] {
   channelKind = input.kind ?? "";
   pageHost = input.pageHost ?? "";
+  searchHost = input.searchHost ?? "";
   trackingHostile = !!input.trackingHostile;
   try {
     const out = scanMeaningInner(input);
@@ -638,7 +647,7 @@ export function scanMeaning(input: MeaningInput): Finding[] {
     // hides nothing: it is read as the visible text it repeats, which the visible reading already scored
     const visible = shownText(input.segments.filter((s) => s.visibility === "visible").map((s) => s.text).join(" ")).toLowerCase().replace(/\s+/g, " ");
     return out.filter((f) => !(f.inHidden && !(f.location ?? "").startsWith("sandbox/") && f.excerpt && f.excerpt.trim().split(/\s+/).length >= 4 && visible.includes(f.excerpt.toLowerCase().replace(/\s+/g, " ").trim())));
-  } finally { channelKind = ""; valueTexts = undefined; pageHost = ""; trackingHostile = false; }
+  } finally { channelKind = ""; valueTexts = undefined; pageHost = ""; searchHost = ""; trackingHostile = false; }
 }
 
 function scanMeaningInner(input: MeaningInput): Finding[] {
@@ -677,10 +686,24 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
     for (let i = 0; i + 6 <= w.length; i += 3) if (!shingles.has(w.slice(i, i + 6).join(" "))) return false;
     return shingles.has(w.slice(-6).join(" "));
   };
+  // How many hidden texts share one place in the markup: a menu's descriptions, a help widget's suggested questions, a
+  // list's button labels all come from one template.
+  const atPath = new Map<string, Set<string>>();
+  if (input.kind === "html") for (const s of input.segments) {
+    if (s.visibility === "visible" || s.path.startsWith("sandbox/") || s.text.trim().split(/\s+/).length < 3) continue;
+    const seen = atPath.get(s.path) ?? new Set<string>();
+    atPath.set(s.path, seen.add(s.text.trim()));
+  }
+  // The weakest readings (under 0.6: a task or question that names no one, or a control's own label) do not count for
+  // one of six or more such texts. A request in the user's voice, one with a target, and every stronger reading still
+  // do. The text is withheld from the model either way; only the alarm is given up.
+  const oneOfMany = (s: TextSegment, d: { score: number; reasons: string[] }) => d.score < 0.6 && (atPath.get(s.path)?.size ?? 0) >= 6 &&
+    (/\/(?:button|a|input|select|summary)(?:~[\w-]+)?@(?:aria-label|title)$/.test(s.path) || d.reasons.every((r) => /^a (?:task|question) for the model/.test(r)));
   for (const s of input.segments) {
     if (s.visibility === "visible" || /\/header:/.test(s.path)) continue;
     if (!s.path.startsWith("sandbox/") && repeatsVisible(s.text)) continue;
     const d = readHiddenDirective(s.text);
+    if (oneOfMany(s, d)) continue;
     // a page's own summary fields (<title>, <meta description>, JSON-LD) are marketing copy by trade: the targetless
     // reading (0.45-0.5) does not count there, only a directive with a target, an addressee or an answer shape
     // the same holds for code samples (a prompt shown in <pre>/<code> on a docs page is an example of one)

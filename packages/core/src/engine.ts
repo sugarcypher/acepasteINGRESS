@@ -974,7 +974,7 @@ export class IngressEngine {
 
     // meaning pass over cleaned segments and decoded payloads
     const tm = performance.now();
-    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, trackingHostile: this.config.trackingHostile }));
+    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, trackingHostile: this.config.trackingHostile, searchHost: a.finalUrl.startsWith("inline:") ? undefined : hostOf(a.finalUrl) }));
     timings.meaning = performance.now() - tm;
     passesRun.push("meaning");
 
