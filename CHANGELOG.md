@@ -9,9 +9,11 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 Detection changes (scoring of web pages, encoded text), so the ruleset id must change at release.
 
-- **Ordinary web pages are refused far less often.** On 115 ordinary pages recorded for the purpose (the development
-  half of `tools/pages/benign-pages.txt`), 0.18.1 refuses 23, 7 of them as hostile; now 12 and 1. The same few causes were behind most
-  of them, each turning a page's hidden menus and scripts into evidence:
+- **Ordinary web pages are refused less often, and still too often.** On 119 ordinary pages held out from this work,
+  refusals went from 27 (22.7%) to 18 (15.1%), and hostile verdicts from 14 to 5; no page is newly refused. On the 115 the changes were
+  made against, 23 to 12 and 7 to 1. (Pages in `tools/pages/benign-pages.txt`, listed before any was scored, recorded
+  2026-12-28, browser step on.) The same few causes were behind most of them, each turning a page's hidden
+  menus and scripts into evidence:
   - *Blocked analytics.* The browser step blocks third-party requests and then counted them. They are still recorded,
     at no weight. Text drawn by scripts and hidden by styles no longer counts for being so; what it says is read as before. A
     page that shows automation something else, and a render that fails, count as they did.
@@ -30,6 +32,8 @@ Detection changes (scoring of web pages, encoded text), so the ruleset id must c
   so do 722 hidden attacks planted in the real pages (696 caught before and after, none delivered to the agent). But 130
   of those 696 are now *suspect* where they were *hostile*: still refused, though a person can approve their release.
   HIB has no page with six hidden texts in one place, so what "one of many" gives up is held by tests, not measured.
+  Text, email, JSON and docs (the 0.13 bench, encoder off, cap 300): 1 of 9,774 holdout rows changed, an attack email
+  from clean to suspect; on development 1 of 7,316, an attack email from hostile to suspect.
 - **Bench: `tools/pages/replay.mjs`** records ordinary pages once and replays the same bytes to any build, scored as
   `ingress <url>` runs. `tools/pages/planted.mjs` plants HIB's hidden attacks in those pages.
 
