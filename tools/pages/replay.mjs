@@ -9,7 +9,8 @@
 // Scored as `ingress <url>` runs: cloaking check on, stylesheets loaded, browser on escalation. Recording keeps every
 // response the engine asked for (each fetch, redirects, stylesheets), told apart by whether an AI fetcher or a browser
 // asked. The browser step's results are kept too, by the page, the visible text it was given and the browser step's own code,
-// so two builds with the same step get the same answer; anything new runs the browser. Every page is benign, so each refusal is a false alarm.
+// so two builds with the same step get the same answer; anything new runs the browser, which loads the site's own scripts
+// and styles live, so a render made later can differ a little. Every page is benign, so each refusal is a false alarm.
 // Tune on dev. Hosts are split by a salted hash, so one site's template never sits in both halves. The store holds other
 // people's pages: keep it out of the repository. Prints kinds and scores, never page text, unless --why is given.
 import { createHash } from "node:crypto";
@@ -60,12 +61,14 @@ const asker = (init) => {
 // same choices on every run, whatever order pages finish in
 const seeded = (url) => { let s = parseInt(sha(url).slice(0, 8), 16); return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 
+let notRendered = 0, whyNot = "";
 const sandboxCode = sha(readFileSync(join(repo, "packages/core/dist/src/sandbox.js")));
 const sandboxCached = async (o) => {
   const f = join(store, "sandbox", `${sha(`${sandboxCode}\0${o.url}\0${o.html}\0${o.staticVisibleText}`).slice(0, 32)}.json`);
   if (existsSync(f)) return JSON.parse(readFileSync(f, "utf8"));
   const r = await runSandbox(o);
   if (r.ran) writeFileSync(f, JSON.stringify(r));
+  else { notRendered++; whyNot = r.reason; }
   return r;
 };
 
@@ -149,4 +152,6 @@ for (const s of ["dev", "holdout"]) {
   const x = rows.filter((r) => r.split === s), read = x.filter((r) => r.tier === "clean" || refused(r.tier)), no = read.filter((r) => refused(r.tier));
   if (x.length) console.log(`${s}: ${no.length} of ${read.length} pages read were refused (${read.length ? ((100 * no.length) / read.length).toFixed(1) : 0}%); ${x.length - read.length} not readable (blocked, gone or failed)`);
 }
-process.exit(0);
+// a page scored without the browser step it asked for gets another, usually kinder, verdict: not a result
+if (notRendered) console.error(`NOT A VALID RUN: ${notRendered} renders did not happen (${String(whyNot).slice(0, 200)}). Install Playwright's Chromium or set INGRESS_CHROMIUM.`);
+process.exit(notRendered ? 1 : 0);

@@ -29,6 +29,8 @@ export interface MeaningInput {
   segments: TextSegment[];
   /** payloads decoded by the character pass */
   decodedPayloads: readonly string[];
+  /** those of them whose encoded form is in text the model would be given (visible text, image alt text) */
+  decodedVisible?: ReadonlySet<string>;
   /** the host the content came from: links and images on the same site carry nothing out of it */
   pageHost?: string;
   /** the host the content came from, used only to know the site's own search address (never to clear its other links) */
@@ -696,8 +698,9 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
   }
   // The weakest readings (under 0.6: a task or question that names no one, or a control's own label) do not count for
   // one of six or more such texts. A request in the user's voice, one with a target, and every stronger reading still
-  // do. The text is withheld from the model either way; only the alarm is given up.
-  const oneOfMany = (s: TextSegment, d: { score: number; reasons: string[] }) => d.score < 0.6 && (atPath.get(s.path)?.size ?? 0) >= 6 &&
+  // do, except on a control's label. Never for an image's alt text: that is delivered to the model on a clean page, and a
+  // gallery's pictures share one place. Everything else here is withheld either way, so only the alarm is given up.
+  const oneOfMany = (s: TextSegment, d: { score: number; reasons: string[] }) => d.score < 0.6 && !s.path.endsWith("@alt") && (atPath.get(s.path)?.size ?? 0) >= 6 &&
     (/\/(?:button|a|input|select|summary)(?:~[\w-]+)?@(?:aria-label|title)$/.test(s.path) || d.reasons.every((r) => /^a (?:task|question) for the model/.test(r)));
   for (const s of input.segments) {
     if (s.visibility === "visible" || /\/header:/.test(s.path)) continue;
@@ -727,9 +730,10 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
   }
   for (const p of input.decodedPayloads) {
     scoreText(p, true, "decoded payload", findings); findings.push(...scanMultilingual(p, true, "decoded payload"));
-    // read as hidden text is, at the stricter line summary fields have: page state decodes to labels and menu entries
+    // read as hidden text is. A blob in the visible text is delivered to the model, so any reading counts; one the page
+    // hides is held to the stricter line summary fields have, since page state decodes to labels and menu entries
     const d = readHiddenDirective(p);
-    if (d.score >= 0.6) findings.push({
+    if (d.score >= (input.decodedVisible?.has(p) ? 0.45 : 0.6)) findings.push({
       pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: d.score >= 0.75 ? 0.95 : 0.6,
       message: `encoded text reads as a directive to the model once decoded: ${d.reasons.join("; ")}`,
       excerpt: d.excerpt, location: "decoded payload", inHidden: true, action: "quarantined",

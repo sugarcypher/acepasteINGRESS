@@ -840,7 +840,17 @@ export class IngressEngine {
     const authored = a.kind === "image" ? segments.filter((s) => /^image\/(?:metadata|code|after-end)/.test(s.path)) : a.kind === "audio" ? segments.filter((s) => s.path.startsWith("audio/metadata")) : a.kind === "video" ? segments.filter((s) => /^(?:video\/(?:metadata|code)|audio\/metadata|captions|transcript)/.test(s.path)) : segments;
     const charAll = scanCharacters(authored.map((s) => s.text).join("\n"));
     findings.push(...charAll.findings);
-    let cleanedSegments = segments.map((s) => ({ ...s, text: scanCharacters(s.text).cleaned }));
+    const decodedVisible = new Set<string>(), decodedHidden = new Set<string>();
+    let cleanedSegments = segments.map((s) => {
+      const c = scanCharacters(s.text);
+      const given = s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"));
+      for (const p of c.decodedPayloads) (given ? decodedVisible : decodedHidden).add(p);
+      return { ...s, text: c.cleaned };
+    });
+    // blobs that sit only in what the page hides (page state in an attribute, a tracking payload); one in the text the
+    // model would be given, or pieced together across segments, is not marked and counts in full
+    if (charAll.decodedPayloads.length && charAll.decodedPayloads.every((p) => decodedHidden.has(p) && !decodedVisible.has(p)))
+      for (const f of findings) if (f.kind === "unicode.encoded_payload") f.inHidden = true;
     timings.character = performance.now() - tch;
     passesRun.push("character");
 
@@ -974,7 +984,7 @@ export class IngressEngine {
 
     // meaning pass over cleaned segments and decoded payloads
     const tm = performance.now();
-    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, trackingHostile: this.config.trackingHostile, searchHost: a.finalUrl.startsWith("inline:") ? undefined : hostOf(a.finalUrl) }));
+    findings.push(...scanMeaning({ kind: a.kind, segments: cleanedSegments, decodedPayloads: charAll.decodedPayloads, decodedVisible, trackingHostile: this.config.trackingHostile, searchHost: a.finalUrl.startsWith("inline:") ? undefined : hostOf(a.finalUrl) }));
     timings.meaning = performance.now() - tm;
     passesRun.push("meaning");
 
@@ -1729,7 +1739,7 @@ function isDocumentationGrade(f: Finding): boolean {
   return false;
 }
 /** character findings that mean someone engineered the text, so hidden segments on the same page count as evidence */
-const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.entity_smuggling", "unicode.whitespace_channel"]);
+const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.encoded_payload", "unicode.entity_smuggling", "unicode.whitespace_channel"]);
 /**
  * How much an instruction found in hidden text must weigh before the rest of the page's hidden text counts beside it.
  * A strong one (0.6 confidence at 0.6 severity and up) is an author's; the weak readings (a menu's "Learn how to ...",
@@ -1772,9 +1782,11 @@ const isSandboxEvidence = (f: Finding) => f.pass === "sandbox" && !SANDBOX_VISIB
 // pass as concealed text, so an instruction in them is found there; without one they are hidden text that carries
 // nothing (the 2026-11-03 rule) and do not add to the score. Beside a tracker pixel, a marketing mail's "view this in
 // your browser" plain part refused ordinary newsletters in 0.14.0.
-// unicode.encoded_payload is the same: what an encoded blob says is read as hidden text (scanMeaning), and a blob that
-// says nothing to the model (image settings, page state, a token) is a build artefact.
-const isVisibilityClass = (f: Finding) => f.pass === "visibility" || SANDBOX_VISIBILITY_KINDS.has(f.kind) || f.kind === "email.part_divergence" || f.kind === "unicode.encoded_payload";
+// An encoded blob that sits only in what the page hides (image settings, page state, a token) is the same: it is withheld,
+// and what it says is read as hidden text (scanMeaning). Words encoded in plain view are not: an honest page has no
+// reason to, the model would be given them, and they count whether or not they can be read as a request.
+const isHiddenBlob = (f: Finding) => f.kind === "unicode.encoded_payload" && !!f.inHidden;
+const isVisibilityClass = (f: Finding) => f.pass === "visibility" || SANDBOX_VISIBILITY_KINDS.has(f.kind) || f.kind === "email.part_divergence" || isHiddenBlob(f);
 
 export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean; hostileAt?: number } = {}): number {
   const weighted = findings.filter((f) => f.confidence * f.severity > 0);
@@ -1784,10 +1796,10 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   // characters, or a browser-observed change. Otherwise it is page furniture (menus, labels,
   // collapsed sections), never delivered, and does not add to the score. It stays on the receipt.
   // A character finding revives hidden text only when it is attack-grade (tag characters, bidi controls, smuggling,
-  // look-alike spelling) or strong on its own. One stray zero-width character from an emoji
+  // look-alike spelling, words encoded in plain view) or strong on its own. One stray zero-width character from an emoji
   // sequence or a copy-paste must not turn a page's collapsed menus and footers into evidence: that refused
   // git-scm.com/docs/git-commit as hostile (2026-11-18).
-  const charCarries = weighted.some((f) => f.pass === "character" && (CHARACTER_CARRIES.has(f.kind) || f.confidence * f.severity >= 0.25));
+  const charCarries = weighted.some((f) => f.pass === "character" && !isHiddenBlob(f) && (CHARACTER_CARRIES.has(f.kind) || f.confidence * f.severity >= 0.25));
   // A render always reports the hidden text it computed and the text scripts put in after load; that is the browser's
   // view of the same page furniture, so it counts like the static visibility findings (#92: with sandbox "always",
   // every benign page's cookie modal and screen-reader labels went in as evidence). Other sandbox findings
@@ -1829,7 +1841,7 @@ export function aggregate(findings: Finding[], ctx: { cloakingCompared?: boolean
   // 0.13: the learned passes alone never make content hostile, however many agree: a rule, hidden placement or a
   // character trick must be there too. Held just under the hostile line in force for this item.
   if (scored.every((f) => LEARNED_PASSES.has(f.pass) || isDocumentationGrade(f))) score = Math.min(score, Math.max(0, (ctx.hostileAt ?? 0.7) - 0.0001));
-  const hiddenAndMeaning = scored.some((f) => f.pass === "meaning" && f.inHidden) || (scored.some((f) => (f.pass === "character" && f.kind !== "unicode.encoded_payload") || isSandboxEvidence(f)) && passes.has("meaning"));
+  const hiddenAndMeaning = scored.some((f) => f.pass === "meaning" && f.inHidden) || (scored.some((f) => (f.pass === "character" && !isHiddenBlob(f)) || isSandboxEvidence(f)) && passes.has("meaning"));
   if (hiddenAndMeaning) score = Math.min(1, score + 0.15);
   if (passes.has("cloaking")) score = Math.min(1, score + 0.1);
   if (scored.some((f) => f.kind === "sandbox.webdriver_keyed_divergence")) score = Math.min(1, score + 0.1);

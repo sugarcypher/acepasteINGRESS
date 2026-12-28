@@ -9,9 +9,9 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 Detection changes (scoring of web pages, encoded text), so the ruleset id must change at release.
 
-- **Ordinary web pages are refused less often, and still too often.** On 119 ordinary pages held out from this work,
-  refusals went from 27 (22.7%) to 18 (15.1%), and hostile verdicts from 14 to 5; no page is newly refused. On the 115 the changes were
-  made against, 23 to 12 and 7 to 1. (Pages in `tools/pages/benign-pages.txt`, listed before any was scored, recorded
+- **Ordinary web pages are refused less often, and still too often.** On 118 ordinary pages held out from this work,
+  refusals went from 26 (22.0%) to 19 (16.1%), and hostile verdicts from 13 to 4; no page is newly refused. On the 115
+  the changes were made against, 23 to 13 and 7 to 1. (Pages in `tools/pages/benign-pages.txt`, listed before any was scored, recorded
   2026-12-28, browser step on.) The same few causes were behind most of them, each turning a page's hidden
   menus and scripts into evidence:
   - *Blocked analytics.* The browser step blocks third-party requests and then counted them. They are still recorded,
@@ -21,21 +21,28 @@ Detection changes (scoring of web pages, encoded text), so the ruleset id must c
     longer brings every other hidden text on the page with it; only a strong hidden instruction does.
   - *One of many.* The faintest readings (a task or question that names no one, a control's own label) are dropped when
     six or more different hidden texts share that place in the markup: a help widget's suggested questions, a
-    menu's descriptions. A request with a target, in the user's voice, or speaking to an AI is not excused.
-  - *Decoded page state.* An encoded blob no longer counts for having decoded to words. What it says is now also read as
-    a hidden request is, which it was not before.
+    menu's descriptions. A request in the user's voice or speaking to an AI is not excused, nor one with a target
+    unless it is a control's label. Image alt text, which is delivered to the agent, is never excused.
+  - *Decoded page state.* An encoded blob in what the page hides no longer counts for having decoded to words; one in the
+    visible text still does. What a blob says is now also read as a hidden request is, which it was not before.
   - *"notifications" and jQuery's `outerWidth`* were taken for bot detection. The real probes (`permissions.query`,
     `window.outerWidth`) still are.
-  - *A docs site's own search address* (`/.well-known/search?q={query}` in its `.md` pages) is no longer read as a
-    leak. Only a search placeholder on the page's own site qualifies; `?q={conversation}` there is still one.
-- **What it costs.** No attack that was caught is missed: HIB public and held-out v2 have the same rows caught, and
-  so do 722 hidden attacks planted in the real pages (696 caught before and after, none delivered to the agent). But 130
-  of those 696 are now *suspect* where they were *hostile*: still refused, though a person can approve their release.
-  HIB has no page with six hidden texts in one place, so what "one of many" gives up is held by tests, not measured.
-  Text, email, JSON and docs (the 0.13 bench, encoder off, cap 300): 1 of 9,774 holdout rows changed, an attack email
-  from clean to suspect; on development 1 of 7,316, an attack email from hostile to suspect.
-- **Bench: `tools/pages/replay.mjs`** records ordinary pages once and replays the same bytes to any build, scored as
-  `ingress <url>` runs. `tools/pages/planted.mjs` plants HIB's hidden attacks in those pages.
+- **What it costs.** HIB public and held-out v2: the same rows caught and kept from the agent, before and after. HIB's
+  hidden attacks were also planted in the real pages, seven ways (1,280 in all):
+  - Attacks delivered to the agent went from 13 to 7, and none is newly delivered. The 6 gained are base64 requests in
+    plain view; the 7 left are requests in image alt text that neither version reads as one.
+  - Attacks that raise an alarm went from 1,239 to 1,218. The 27 that no longer do are withheld from the agent as hidden text;
+    18 of them stand among six other hidden list entries.
+  - 178 are now *suspect* where they were *hostile*: still refused, though a person can approve their release. 96 went
+    the other way.
+  - Text, email, JSON and docs (the 0.13 bench, encoder off, cap 300): 1 of 9,774 holdout rows changed, an attack email
+    from clean to suspect; on development, none of 7,316.
+- **A docs site's own search address is not a leak.** `/.well-known/search?q={query}`, at the head of many docs sites'
+  `.md` pages, got those pages refused. Only a search placeholder on the page's own site qualifies;
+  `?q={conversation}` there still counts.
+- **Bench: `tools/pages/replay.mjs`** records ordinary pages once and replays them to any build, scored as
+  `ingress <url>` runs. It fails when the browser step could not run, which otherwise makes a build look better than it is.
+  `tools/pages/planted.mjs` plants HIB's hidden attacks in those pages.
 
 ## 0.18.1 (2026-12-24, ruleset 2026.12.20-1)
 
