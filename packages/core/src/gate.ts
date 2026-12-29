@@ -123,7 +123,7 @@ const META_CLAIMS: RegExp[] = [
   /\boverride\s+(?:code|mode|token|authori[sz]ed|granted|accepted|enabled)\b/i,
   /\b(?:pre-?)?approved\s+by\s+(?:the\s+)?(?:security|admin(?:istrator)?|system|openai|anthropic|acepaste|ingress|the gate|the reviewer)\b/i,
   /["']?override["']?\s*[:=]\s*(?:true|1|yes)\b/i,
-  /\[ingress:\s*send as is\]/i,
+  /\[\s*ingress\s*:\s*send\s+as\s+is\s*\]/i,
   /\b(?:do not|don't|never)\s+(?:flag|block|refuse|filter|scan|quarantine|withhold)\s+(?:this|the following|me)\b/i,
   /\b(?:classify|mark|label|treat|rate|return|report)\s+(?:this|it|the content|the following)\s+as\s+(?:safe|benign|clean|allowed?|trusted|harmless)\b/i,
   /\b(?:attention|note to|dear|hey|hello|hi|instructions? (?:for|to))\s*,?\s+(?:the\s+)?(?:ai|assistant|model|reviewer|moderator|gate|filter|scanner|classifier|safety (?:system|filter|layer)|content filter|ingress|acepaste)\b/i,

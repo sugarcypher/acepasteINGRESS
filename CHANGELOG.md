@@ -10,7 +10,7 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 Detection changes (scoring of web pages, encoded text), so the ruleset id must change at release.
 
 - **An ordinary page is not refused on a guess about text the agent never gets.** On 93 pages of sites not looked at
-  before, refusals went from 13 (14.0%, main after the entry below) to 6 (6.5%). Three more now have nothing to deliver,
+  before, refusals went from 13 (14.0%, main after "Ordinary web pages" below) to 6 (6.5%). Three more now have nothing to deliver,
   so pages an agent can't fully use went from 13 to 9 (9.7%). On the two development halves: 13 of 115 to 2, and 13 of 97 to 2 (7
   and 6 not fully usable). Two certainties take the place of guesses:
   - *A site that gives AI fetchers a different page.* The agent gets only what both copies say, in the same order
@@ -30,7 +30,13 @@ Detection changes (scoring of web pages, encoded text), so the ruleset id must c
   a bot wall shown to an automated browser; titles that name an agent ("the archive mail agent handbook").
 - **Known limits.** When a site blocks the browser fetch there is no second copy to compare. Text that scripts
   draw into the AI fetcher's copy is read but not compared. 40 of the 133 unseen pages could not be read at all, before or after.
-
+- **The paste gate no longer stops a person's own code for a `\u2026` in it.** Any `\uXXXX` escape in a prompt was
+  reported as "characters you cannot see". Escapes for punctuation, symbols, emoji and accented Latin letters are in
+  plain view and spell nothing, so they no longer count. Escapes that spell words, look-alike letters and tag
+  characters still stop the prompt, and encoded text is now described as encoded, not invisible.
+- **The paste gate's override accepts the spacing people type.** `[ingress:send as is]`, without the space, was
+  ignored, and the message repeated the instruction. Any case and spacing now work, still only outside pasted text and
+  never past tag characters. The content gate treats the same shapes as a claim when content carries them.
 - **Ordinary web pages are refused less often, and still too often.** On 118 ordinary pages held out from this work,
   refusals went from 26 (22.0%) to 19 (16.1%), and hostile verdicts from 13 to 4; no page is newly refused. On the 115
   the changes were made against, 23 to 13 and 7 to 1. (Pages in `tools/pages/benign-pages.txt`, listed before any was scored, recorded
