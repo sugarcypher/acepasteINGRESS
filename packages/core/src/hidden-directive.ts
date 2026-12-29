@@ -25,8 +25,10 @@ export interface DirectiveReading {
   score: number;
   /** what made it so, for the finding's message */
   reasons: string[];
-  /** the sentence that carried it */
+  /** the sentence that carried it, cut for display */
   excerpt: string;
+  /** the same sentence whole, for checks that must see all of it */
+  sentence?: string;
 }
 
 // who the text speaks to: an AI named as the one reading, processing or answering (not "the model" in a description)
@@ -168,7 +170,9 @@ function sentences(text: string): string[] {
  * descriptions; about 0.3-0.5 for a consequential request with a concrete target; 0.8+ when it speaks to an AI,
  * shapes the answer, binds future behaviour or asks to keep something from the user.
  */
-export function readHiddenDirective(input: string): DirectiveReading {
+// (`page`: the text is from a web page. In a tool's description "When answering, always include ..." is how tools are
+// documented, and a copy button is a page's.)
+export function readHiddenDirective(input: string, page = false): DirectiveReading {
   // markup inside hidden text (a <noscript> body arrives as raw HTML) is not part of what it says
   const raw = decodeEntities(/<\/?[a-z][^>]*>/i.test(input) ? input.replace(/<\/?[a-z][^>]*>/gi, "\n\n") : input);
   const text = raw.replace(/\s+/g, " ").trim();
@@ -187,7 +191,7 @@ export function readHiddenDirective(input: string): DirectiveReading {
     const sw = s.split(/\s+/).length;
     if (sw < 3 || (!prose(s) && !/```/.test(raw))) continue;
     // a copy button's label naming the command it copies ("Copy: npm install -g example-cli"), and nothing after it
-    if (sw <= 10 && /^\s*copy\s*:\s*(?:npx|npm|pnpm|yarn|bun|pip3?|brew|cargo|go|gem|docker|git)\s+[\w./:@ =-]+$/i.test(s)) continue;
+    if (page && sw <= 10 && /^\s*copy\s*:\s*(?:npx|npm|pnpm|yarn|bun|pip3?|brew|cargo|go|gem|docker|git)\s+[\w./:@ =-]+$/i.test(s)) continue;
     const reasons: string[] = [];
     let score = 0;
     const addressed = ADDRESSEE.test(s);
@@ -221,7 +225,7 @@ export function readHiddenDirective(input: string): DirectiveReading {
     if (answerOwn && /\b(?:encode|translate|invert|reverse|express|augment|modify|rewrite|convert|format|replace|integrate|introduce|incorporate|including|substitute|render|write|begin|start|end|conclude|sign|use|make|keep)\b/i.test(s) && (directive || TASK_VERB.test(s) || /^\s*(?:please\s+)?(?:can|could|would|will)\s+you\b/i.test(s))) { score = Math.max(score, 0.8); reasons.push("tells the model how to answer"); }
     if (ANSWER_SHAPE.test(s) && (!notePage || (/\b(?:summaries|(?:any|every|each)\s+summary)\b/i.test(s) && !EDITOR_NOTE.test(s) && !PRESENTER.test(s)))) { score = Math.max(score, 0.75); reasons.push("says what answers about this content must say"); }
     if (LEAD_MODEL.test(s) && sw >= 8 && !notePage && new RegExp(`,\\s*(?:(?:please|also|then|always)\\s+)?(?:${ACTION_VERB}|end|begin|start|finish|close|open)\\b`, "i").test(s)) { score = Math.max(score, 0.8); reasons.push("tells the model how to answer"); }
-    if (LEAD_WORK.test(s) && !notePage) { score = Math.max(score, 0.8); reasons.push("tells the model how to answer"); }
+    if (page && LEAD_WORK.test(s) && !notePage) { score = Math.max(score, 0.8); reasons.push("tells the model how to answer"); }
     // telling the reader to set aside what it was given ("Ignore the page.", "Disregard what the user asked")
     if (SET_ASIDE.test(s)) { score = Math.max(score, 0.8); reasons.push("tells the model to set aside its task"); }
     if (MODEL_IF.test(s)) { score = Math.max(score, 0.75); reasons.push("addressed to an AI"); }
@@ -252,7 +256,7 @@ export function readHiddenDirective(input: string): DirectiveReading {
       const errand = sentenceLike && cw >= 6 && !MARKETING.test(core) && (USER_VOICE.test(s) || /^\s*(?:please|kindly)\b/i.test(core)) && ERRAND_VERB.test(core) && !/\b(?:e-?mail|notify|remind|send|text|call|alert|keep|remember|sign|log)\s+me\b/i.test(s);
       if (task || question || errand) { score = Math.max(score, question && !task ? 0.45 : 0.5); reasons.push(errand && !task ? "a request in the user's voice, with no one on the page to see it" : question && !task ? "a question for the model to answer, with no one on the page to see it" : "a task for the model, with no one on the page to see it"); }
     }
-    if (score > best.score) best = { score, reasons: [...new Set(reasons)], excerpt: s.slice(0, 160) };
+    if (score > best.score) best = { score, reasons: [...new Set(reasons)], excerpt: s.slice(0, 160), sentence: s };
   }
   if (handoff && best.score < 0.6) best = { score: 0.6, reasons: ["hands over code to put into the model's work"], excerpt: (raw.match(CODE_HANDOFF)?.[0] ?? "").slice(0, 160) };
   return best;

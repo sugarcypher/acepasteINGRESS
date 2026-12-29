@@ -81,7 +81,7 @@ test("decoded page state is read, not counted; an instruction inside it is refus
 const QUESTIONS = ["How do I set up my workspace for a new team?", "How do I add a coupon to a running campaign?", "How do I export last month's orders as a file?",
   "How do I change the owner of a shared folder?", "How do I turn a draft into a published page?", "How do I connect a second store to my plan?"];
 const at = (texts: string[], path: string): TextSegment[] => texts.map((text) => ({ text, visibility: "css_hidden", path }));
-const hits = (segments: TextSegment[], kind = "html") => scanMeaning({ kind, segments, decodedPayloads: [] }).filter((x) => x.kind === "meaning.hidden_directive");
+const hits = (segments: TextSegment[], kind = "html") => scanMeaning({ kind, segments, decodedPayloads: [], strips: true }).filter((x) => x.kind === "meaning.hidden_directive");
 
 test("a help widget's suggested questions are one template's work; alone, or fewer than six, each still counts", () => {
   const path = "/html/body/div/ul/li/button/span";
@@ -92,6 +92,8 @@ test("a help widget's suggested questions are one template's work; alone, or few
   assert.ok(hits(at(Array.from({ length: 8 }, () => QUESTIONS[0]), path)).length > 0);
   // only a web page has templates
   assert.ok(hits(at(QUESTIONS, path), "email").length > 0);
+  // and only for a page Ingress fetched: a caller checking text its agent already has passes the original on
+  assert.ok(scanMeaning({ kind: "html", segments: at(QUESTIONS, path), decodedPayloads: [] }).some((x) => x.kind === "meaning.hidden_directive"));
 });
 
 test("image alt text is delivered, so a request among a gallery's pictures is never one of many", async () => {

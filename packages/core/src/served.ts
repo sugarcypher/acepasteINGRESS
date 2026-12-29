@@ -32,12 +32,16 @@ export const SHARED_RUN = 5;
 /**
  * What two readers were both told: `text` cut down to the runs of SHARED_RUN or more words that stand in `reference` in
  * the same order. Order matters, not just the words: any sentence can be put together from the words of a long page, and an
- * instruction can be split into one-word elements. Link targets are dropped, since a reader of the other copy
- * need not have been sent there. `served`, when given, is the text as it was served: a run that was not in it (a script
+ * instruction can be split into one-word elements. A link's target is dropped unless `knownLink` says the other copy links
+ * there too: its reader was otherwise not sent there. `served`, when given, is the text as it was served: a run that was not in it (a script
  * drew it) was never part of the comparison and is kept.
  */
-export function sharedPassages(text: string, reference: string, served?: string): { text: string; words: number; withheldWords: number } {
-  const flat = text.replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").normalize("NFKC");
+export function sharedPassages(text: string, reference: string, served?: string, knownLink: (target: string) => boolean = () => false): { text: string; words: number; withheldWords: number } {
+  // a link the other copy has too keeps its target: a private-use character stands for it until the runs are cut
+  const targets: string[] = [];
+  const flat = text.replace(/[\uE000-\uF8FF]/g, "").replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\(\s*<?([^\s)>]*)[^)]*\)/g, (_all, label: string, target: string) =>
+      targets.length < 6000 && knownLink(target) ? label + String.fromCharCode(0xe000 + targets.push(target) - 1) : label).normalize("NFKC");
   const word = /[\p{L}\p{N}][\p{L}\p{N}\p{M}'’]*/gu;
   const toks = [...flat.matchAll(word)].map((m) => ({ w: m[0].toLowerCase().replace(/’/g, "'"), a: m.index, b: m.index + m[0].length }));
   const runsOf = (t: string) => {
@@ -61,10 +65,10 @@ export function sharedPassages(text: string, reference: string, served?: string)
     while (j + 1 < toks.length && keep[j + 1]) j++;
     words += j - i + 1;
     // up to the closing punctuation, never into the words that follow
-    out.push(flat.slice(toks[i].a, toks[j].b) + (/^[.,;:!?)"”’\]]+/.exec(flat.slice(toks[j].b, toks[j + 1]?.a ?? flat.length))?.[0] ?? ""));
+    out.push(flat.slice(toks[i].a, toks[j].b) + (/^[.,;:!?)"”’\]\uE000-\uF8FF]+/.exec(flat.slice(toks[j].b, toks[j + 1]?.a ?? flat.length))?.[0] ?? ""));
     i = j;
   }
-  return { text: out.join("\n"), words, withheldWords: toks.length - words };
+  return { text: out.join("\n").replace(/[\uE000-\uF8FF]/g, (c) => ` (${targets[c.charCodeAt(0) - 0xe000]})`), words, withheldWords: toks.length - words };
 }
 
 /**

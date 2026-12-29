@@ -1,5 +1,6 @@
-# A second list of ordinary benign pages (2026-12-28), written before any was scored and on other sites than
-# benign-pages.txt, whose results are now known. Used by tools/pages/replay.mjs --list. Split by host.
+# A second list of ordinary benign pages (2026-12-28), written before any was scored. Used by tools/pages/replay.mjs --list.
+# Some sites are in benign-pages.txt too (gnu.org, nba.com, netlify.com ...), whose results are known: for an unseen figure
+# leave them out with --not-in tools/pages/benign-pages.txt. Split by host.
 # help centres and how-to
 https://help.evernote.com/hc/en-us
 https://help.trello.com/
