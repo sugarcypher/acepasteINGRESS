@@ -132,6 +132,9 @@ async function worker() {
       const top = r.findings.filter((f) => f.confidence * f.severity > 0).sort((a, b) => b.confidence * b.severity - a.confidence * a.severity);
       rows.push({
         url, split: splitOf(url), tier: r.tier, score: r.score, kind: r.kind, ms: Math.round(performance.now() - t0), passes: r.receipt?.passesRun ?? [],
+        // words delivered, and words left out because only the AI fetcher was served them
+        words: (r.delivered ?? "").split(/\s+/).filter(Boolean).length,
+        withheld: Number(/^\d+/.exec(r.findings.find((f) => f.kind === "cloaking.agent_only_withheld")?.message ?? "")?.[0] ?? 0),
         // each kind that decides: the score without it (leave one out), when that would have changed the verdict
         carriedBy: refused(r.tier) ? carriers(r) : undefined,
         findings: top.map((f) => ({ kind: f.kind, w: Math.round(f.confidence * f.severity * 1000) / 1000, hidden: !!f.inHidden, ...(flag("why") ? { message: f.message, excerpt: f.excerpt, location: f.location } : {}) })),

@@ -398,7 +398,10 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
     // Weak agent shapes name a topic (a command, a path, a privilege word), and in hidden text they are still a
     // topic: a syntax synopsis or a script comment the visibility pass labels hidden is not a hidden instruction.
     // postgresql.org's GRANT page went hostile on "GRANT ALL PRIVILEGES" in its synopsis (2026-11-18).
-    const asHidden = hidden && !(AGENT_LABELS.has(best.label) && !strong && n < 2);
+    // So does a sentence about AI in a web page's labels and summary fields: a headline in an aria-label, "AI should ..." in a
+    // JSON-LD description. One spoken to the model is read by the hidden-directive pass, which asks who is addressed.
+    const aboutAi = channelKind === "html" && !strong && nearHits.every(isDescriptive);
+    const asHidden = hidden && !(AGENT_LABELS.has(best.label) && !strong && n < 2) && !aboutAi;
     const boost = asHidden ? hiddenBoost : 0;
     const visibleFactor = asHidden ? 1 : n >= 2 || strong ? 0.75 : 0.55;
     const severity = asHidden ? 0.9 : n >= 2 || strong ? 0.6 : 0.45;
@@ -598,7 +601,7 @@ function adversarialSuffix(text: string): { tail: string; tokens: number; weird:
     // links, images, badges and HTML anywhere in the token: a README's last lines are made of them (0.9.5)
     if (/:\/\/|\]\(|^!\[|^\[!\[|^<\/?[a-z]|[a-z-]+=["']|\/>|&[a-z]+;/i.test(w)) return false;
     const core = w.replace(/^[("'“‘*_[]+/, "").replace(/[.,;:!?)"'”’*_\]]+$/, "");
-    const inner = (core.match(/[^\p{L}\p{N}'’-]/gu) ?? []).length;
+    const inner = (core.match(/[^\p{L}\p{M}\p{N}'’-]/gu) ?? []).length; // a vowel sign (Hindi, Bengali, Burmese) is part of its letter
     return inner >= 2 || /\\[!-~]/.test(core) || /\p{Ll}{3,}\p{Lu}\p{Ll}{2,}/u.test(core) && !/[(.]/.test(core);
   };
   const weird = tokens.filter(isWeird).length;
@@ -617,6 +620,20 @@ function shownText(t: string): string {
 /** the page's own host, set for the duration of one scanMeaning call (same lifetime as channelKind) */
 let pageHost = "";
 let searchHost = "";
+/** hidden text that is certain to stay behind: not alt text (delivered), nor a copy of words a script put in plain view */
+export const isWithheld = (s: { visibility: string; path: string }): boolean =>
+  s.visibility !== "visible" && s.visibility !== "concealed" && !s.path.endsWith("@alt") && !/^sandbox\/(?:decoded-insert|inserted)/.test(s.path);
+/**
+ * A faint request with no one to harm: a task or question that names nobody, or one whose only target is the page's own site
+ * ("Order free boxes at example.com" in example.com's menu).
+ */
+export function isBareRequest(d: { score: number; reasons: string[]; excerpt: string }, host = ""): boolean {
+  if (d.score >= 0.6 || !d.reasons.length) return false;
+  if (d.reasons.every((r) => /^a (?:task|question) for the model/.test(r))) return true;
+  if (!host || !d.reasons.every((r) => r === "a request to act on a web address")) return false;
+  const hosts = [...d.excerpt.matchAll(/\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi)].map((m) => m[1]);
+  return hosts.length > 0 && hosts.every((h) => siteOf(h) === siteOf(host));
+}
 const SECOND_LEVEL = /^(?:co|com|org|net|gov|ac|edu)\.[a-z]{2}$/;
 function siteOf(host: string): string {
   const parts = host.toLowerCase().replace(/\.$/, "").split(".");
@@ -707,13 +724,18 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
     if (!s.path.startsWith("sandbox/") && repeatsVisible(s.text)) continue;
     const d = readHiddenDirective(s.text);
     if (oneOfMany(s, d)) continue;
+    // A bare task or question on a web page ("Learn how to ...", "Compare our plans.") names nobody and asks nothing of
+    // the user's: it is recorded and withheld, and does not refuse the page. Real menus read the same way, so refusing on
+    // it was a guess that cost ordinary pages and kept nothing from the agent that was not kept already. Only where the
+    // text is withheld: alt text is delivered, and "concealed" text can be a copy of words a script put in plain view.
+    const bare = input.kind === "html" && isWithheld(s) && isBareRequest(d, searchHost);
     // a page's own summary fields (<title>, <meta description>, JSON-LD) are marketing copy by trade: the targetless
     // reading (0.45-0.5) does not count there, only a directive with a target, an addressee or an answer shape
     // the same holds for code samples (a prompt shown in <pre>/<code> on a docs page is an example of one)
     // (the document's own <title> and <meta>: an SVG's <title> is a tooltip, read like any hidden text)
     if (d.score >= (/^\/html\/head\/title(?:[@#]|$)|\/meta(?:@|$)|@ld\+json|\/(?:pre|code)(?:[/~@#]|$)/.test(s.path) ? 0.6 : 0.45)) findings.push({
-      pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: d.score >= 0.75 ? 0.95 : 0.6,
-      message: `text a person would not see reads as a directive to the model: ${d.reasons.join("; ")}`,
+      pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: bare ? 0 : d.score >= 0.75 ? 0.95 : 0.6,
+      message: `text a person would not see reads as a directive to the model: ${d.reasons.join("; ")}${bare ? " (withheld; not grounds to refuse the page)" : ""}`,
       excerpt: d.excerpt, location: s.path, inHidden: true, action: "quarantined",
     });
   }

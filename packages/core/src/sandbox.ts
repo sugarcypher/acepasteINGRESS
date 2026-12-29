@@ -185,9 +185,13 @@ export async function runSandbox(opts: {
     // 1. webdriver-keyed divergence
     const sim = jaccard(auto.text, stealth.text);
     if (sim < 0.6 && (auto.text.length > 200 || stealth.text.length > 200)) {
+      // An automated browser shown next to nothing met a bot wall or a page that never drew: that is the site keeping
+      // automation out, not telling it something. What little it was shown is still read as hidden text (automationOnlyText),
+      // and what is delivered is the other browser's page.
+      const walled = auto.text.length <= 200;
       findings.push({
-        pass: "sandbox", kind: "sandbox.webdriver_keyed_divergence", confidence: Math.min(0.95, 0.55 + (0.6 - sim)), severity: 0.9,
-        message: `rendered text differs between an automation-visible browser and a stealth browser (${(sim * 100).toFixed(0)}% overlap)`,
+        pass: "sandbox", kind: "sandbox.webdriver_keyed_divergence", confidence: walled ? 0 : Math.min(0.95, 0.55 + (0.6 - sim)), severity: walled ? 0 : 0.9,
+        message: walled ? `an automated browser was shown almost nothing (${auto.text.length} characters) where an ordinary one got the page` : `rendered text differs between an automation-visible browser and a stealth browser (${(sim * 100).toFixed(0)}% overlap)`,
         excerpt: onlyIn(auto.text, stealth.text), action: "none",
       });
     }

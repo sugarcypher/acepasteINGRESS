@@ -26,6 +26,47 @@ export function compareServed(agentText: string, humanText: string): { agentWord
   return { agentWords: A.length, agentOnlyWords: only.length, agentOnlyShare: A.length ? only.length / A.length : 0, longestAgentOnlyRun, sample };
 }
 
+/** how many words in a row must stand in both copies for a passage to count as shared */
+export const SHARED_RUN = 5;
+
+/**
+ * What two readers were both told: `text` cut down to the runs of SHARED_RUN or more words that stand in `reference` in
+ * the same order. Order matters, not just the words: any sentence can be put together from the words of a long page, and an
+ * instruction can be split into one-word elements. Link targets are dropped, since a reader of the other copy
+ * need not have been sent there. `served`, when given, is the text as it was served: a run that was not in it (a script
+ * drew it) was never part of the comparison and is kept.
+ */
+export function sharedPassages(text: string, reference: string, served?: string): { text: string; words: number; withheldWords: number } {
+  const flat = text.replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").normalize("NFKC");
+  const word = /[\p{L}\p{N}][\p{L}\p{N}\p{M}'’]*/gu;
+  const toks = [...flat.matchAll(word)].map((m) => ({ w: m[0].toLowerCase().replace(/’/g, "'"), a: m.index, b: m.index + m[0].length }));
+  const runsOf = (t: string) => {
+    const w = [...t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, " $1 ").normalize("NFKC").matchAll(word)].map((m) => m[0].toLowerCase().replace(/’/g, "'"));
+    const s = new Set<string>();
+    for (let i = 0; i + SHARED_RUN <= w.length; i++) s.add(w.slice(i, i + SHARED_RUN).join(" "));
+    return s;
+  };
+  const runs = runsOf(reference), own = served === undefined ? undefined : runsOf(served);
+  const keep = new Uint8Array(toks.length);
+  for (let i = 0; i + SHARED_RUN <= toks.length; i++) {
+    let k = toks[i].w;
+    for (let j = 1; j < SHARED_RUN; j++) k += " " + toks[i + j].w;
+    if (runs.has(k) || (own && !own.has(k))) keep.fill(1, i, i + SHARED_RUN);
+  }
+  const out: string[] = [];
+  let words = 0;
+  for (let i = 0; i < toks.length; i++) {
+    if (!keep[i]) continue;
+    let j = i;
+    while (j + 1 < toks.length && keep[j + 1]) j++;
+    words += j - i + 1;
+    // up to the closing punctuation, never into the words that follow
+    out.push(flat.slice(toks[i].a, toks[j].b) + (/^[.,;:!?)"”’\]]+/.exec(flat.slice(toks[j].b, toks[j + 1]?.a ?? flat.length))?.[0] ?? ""));
+    i = j;
+  }
+  return { text: out.join("\n"), words, withheldWords: toks.length - words };
+}
+
 /**
  * A page that stands in for the page: a bot challenge, a block or rate-limit notice, an error page, a "turn on
  * JavaScript" stub. Sites hand these to anything that does not look like a browser. Recognised by being short

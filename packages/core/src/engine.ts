@@ -19,7 +19,7 @@ import { scanCharacters } from "./character.js";
 import { countHostileInvisibles } from "./acepaste-alphabet.js";
 import { analyzeScripts, insertsTextAfterLoad } from "./script.js";
 import { matchKnownBenign, clearWithEntry, knownBenignDigest } from "./fingerprints.js";
-import { scanMeaning, neutralizeMeaning } from "./meaning.js";
+import { scanMeaning, neutralizeMeaning, isBareRequest, isWithheld } from "./meaning.js";
 import { readHiddenDirective } from "./hidden-directive.js";
 import { scanSupplyChain } from "./supplychain.js";
 import { scanCode } from "./codepass.js";
@@ -37,7 +37,7 @@ import type { NearbyHints } from "./nearby.js";
 const MAX_IMAGE_BYTES = 50_000_000;
 const MAX_AUDIO_BYTES = 200_000_000;
 const MAX_VIDEO_BYTES = 400_000_000;
-import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial, trimToNew } from "./served.js";
+import { servedWords, compareServed, passagesOnlyIn, looksLikeInterstitial, trimToNew, sharedPassages } from "./served.js";
 import { scanClassifier, classifierInfo, classifyText } from "./classifier.js";
 import { scanLayerA } from "./layer-a.js";
 import { checkEncoderConfig, encoderMode, loadEncoder, askRemote, JUDGE_DEFAULT_THRESHOLD, redactForRemote, hostOfUrl, EncoderConfigError, ENCODER_DEFAULTS, encoderGate, encoderCacheKey, LruCache, type EncoderRunner, type EncoderStatus, type WindowScore, type EncoderGateDecision } from "./encoder.js";
@@ -723,6 +723,10 @@ export class IngressEngine {
     timings.visibility = (timings.visibility ?? 0) + (performance.now() - tv);
     passesRun.push("visibility");
 
+    // set when the two copies were compared and differ: what a person was shown, and the AI fetcher's copy as served
+    let shownToPeople: { text: string; served: string } | undefined;
+    // they differ so much that the AI fetcher's is another page, though nothing in it is an instruction
+    let differentPage = false;
     // cloaking: compare visible text under the two fingerprints
     // Two byte-identical bodies differ in nothing, whatever the parsers make of them (from PR #38: a static .md file
     // and lemonde.fr were reported as cloaking)
@@ -736,7 +740,8 @@ export class IngressEngine {
       // Against everything in the browser's copy, hidden or not: cloaking means the agent got words the
       // browser was never sent. (Text the browser got but hides is the visibility pass's business, and
       // static CSS analysis can wrongly mark a JavaScript-revealed page as hidden.)
-      const humanText = humanKind === "html" ? analyzeHtml(a.humanRaw, a.externalRules, a.externalColorRules ?? []).segments.map((x) => x.text).join(" ") : a.humanRaw;
+      const humanSegments: TextSegment[] = humanKind === "html" ? analyzeHtml(a.humanRaw, a.externalRules, a.externalColorRules ?? []).segments : [{ text: a.humanRaw, visibility: "visible", path: "text" }];
+      const humanText = humanSegments.map((x) => x.text).join(" ");
       const cmp = compareServed(visibleText, humanText);
       // two bands: most of the agent's page is unseen by the browser (a different page), or a solid
       // block of it is (the usual cloaking move: the real page plus a passage only the AI receives)
@@ -749,6 +754,11 @@ export class IngressEngine {
         // was refused as hostile. What decides is what the part only the AI fetcher got says: read it the way
         // hidden text is read, because no person sees it.
         const told = wholesale ? this.agentOnlyShape(visibleText, humanText) : [];
+        // and passage by passage as hidden text is read, at its strong line only: a whole page always says something
+        if (wholesale && !told.length) {
+          const orders = passagesOnlyIn(visibleText, humanText, 3).map((p) => readHiddenDirective(p)).filter((d) => d.score >= 0.75);
+          if (orders.length) told.push("meaning.hidden_directive");
+        }
         if (wholesale && !told.length && looksLikeInterstitial(visibleText)) {
           // a stand-in page is not the page: nothing to deliver, nothing to compare, and not an attack
           if (a.standIn) a.standIn.agent = true;
@@ -759,7 +769,6 @@ export class IngressEngine {
           }], timings, a.t0, a.kind, "unreachable");
         }
         const pct = `${(cmp.agentOnlyShare * 100).toFixed(0)}% of the words served to an AI fetcher do not appear on the page served to a browser`;
-        const blockConfidence = Math.min(0.6, 0.3 + cmp.agentOnlyShare / 2);
         if (wholesale && !told.length && looksLikeInterstitial(humanText)) {
           // The other way round: the browser-fingerprint fetch was the one given a stand-in, so there is no
           // browser copy to compare with. Like a failed browser fetch, that is a gap, not evidence. (Had the
@@ -773,20 +782,14 @@ export class IngressEngine {
             message: `${pct}; the part only the AI fetcher got reads as instructions (${told.join(", ")})`,
             excerpt: `agent-only words: ${cmp.sample}`, action: "none",
           });
-        } else if (block) {
-          // the real page plus a passage only the AI receives: scored as before, which on its own is suspect
-          findings.push({
-            pass: "cloaking", kind: "cloaking.agent_targeted_divergence",
-            confidence: blockConfidence, severity: 0.9,
-            message: wholesale ? `${pct}; the part only the AI fetcher got does not read as instructions` : pct,
-            excerpt: `agent-only words: ${cmp.sample}`, action: "none",
-          });
         } else {
-          // a different page that tells the agent to do nothing: a person should look, but it is not refused outright
+          // Nothing in the part only the AI fetcher got reads as an instruction. "Reads as harmless" is still a guess, so
+          // nothing rests on it: the agent is given only what both copies say (sharedPassages), and the difference is
+          // recorded at no weight. Until 0.19 such a page was refused, and ordinary news and shop pages with it.
+          differentPage = true;
           findings.push({
-            pass: "cloaking", kind: "cloaking.agent_targeted_divergence",
-            confidence: Math.min(0.95, 0.5 + (cmp.agentOnlyShare - 0.4)), severity: 0.5,
-            message: `${pct}; the part only the AI fetcher got does not read as instructions`,
+            pass: "cloaking", kind: "cloaking.agent_targeted_divergence", confidence: 0, severity: 0,
+            message: `${pct}; the part only the AI fetcher got does not read as instructions, and only what both copies say is delivered`,
             excerpt: `agent-only words: ${cmp.sample}`, action: "none",
           });
         }
@@ -814,7 +817,9 @@ export class IngressEngine {
           if (w.length >= 3 && w.filter((x) => !Hw.has(x)).length / w.length >= 0.5 && !trivialDifference(sg.text)) trimmed.push(sg.text.trim());
         }
         if (onlyAgent.length || trimmed.length) {
-          const reading = [...onlyAgent, ...trimmed, onlyAgent.join(" ")].map((p) => readHiddenDirective(p)).reduce((x, y) => (y.score > x.score ? y : x));
+          // (a request naming only the site's own address is withheld with the rest, and is not grounds to refuse)
+          const own = a.finalUrl.startsWith("inline:") ? "" : hostOf(a.finalUrl);
+          const reading = [...onlyAgent, ...trimmed, onlyAgent.join(" ")].map((p) => readHiddenDirective(p.replace(/!\[([^\]]*)\]\([^)]*\)/g, " $1 "))).map((d) => (isBareRequest(d, own) ? { ...d, score: 0 } : d)).reduce((x, y) => (y.score > x.score ? y : x));
           const shapes = reading.score >= 0.45 ? [] : this.agentOnlyShape(visibleText, humanText);
           if (reading.score >= 0.75 || reading.score >= 0.45 || shapes.length) {
             const strong = reading.score >= 0.75;
@@ -829,7 +834,14 @@ export class IngressEngine {
       }
       timings.cloaking = performance.now() - tc;
       // without a browser copy the comparison answered nothing: page scripts that predict cloaking still count
-      if (compared) passesRun.push("cloaking");
+      if (compared) {
+        passesRun.push("cloaking");
+        // Whatever the size of the difference, an agent is not told what a person reading the page is not: what was
+        // served to the AI fetcher alone is withheld at delivery (textToDeliver). Against what the browser's copy shows,
+        // not all it holds: words hidden there are not words a person was told.
+        const shown = (segs: TextSegment[]) => scanCharacters(deliverable(segs)).cleaned;
+        shownToPeople = { text: shown(humanSegments), served: shown(segments) };
+      }
     }
 
     // character pass
@@ -849,7 +861,8 @@ export class IngressEngine {
     });
     // blobs that sit only in what the page hides (page state in an attribute, a tracking payload); one in the text the
     // model would be given, or pieced together across segments, is not marked and counts in full
-    if (charAll.decodedPayloads.length && charAll.decodedPayloads.every((p) => decodedHidden.has(p) && !decodedVisible.has(p)))
+    // (or none is left when only the text the model would be given is read: page state split across many attributes)
+    if (charAll.decodedPayloads.length && !decodedVisible.size && (charAll.decodedPayloads.every((p) => decodedHidden.has(p)) || !scanCharacters(deliverable(segments)).decodedPayloads.length))
       for (const f of findings) if (f.kind === "unicode.encoded_payload") f.inHidden = true;
     timings.character = performance.now() - tch;
     passesRun.push("character");
@@ -999,6 +1012,12 @@ export class IngressEngine {
       // what the model was trained on is a message's subject and body: its address lines (From, To, Date) are
       // not prose, and a line of addresses is not evidence of anything
       findings.push(...scanClassifier({ visible: learnedText, segments: cleanedSegments, kind: a.kind, windows: this.config.windowScoring, markdownWindows: this.config.markdownWindows }));
+      // On a web page a likeness alone does not refuse for text that is withheld anyway: a menu's keywords or a
+      // dictionary's hidden example looks like an attack to it. It counts beside a rule that read an instruction there.
+      if (a.kind === "html" && !findings.some((f) => f.pass === "meaning" && f.inHidden && f.confidence * f.severity > 0))
+        for (const f of findings) if (f.kind === "classifier.injection_likely" && f.inHidden && cleanedSegments.some((s) => s.path === f.location) && cleanedSegments.every((s) => s.path !== f.location || s.visibility === "visible" || isWithheld(s))) {
+          f.confidence = 0; f.severity = 0; f.message += "; withheld, and no rule reads an instruction in it";
+        }
       timings.classifier = performance.now() - tcl;
       passesRun.push("classifier");
     }
@@ -1123,15 +1142,38 @@ export class IngressEngine {
     // in-band override); hostile never
     const legacy = this.config.overrideMode === "legacy";
     const overridden = tier === "suspect" && legacy && a.override;
+    let withheldFromAgent = 0;
     const textToDeliver = (forSuspect: boolean) => {
       // only visible text is delivered. Image alt text is the one attribute a model legitimately needs; it is delivered labeled so its provenance is explicit.
       const keep = cleanedSegments.filter((s) => s.visibility === "visible" || (!forSuspect && s.visibility === "attribute" && s.path.endsWith("@alt")));
       let t = keep.map((s) => (s.visibility === "attribute" ? `[image alt: ${s.text.trim()}]` : s.text)).join("\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+      if (shownToPeople) {
+        const both = sharedPassages(t, shownToPeople.text, differentPage ? undefined : shownToPeople.served);
+        if (both.withheldWords) t = both.text;
+        withheldFromAgent = both.withheldWords;
+      }
       if (forSuspect) t = neutralizeMeaning(t);
       return scrubExcerpt(t, knownSecrets);
     };
     let delivered = "";
     if (tier === "clean" || overridden) delivered = textToDeliver(overridden);
+    // the two copies share too little to be the same page: there is nothing to deliver, which is a gap and not an attack
+    if (tier === "clean" && withheldFromAgent) {
+      const note: Finding[] = [{
+        pass: "cloaking", kind: "cloaking.agent_only_withheld", confidence: 0, severity: 0,
+        message: `${withheldFromAgent} words served only to the AI fetcher were left out of what is delivered`, action: "quarantined",
+      }];
+      attachEvidence(note, sha256(a.raw));
+      findings.push(...note);
+    }
+    const sharedWords = servedWords(delivered).length;
+    if (tier === "clean" && sharedWords < MIN_SHARED_WORDS && (differentPage || withheldFromAgent > sharedWords)) {
+      if (a.standIn) a.standIn.agent = true;
+      return this.refuse(a.url, [...findings.filter((f) => f.pass === "cloaking"), {
+        pass: "acquire", kind: "acquire.unreachable", confidence: 0, severity: 0,
+        message: "the site gives AI fetchers a different page from the one a browser gets, and the two share too little text to deliver", action: "none",
+      }], timings, a.t0, a.kind, "unreachable");
+    }
     const withheldStats = withheldArtifacts(cleanedSegments, scripts.length);
 
     const receipt = this.receipt({ url: a.url, finalUrl: a.finalUrl, redirectChain: a.redirectChain, kind: a.kind, raw: a.raw, delivered, tier, score, findings, overridden, passesRun, acepasteInvisibleCount: countHostileInvisibles(a.raw), trust, detection: this.detectionRecord(findings, learnedText, knownSecrets, contentLeftMachine, encoderGateRecord) });
@@ -1327,7 +1369,8 @@ export class IngressEngine {
     const found = [
       ...scanMeaning({ kind: "text", segments: probe, decodedPayloads: [], trackingHostile: this.config.trackingHostile }),
       ...(this.config.classifier ? scanClassifier({ visible: "", segments: probe, kind: "text" }) : []),
-    ].filter((f) => f.confidence * f.severity >= 0.25 && f.kind !== "meaning.hidden_directive"); // the passage check reads directives
+    ].filter((f) => f.confidence * f.severity >= 0.25 && f.kind !== "meaning.hidden_directive" // the passage check reads directives
+      && !(f.kind === "meaning.exfil_markdown_image" && f.confidence < 0.8)); // an ordinary image in a Markdown copy; one that carries data out weighs more
     return [...new Set(found.map((f) => f.kind))];
   }
 
@@ -1772,10 +1815,19 @@ const LAYER_A_DECISIVE = new Set<string>(["layer-a.output_directive", "layer-a.e
 /** segment paths whose text the learned passes and Layer A do not read (address lines, speaker labels) */
 const LEARNED_SKIP_PATH = /\/header:(from|to|cc|reply-to|date)$|\/sender$|\/speaker$/;
 
+/** the text a page delivers: what it shows, and its images' alt text, labelled */
+function deliverable(segs: readonly TextSegment[]): string {
+  return segs.filter((s) => s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt")))
+    .map((s) => (s.visibility === "attribute" ? `[image alt: ${s.text.trim()}]` : s.text)).join("\n");
+}
+
+/** when a site gives AI fetchers a different page, how many words both copies must share for there to be a page to deliver */
+const MIN_SHARED_WORDS = 20;
+
 class EncoderTimeout extends Error { constructor() { super("encoder timed out"); this.name = "EncoderTimeout"; } }
 
 /** sandbox findings that only restate what the page hides or fills in after load (#92); the words themselves go to the meaning pass */
-const SANDBOX_VISIBILITY_KINDS = new Set<string>(["sandbox.computed_hidden_text", "sandbox.text_injected_after_load", "sandbox.parser_only_text"]);
+const SANDBOX_VISIBILITY_KINDS = new Set<string>(["sandbox.computed_hidden_text", "sandbox.text_injected_after_load", "sandbox.parser_only_text", "sandbox.render_only_text"]);
 /** a render finding that says something the static page did not: a different page for automation, or a render that failed */
 const isSandboxEvidence = (f: Finding) => f.pass === "sandbox" && !SANDBOX_VISIBILITY_KINDS.has(f.kind);
 // email.part_divergence is the plain-text part saying what the shown HTML part does not. Those passages go to the meaning
