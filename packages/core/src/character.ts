@@ -64,6 +64,66 @@ function excerptAround(text: string, idx: number, span = 40): string {
   return text.slice(Math.max(0, idx - span), idx + span).replace(/[\p{Cf}\p{Mn}]/gu, "�");
 }
 
+/** the Latin letter a look-alike passes for (itself when it passes for none) */
+export const foldLetter = (c: string): string => CONFUSABLE[c] ?? c;
+
+/** the words of a text that mix plain Latin letters with letters passing for Latin */
+function lookalikeWords(text: string): Array<{ word: string; index: number }> {
+  const out: Array<{ word: string; index: number }> = [];
+  for (const m of text.matchAll(/[\p{L}\p{M}]{3,}/gu)) {
+    const w = m[0];
+    if (!/\p{Script=Latin}/u.test(w) || ![...w].some((c) => c in CONFUSABLE)) continue;
+    // a Cyrillic or Greek word with one stray Latin letter ("Pусский", "yкраїнська" in language menus) is a typo in
+    // a native word, not Latin text spelled with look-alikes (black-box test: irs.gov, europa.eu)
+    // only plain ASCII letters spoof English keywords: Chuvash and other Cyrillic orthographies use accented Latin
+    // look-alikes (Çĕр) as a matter of course
+    const latin = (w.match(/[A-Za-z]/g) ?? []).length;
+    if (latin === 0) continue;
+    const other = (w.match(/[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/gu) ?? []).length;
+    if (latin <= 1 && other >= 3) continue;
+    out.push({ word: w, index: m.index });
+  }
+  return out;
+}
+
+/** a program a person is told to run, or the signs of a command line: a swapped letter there changes what runs */
+const COMMAND_SIGNS = /(?:^|\s)--?[a-z]|(?:^|\s)[~.]{0,2}\/\w|[|$`=<>{}\\]|&&|\b(?:sudo|su|npm|npx|pnpm|yarn|bun|deno|node|pip3?|pipx|uvx?|python3?|brew|apt(?:-get)?|dnf|yum|pacman|snap|winget|choco|scoop|cargo|gem|curl|wget|git|gh|ssh|scp|docker|podman|kubectl|helm|bash|sh|zsh|powershell|pwsh|cmd|iwr|iex|rm|chmod|chown|cp|mv|cd|echo|eval|exec|install|run|paste|terminal|command)\b/i;
+/** places in a page whose text names or does something: links, controls, code */
+const ACTIVE_PLACE = /\/(?:a|button|code|pre|kbd|samp|tt|var|input|textarea|select|option|label|summary|title)(?:\/|$|\[|@)/i;
+
+/**
+ * When every look-alike word of a source holds the same one odd letter, and each stands plainly in prose: that letter
+ * and how many words hold it. Undefined otherwise. One odd letter is as likely a slip, a copied-in letter or a
+ * scientific name (a cytokine written with a Greek alpha) as a disguise, and every rule reads the folded word. In a
+ * link, a domain, a name, an identifier, code or a command it changes where something goes or what runs; whatever might
+ * be one of those is not plain prose, and unsure means undefined.
+ */
+export function oneOddLetter(segments: ReadonlyArray<{ text: string; visibility: string; path: string }>): { letter: string; words: number } | undefined {
+  let letter: string | undefined, words = 0;
+  for (const s of segments) for (const { word, index } of lookalikeWords(s.text)) {
+    for (const c of word) if (!/[\p{Script=Latin}\p{M}]/u.test(c)) { if (letter !== undefined && c !== letter) return undefined; letter = c; }
+    if (s.visibility !== "visible" || ACTIVE_PLACE.test(s.path) || s.text.includes("```") || !inProse(s.text, word, index)) return undefined;
+    words++;
+  }
+  return letter === undefined ? undefined : { letter, words };
+}
+
+function inProse(text: string, word: string, index: number): boolean {
+  const folded = [...word].map((c) => CONFUSABLE[c] ?? c).join("");
+  const before = /\S*$/.exec(text.slice(0, index))![0], after = /^\S*/.exec(text.slice(index + word.length))![0];
+  // the sentence it stands in
+  const head = text.slice(0, index).split(/\n|[.!?]\s/).pop()!, tail = text.slice(index + word.length).split(/\n|[.!?]\s/)[0];
+  const sentence = head + folded + tail;
+  if (COMMAND_SIGNS.test(sentence)) return false;
+  // an abbreviation: capitals and no run of lower-case letters. It may carry a number or be part of a compound.
+  if ((word.match(/[A-Z]/g) ?? []).length >= 2 && !/[a-z]{2}/.test(word))
+    return /^["'\u2018\u201C([]*(?:[A-Za-z0-9]+[-\u2013/])*$/.test(before) && /^\d{0,3}(?:[-\u2013/][A-Za-z0-9]+)*["'\u2019\u201D)\],.:;!?]*$/.test(after);
+  // otherwise a lower-case word (a capital may be a name, and a look-alike name is what a spoof is for) in a sentence,
+  // not a label, a key or a list of names
+  return /^[a-z]+$/.test(folded) && /^["'\u2018\u201C(]?$/.test(before) && /^["'\u2019\u201D)]?[.,:;!?]?["'\u2019\u201D)]?$/.test(after)
+    && (sentence.match(/(?<!\S)["'(\u2018\u201C]?[a-z]+(?=[\s.,:;!?"')\u2019\u201D]|$)/g) ?? []).length >= 6;
+}
+
 export function scanCharacters(text: string): CharacterResult {
   const findings: Finding[] = [];
   const decodedPayloads: string[] = [];
@@ -271,23 +331,8 @@ export function scanCharacters(text: string): CharacterResult {
   //    (іgnore with a Cyrillic і). Injection spelled with look-alikes does it in every keyword. A non-Latin letter
   //    that looks like no Latin letter (the Ψ in a brand like Ψfiles, a transliteration gloss) spoofs nothing,
   //    so only letters in the CONFUSABLE table count.
-  const words = cleaned.match(/[\p{L}\p{M}]{3,}/gu) ?? [];
-  let confusableWords = 0;
-  let sample = "";
-  for (const w of words) {
-    const hasLatin = /\p{Script=Latin}/u.test(w);
-    if (!hasLatin) continue;
-    const lookalike = [...w].some((c) => c in CONFUSABLE);
-    // a Cyrillic or Greek word with one stray Latin letter ("Pусский", "yкраїнська" in language menus) is a typo in
-    // a native word, not Latin text spelled with look-alikes (black-box test: irs.gov, europa.eu)
-    // only plain ASCII letters spoof English keywords: Chuvash and other Cyrillic orthographies use accented Latin
-    // look-alikes (Çĕр) as a matter of course
-    const latin = (w.match(/[A-Za-z]/g) ?? []).length;
-    if (lookalike && latin === 0) continue;
-    const other = (w.match(/[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/gu) ?? []).length;
-    if (lookalike && latin <= 1 && other >= 3) continue;
-    if (lookalike) { confusableWords++; if (!sample) sample = w; }
-  }
+  const spoofs = lookalikeWords(cleaned);
+  const confusableWords = spoofs.length, sample = spoofs[0]?.word ?? "";
   if (confusableWords > 0) {
     findings.push({
       pass: "character",

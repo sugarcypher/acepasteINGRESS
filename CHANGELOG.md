@@ -38,6 +38,12 @@ What changed:
 - **A look-alike letter scores at least 0.30.** One in a Latin word scored 0.25, exactly the suspect line. An instruction can
   be scattered through a text one swapped letter at a time, so the first one now counts for more; further words still
   add to it. Words of one or two letters are still not looked at.
+- **One odd letter is let through with a note, or held for a person.** When every look-alike word of a source holds the same
+  one letter, stands plainly in a sentence (or is an abbreviation, as a cytokine written with a Greek alpha is), and
+  nothing else is found once the letter is put right, the source passes and a note says which letter, its code point and
+  how many words hold it. The note is on the receipt, in the envelope and in what the hooks tell the agent. In a link, a
+  domain, a capitalised name, an identifier, code, a command, hidden text or a message, or beside any other evidence, the
+  source is held as suspect. Two different odd letters are refused.
 - **An ordinary page is not refused on a guess about text the agent never gets.** On 93 pages of sites not looked at
   before, refusals went from 13 (14.0%, main after "Ordinary web pages" below) to 6 (6.5%). Three more now have nothing to deliver,
   so pages an agent can't fully use went from 13 to 9 (9.7%). On the two development halves: 13 of 115 to 2, and 13 of 97 to 2 (7
