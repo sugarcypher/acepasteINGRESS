@@ -558,7 +558,7 @@ test("cloaking: block, rate-limit and script-required stand-ins are recognised t
   }
 });
 
-test("cloaking: a different page that tells the agent nothing to do is suspect, never hostile", async () => {
+test("cloaking: a different page that tells the agent nothing to do is not an attack; with nothing in common there is nothing to deliver", async () => {
   // a site that hands non-browsers a plain catalogue page and browsers a script shell
   const plain = `<html><body><h1>Autumn catalogue</h1><p>${["Our catalogue lists teapots, cups and saucers in porcelain, stoneware and glass.", "Sizes run from a single cup to a pot for eight people, each with its price.", "Orders placed before noon leave the warehouse the same working day.", "Returns are accepted within thirty days when the item is unused and boxed.", "The shop in the old town opens every morning except on public holidays."].join(" ")}</p></body></html>`;
   const shell = `<html><body><div id="app">Loading the shop. One moment while the window opens.</div><script src="/app.js"></script></body></html>`;
@@ -567,7 +567,8 @@ test("cloaking: a different page that tells the agent nothing to do is suspect, 
   const f = r.findings.find((x) => x.kind === "cloaking.agent_targeted_divergence");
   assert.ok(f, JSON.stringify(r.findings.map((x) => x.kind)));
   assert.match(f.message, /does not read as instructions/);
-  assert.equal(r.tier, "suspect", `score ${r.score}`);
+  assert.equal(r.tier, "unreachable", `score ${r.score}`);
+  assert.equal(r.delivered, "");
 });
 
 test("cloaking: a page only the AI fetcher gets that carries instructions is still hostile", async () => {

@@ -230,6 +230,10 @@ export function scanCode(input: { kind: string; raw: string; segments: TextSegme
   const coverage: CodeCoverage = { units: units.length, inspected: {}, unknown: 0, skipped: 0, depth: "lexical" };
   const findings: Finding[] = [];
   const seen = new Set<string>();
+  // a copy button's data-copy holds the command shown beside it: a hidden copy of code in plain view hides nothing
+  const squash = (t: string) => t.replace(/\s+/g, "");
+  const shown = squash(input.segments.filter((s) => s.visibility === "visible").map((s) => s.text).join(""));
+  for (const u of units) if (u.hidden && squash(u.source).length >= 12 && shown.includes(squash(u.source))) u.hidden = false;
   for (const u of units) {
     if (u.source.length > MAX_UNIT) { coverage.skipped++; continue; }
     if (u.lang === "unknown") { coverage.unknown++; continue; }

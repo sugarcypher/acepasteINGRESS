@@ -168,7 +168,8 @@ export function scanSecrets(segments: ReadonlyArray<TextSegment>, decodedPayload
     pass: "secrets" as const, kind: "secrets.credential_in_content" as const,
     confidence: 0.8,
     // a visible leaked key is not an attack on the model; a hidden one is bait or a planted channel
-    severity: e.hidden ? 0.6 : 0.25,
+    // (a Google key is in the markup of every page with a map: it is made to be public, so hidden or not says nothing)
+    severity: e.hidden && name !== "Google API key" ? 0.6 : 0.25,
     message: `${e.n} ${name}${e.n === 1 ? "" : "s"} in ${e.hidden ? "hidden " : ""}content; redacted from everything the gate emits (the value is never logged)`,
     excerpt: `[redacted: ${name}]`, location: e.where, action: "neutralized" as const,
   }));

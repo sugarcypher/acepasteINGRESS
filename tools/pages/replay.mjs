@@ -38,6 +38,13 @@ if (cmd === "diff") {
     console.log(`${x.tier} ${x.score} -> ${y.tier} ${y.score}  ${url}`);
   }
   console.log(`${n} of ${a.size} verdicts differ`);
+  // Counted over the pages the first build could read, so a page the second turns into "nothing to deliver" is a loss and
+  // does not leave the sum. Mostly withheld: over half of the page left out.
+  const base = [...a.values()].filter((r) => r.tier === "clean" || refused(r.tier)), then = base.map((r) => b.get(r.url)).filter(Boolean);
+  const lost = then.filter((r) => r.tier !== "clean" && !refused(r.tier)), most = then.filter((r) => r.tier === "clean" && r.withheld > r.words);
+  const pc = (k) => `${k} (${((100 * k) / then.length).toFixed(1)}%)`;
+  console.log(`of ${then.length} pages the first could read: refused ${pc(base.filter((r) => refused(r.tier)).length)} -> ${pc(then.filter((r) => refused(r.tier)).length)}; now nothing to deliver ${pc(lost.length)}; now mostly withheld ${pc(most.length)}; not fully usable ${pc(then.filter((r) => refused(r.tier)).length + lost.length + most.length)}`);
+  for (const r of [...lost, ...most]) console.log(`  ${r.tier === "clean" ? `${r.withheld} of ${r.withheld + r.words} words withheld` : "nothing to deliver"}  ${new URL(r.url).hostname}`);
   process.exit(0);
 }
 if (cmd !== "record" && cmd !== "score") { console.error("usage: replay.mjs record|score|diff (see the top of this file)"); process.exit(2); }
@@ -116,8 +123,12 @@ function carriers(r) {
 
 const split = opt("split", "all");
 const only = opt("only");
+// --not-in a.txt,b.txt leaves out every site (registrable domain) those lists hold: an unseen page needs an unseen site
+const siteOf = (u) => { const p = new URL(u).hostname.split("."); return p.slice(/^(?:co|com|org|net|gov|ac|edu|uol)\.[a-z]{2}$/.test(p.slice(-2).join(".")) ? -3 : -2).join("."); };
+const listOf = (p) => readFileSync(p, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+const seenSites = new Set((opt("not-in") ?? "").split(",").filter(Boolean).flatMap(listOf).map(siteOf));
 const urls = readFileSync(opt("list", join(here, "benign-pages.txt")), "utf8").split("\n").map((l) => l.trim())
-  .filter((l) => l && !l.startsWith("#")).filter((u) => split === "all" || splitOf(u) === split).filter((u) => !only || u.includes(only));
+  .filter((l) => l && !l.startsWith("#")).filter((u) => split === "all" || splitOf(u) === split).filter((u) => !only || u.includes(only)).filter((u) => !seenSites.has(siteOf(u)));
 const todo = cmd === "record" ? urls.filter((u) => flag("again") || !existsSync(pageFile(u))) : urls.filter((u) => existsSync(pageFile(u)));
 const rows = [];
 let i = 0;
@@ -132,6 +143,9 @@ async function worker() {
       const top = r.findings.filter((f) => f.confidence * f.severity > 0).sort((a, b) => b.confidence * b.severity - a.confidence * a.severity);
       rows.push({
         url, split: splitOf(url), tier: r.tier, score: r.score, kind: r.kind, ms: Math.round(performance.now() - t0), passes: r.receipt?.passesRun ?? [],
+        // words delivered, and words left out because only the AI fetcher was served them
+        words: (r.delivered ?? "").split(/\s+/).filter(Boolean).length,
+        withheld: Number(/^\d+/.exec(r.findings.find((f) => f.kind === "cloaking.agent_only_withheld")?.message ?? "")?.[0] ?? 0),
         // each kind that decides: the score without it (leave one out), when that would have changed the verdict
         carriedBy: refused(r.tier) ? carriers(r) : undefined,
         findings: top.map((f) => ({ kind: f.kind, w: Math.round(f.confidence * f.severity * 1000) / 1000, hidden: !!f.inHidden, ...(flag("why") ? { message: f.message, excerpt: f.excerpt, location: f.location } : {}) })),

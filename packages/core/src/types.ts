@@ -245,6 +245,7 @@ export type FindingKind =
   | "meaning.adversarial_suffix"
   // cloaking pass
   | "cloaking.agent_targeted_divergence"
+  | "cloaking.agent_only_withheld"
   // code behavior pass
   | "code.download_execute"
   | "code.encoded_execution"
