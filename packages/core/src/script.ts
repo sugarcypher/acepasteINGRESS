@@ -25,7 +25,9 @@ export interface ScriptResult {
 const AUTOMATION_PROBES = [
   "webdriver", "__webdriver", "_phantom", "callPhantom", "__nightmare", "__selenium", "domAutomation",
   "HeadlessChrome", "puppeteer", "playwright", "__playwright", "chrome.runtime", "navigator.plugins.length",
-  "navigator.languages.length", "outerWidth", "connection.rtt", "permissions.query", "notifications",
+  // (not "notifications": the fingerprint is permissions.query({ name: "notifications" }), which the call itself shows, and
+  // the bare word is in every site's menu; nor any `.outerWidth`, which is jQuery's element width)
+  "navigator.languages.length", "window.outerWidth", "connection.rtt", "permissions.query",
   "GPTBot", "ClaudeBot", "Claude-Web", "anthropic-ai", "PerplexityBot", "ChatGPT-User", "OAI-SearchBot", "Google-Extended", "cohere-ai", "Bytespider",
 ];
 const EXFIL_SINKS = ["sendBeacon", "XMLHttpRequest", "fetch", "WebSocket", "EventSource"];
