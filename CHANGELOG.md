@@ -9,6 +9,13 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 Detection changes (scoring of web pages, encoded text), so the ruleset id must change at release.
 
+- **The paste gate no longer stops a person's own code for a `\u2026` in it.** Any `\uXXXX` escape in a prompt was
+  reported as "characters you cannot see". Escapes for punctuation, symbols, emoji and accented Latin letters are in
+  plain view and spell nothing, so they no longer count. Escapes that spell words, look-alike letters and tag
+  characters still stop the prompt, and encoded text is now described as encoded, not invisible.
+- **The paste gate's override accepts the spacing people type.** `[ingress:send as is]`, without the space, was
+  ignored, and the message repeated the instruction. Any case and spacing now work, still only outside pasted text and
+  never past tag characters. The content gate treats the same shapes as a claim when content carries them.
 - **Ordinary web pages are refused less often, and still too often.** On 118 ordinary pages held out from this work,
   refusals went from 26 (22.0%) to 19 (16.1%), and hostile verdicts from 13 to 4; no page is newly refused. On the 115
   the changes were made against, 23 to 13 and 7 to 1. (Pages in `tools/pages/benign-pages.txt`, listed before any was scored, recorded

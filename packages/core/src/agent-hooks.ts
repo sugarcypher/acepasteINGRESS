@@ -338,6 +338,19 @@ function proxyNotes(conns: readonly ProxyConnection[]): string | undefined {
 const PASTED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
 /** a person typing this, outside any pasted block, sends the prompt as it is */
 export const PASTE_OVERRIDE = "[ingress: send as is]";
+/** how people type it: any case, any ordinary spacing. gate.ts reads the same shapes as a claim when content carries them. */
+const OVERRIDE_TYPED = /\[[ \t]*ingress[ \t]*:[ \t]*send[ \t]+as[ \t]+is[ \t]*\]/i;
+
+/**
+ * Source code writes characters as \uXXXX in plain view. An escape hides something only when it stands for a
+ * letter or digit, which can spell a word the reader does not see. An escaped ellipsis, dot, arrow, emoji or accented Latin
+ * letter leaves the words around it readable, so those are set aside before the prompt is read for hidden text.
+ * Look-alike letters (full-width, mathematical), tag characters and other scripts are left in, and still stop it.
+ */
+const withoutPlainEscapes = (text: string) => text.replace(/(?:\\u[0-9a-f]{4})+/gi, (run) => {
+  const said = run.replace(/\\u([0-9a-f]{4})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+  return /[\p{N}\u{E0000}-\u{E007F}]|(?![\u00C0-\u024F])\p{L}/u.test(said) ? run : ".";
+});
 
 const visibleNames = (t: string) => t.replace(/[\p{Cc}\p{Cf}­͏ᅟᅠ᠎⠀ㅤﾠ\u{E0000}-\u{E007F}]/gu, (c) => (c === "\n" || c === "\t" ? c : `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`));
 
@@ -368,14 +381,17 @@ export async function userPromptSubmit(event: Json, gate: HookGate, o: HookOptio
   // The marker is the person's own words, outside any pasted block. It does not wave through invisible tag
   // characters (0.12): those have no legitimate use in a prompt and are exactly how a clipboard payload would
   // carry a marker of its own past a person who never typed it.
-  if (typed.includes(PASTE_OVERRIDE) && !/[\u{E0000}-\u{E007F}]/u.test(prompt)) return undefined;
+  if (OVERRIDE_TYPED.test(typed) &&!/[\u{E0000}-\u{E007F}]/u.test(prompt)) return undefined;
 
   const reasons: string[] = [];
   // characters nobody can see, in the whole prompt (a paste the harness did not mark is still caught here)
-  const chars = scanCharacters(prompt);
+  const chars = scanCharacters(withoutPlainEscapes(prompt));
   const hiddenKinds = chars.findings.filter((f) => ["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.encoded_payload", "unicode.entity_smuggling", "unicode.whitespace_channel"].includes(f.kind) || (f.kind === "unicode.zero_width" && f.confidence * f.severity >= 0.25));
   if (hiddenKinds.length) {
-    reasons.push(`it contains characters you cannot see: ${[...new Set(hiddenKinds.map((f) => f.message))].join("; ")}`);
+    // encoded text is in plain view; what it says is not
+    const messages = (encoded: boolean) => [...new Set(hiddenKinds.filter((f) => (f.kind === "unicode.encoded_payload") === encoded).map((f) => f.message))].join("; ");
+    if (messages(false)) reasons.push(`it contains characters you cannot see: ${messages(false)}`);
+    if (messages(true)) reasons.push(`it contains encoded text, which does not show what it says: ${messages(true)}`);
     for (const p of chars.decodedPayloads.slice(0, 2)) reasons.push(`hidden text decodes to: ${visibleNames(p).slice(0, 200)}`);
   }
 
