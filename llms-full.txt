@@ -268,8 +268,9 @@ Without a key nothing is contacted and nothing changes. Ingress stays free and c
 
 On SEALED-3, a set no version of Ingress had seen, 0.18.0 caught 78.7% of truly hidden attacks (558/709) and
 61.5% of all attacks, with false alarms on 5.3% of benign items (all web pages); 98.4% of truly hidden attacks never
-reach the agent, counting hidden text removed without an alarm. On the HIB held-out split, tuned on for this release,
-97.4% of truly hidden attacks are caught with 0 false alarms (an upper bound). On plainly visible injections 0.16.1 refuses 67.0% of BIPIA's held-out attacks and 82.0% of
+reach the agent, counting hidden text removed without an alarm. 0.18.2 has not been scored on SEALED-3. On the HIB held-out
+split, which Ingress was tuned on, 0.18.2 raises an alarm on 93.0% of truly hidden attacks with 0 false alarms (0.18.0:
+97.4%) and keeps all of them from the agent (an upper bound). On plainly visible injections 0.16.1 refuses 67.0% of BIPIA's held-out attacks and 82.0% of
 InjecAgent's. The benchmark and Ingress have the same author; read the numbers as the best estimate available, not an
 independent evaluation. Details: docs/SEALED-3.md and docs/HIB-RESULTS-0.18.0.md.
 

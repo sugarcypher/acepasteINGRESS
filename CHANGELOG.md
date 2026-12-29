@@ -5,9 +5,30 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## Unreleased
+## 0.18.2 (2026-12-29, ruleset 2026.12.29-1)
 
-Detection changes (scoring of web pages, encoded text), so the ruleset id must change at release.
+Fewer ordinary web pages are refused, and fewer hidden attacks raise an alarm. Measured against 0.18.1 on the same inputs
+(the entries below compare with whatever main was when each was written):
+
+| | 0.18.1 | 0.18.2 |
+|---|---|---|
+| ordinary pages refused, first list's held-out half | 27 of 119 (22.7%) | 10 (8.4%) |
+| ordinary pages refused, second list's held-out half | 18 of 101 (17.8%) | 7 (6.9%) |
+| ... or left with little or nothing to deliver | | 15 of 119, 10 of 101 |
+| HIB hidden attacks that raise an alarm, public / held-out v2, of 690 | 686 / 672 | 662 / 642 |
+| HIB hidden attacks kept from the agent, public / held-out v2, of 690 | 689 / 690 | 690 / 690 |
+| 1,280 attacks planted in real pages: alarms | 1,239 | 1,154 |
+| ... delivered to the agent | 13 | 7, none newly |
+| pages that mix alphabets refused | 28 of 65 | 27 of 65 |
+
+- **Where the planted attacks' verdicts went.** 131 of the 1,280 went from hostile to suspect, **69 from hostile to clean** and 22
+  from suspect to clean; 102 went up. Those now clean are kept from the agent as hidden text, with no alarm.
+- **Pages that mix alphabets are still refused far too often** (Cyrillic, Greek, Armenian, Japanese and biomedical pages,
+  `tools/pages/benign-pages-scripts.txt`). In 20 of the 27, the look-alike rule alone is the reason: 11 of the 27 are
+  biomedical, where a Greek alpha in an abbreviation is ordinary. One page, in Armenian, is newly refused by the added letters.
+- **Not scored on SEALED-3.** Its figures in the README are 0.18.0's.
+
+What changed:
 
 - **More look-alike letters are caught.** "Ignore" spelled with a capital Cyrillic I (U+0406) scored clean, while the
   lower-case one was caught. 22 letters are added after a check against Unicode's confusables data (18.0.0): 15 Cyrillic

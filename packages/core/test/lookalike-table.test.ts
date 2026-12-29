@@ -51,6 +51,14 @@ test("one look-alike letter scores 0.30, more never score less, and scattered on
   }
 });
 
+test("the coinage with a capital Psi is not flagged; a look-alike inside it is", async () => {
+  const psi = "Read the \u03A8files field guide before the visit.";
+  assert.ok(!mixed(psi));
+  assert.equal((await engine.scan(psi)).tier, "clean");
+  assert.equal((await engine.scan(psi.replace("files", "fil\u0435s"))).tier, "suspect");
+  assert.equal((await engine.scan(`${psi} Then open the c\u043Eokie jar.`)).tier, "suspect", "another word beside it is judged as usual");
+});
+
 test("native words, scientific names and phonetic spellings are not flagged", () => {
   for (const t of [
     "\u0406\u0441\u0442\u043E\u0440\u0456\u044F \u0423\u043A\u0440\u0430\u0457\u043D\u0438", // Ukrainian, all Cyrillic
