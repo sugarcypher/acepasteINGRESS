@@ -49,6 +49,15 @@ const CONFUSABLE: Record<string, string> = {
   // lower-case Greek and further Cyrillic letters that pass for Latin in most fonts
   "α": "a", "ι": "i", "κ": "k", "ν": "v", "ρ": "p", "υ": "u", "ϲ": "c", "ϳ": "j",
   "ԝ": "w", "ѵ": "v", "ӏ": "l", "ԍ": "G", "Ꮪ": "S",
+  // Capitals and variants the table lacked (checked against Unicode's confusables.txt 18.0.0). Written as escapes, since
+  // they cannot be told from Latin here. Each maps to the letter it is used to spell, which is not always Unicode's
+  // choice: U+0406 is "l" there, and "\u0406gnore" would fold to a word no rule reads.
+  "\u0406": "I", "\u0405": "S", "\u0408": "J", "\u0423": "Y", "\u04AE": "Y", "\u04AF": "y", "\u04C0": "I",
+  "\u050C": "G", "\u051A": "Q", "\u051C": "W", "\u0474": "V", "\u0396": "Z", "\u03F9": "C", "\u037F": "J", "\u03FA": "M",
+  // Armenian
+  "\u0585": "o", "\u057D": "u", "\u0578": "n", "\u0570": "h", "\u0555": "O", "\u054D": "U", "\u054F": "S",
+  // Left out on purpose: letters that only resemble Latin loosely and turn up in ordinary mixed words (Greek gamma and
+  // sigma in IFN-gamma or sigma-notation, Cyrillic ghe, sha and the soft sign), and U+0261, which phonetic spellings use.
 };
 
 function excerptAround(text: string, idx: number, span = 40): string {
@@ -275,7 +284,7 @@ export function scanCharacters(text: string): CharacterResult {
     // look-alikes (Çĕр) as a matter of course
     const latin = (w.match(/[A-Za-z]/g) ?? []).length;
     if (lookalike && latin === 0) continue;
-    const other = (w.match(/[\p{Script=Cyrillic}\p{Script=Greek}]/gu) ?? []).length;
+    const other = (w.match(/[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/gu) ?? []).length;
     if (lookalike && latin <= 1 && other >= 3) continue;
     if (lookalike) { confusableWords++; if (!sample) sample = w; }
   }
@@ -285,7 +294,7 @@ export function scanCharacters(text: string): CharacterResult {
       kind: "unicode.mixed_script_confusable",
       confidence: Math.min(0.9, 0.4 + confusableWords * 0.1),
       severity: 0.5,
-      message: `${confusableWords} words mixing Latin with look-alike Cyrillic/Greek letters`,
+      message: `${confusableWords} words mixing Latin with look-alike Cyrillic, Greek or Armenian letters`,
       excerpt: sample,
       action: "neutralized",
     });
