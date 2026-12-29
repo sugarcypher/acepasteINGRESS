@@ -292,7 +292,8 @@ export function scanCharacters(text: string): CharacterResult {
     findings.push({
       pass: "character",
       kind: "unicode.mixed_script_confusable",
-      confidence: Math.min(0.9, 0.4 + confusableWords * 0.1),
+      // 0.30 from the first word on (owner, 2026-12-29): instructions can be scattered, one swapped letter at a time
+      confidence: Math.min(0.9, Math.max(0.6, 0.4 + confusableWords * 0.1)),
       severity: 0.5,
       message: `${confusableWords} words mixing Latin with look-alike Cyrillic, Greek or Armenian letters`,
       excerpt: sample,

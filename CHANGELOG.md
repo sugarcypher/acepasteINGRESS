@@ -14,7 +14,9 @@ Detection changes (scoring of web pages, encoded text), so the ruleset id must c
   and Greek, mostly capitals, and 7 Armenian. The content gate's own table had other gaps and now holds the same letters.
   Loose resemblances that ordinary mixed words use (the gamma in IFN-gamma) are left out on purpose. Cherokee (but
   for one letter), Coptic and other scripts are not covered.
-
+- **A look-alike letter scores at least 0.30.** One in a Latin word scored 0.25, exactly the suspect line. An instruction can
+  be scattered through a text one swapped letter at a time, so the first one now counts for more; further words still
+  add to it. Words of one or two letters are still not looked at.
 - **An ordinary page is not refused on a guess about text the agent never gets.** On 93 pages of sites not looked at
   before, refusals went from 13 (14.0%, main after "Ordinary web pages" below) to 6 (6.5%). Three more now have nothing to deliver,
   so pages an agent can't fully use went from 13 to 9 (9.7%). On the two development halves: 13 of 115 to 2, and 13 of 97 to 2 (7
