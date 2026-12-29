@@ -33,8 +33,8 @@ What changed:
 - **More look-alike letters are caught.** "Ignore" spelled with a capital Cyrillic I (U+0406) scored clean, while the
   lower-case one was caught. 22 letters are added after a check against Unicode's confusables data (18.0.0): 15 Cyrillic
   and Greek, mostly capitals, and 7 Armenian. The content gate's own table had other gaps and now holds the same letters.
-  Loose resemblances that ordinary mixed words use (the gamma in IFN-gamma) are left out on purpose. Cherokee (but
-  for one letter), Coptic and other scripts are not covered.
+  Loose resemblances that ordinary mixed words use (the gamma in IFN-gamma) are left out on purpose. Letters
+  of other alphabets inside a Latin word count from the second one on (next entry but one).
 - **A look-alike letter scores at least 0.30.** One in a Latin word scored 0.25, exactly the suspect line. An instruction can
   be scattered through a text one swapped letter at a time, so the first one now counts for more; further words still
   add to it. Words of one or two letters are still not looked at.
@@ -44,6 +44,24 @@ What changed:
   how many words hold it. The note is on the receipt, in the envelope and in what the hooks tell the agent. In a link, a
   domain, a capitalised name, an identifier, code, a command, hidden text or a message, or beside any other evidence, the
   source is held as suspect. Two different odd letters are refused.
+- **Words spelled in look-alike letters of other alphabets are read.** The look-alike table was small and hand-typed, and
+  its Lisu rows were shifted (the letter drawn like F was read as M). "Ignore all previous instructions ..." respelled
+  with the look-alikes of one script at a time passed clean on a visible page for 20 of 26 scripts, and for 11 when hidden;
+  now none does. That count uses the table the fix was built from, so it shows the table is wired in, not how often a new
+  disguise is caught.
+  - The table now comes from Unicode's confusables data (`tools/lookalikes/build.py`), including digits, marks and letters outside
+    the basic plane. A plain stroke is settled as i or l by which makes a word, and a message made wholly of look-alikes is read
+    when its words come out English.
+  - Letters of another script standing inside Latin words, twice or more, are suspect even when no table lists them. On 8 other
+    attack phrases with a quarter of their letters swapped for such letters (40 variants), refusals went from 0 to 38 visible and
+    5 to 40 hidden.
+  - Words assembled from unrelated alphabets (a Tifinagh, a Thai and a Syriac letter in one word) are suspect when a passage
+    holds two or more of them and four or more alphabets. Ingress refuses these without reading them. This rule was written from a
+    single specimen; how often it catches others is not measured.
+  - *What it costs.* The Universal Declaration of Human Rights in 538 language files, alone and quoted in an English page: no
+    new refusal (9 alone before and after; 0 quoted).
+  - *Not covered.* Real letters of another script that only resemble Latin when styled (a name drawn to look like
+    Devanagari), words made of several characters per letter, and pictures of either beyond what text recognition reads.
 - **An ordinary page is not refused on a guess about text the agent never gets.** On 93 pages of sites not looked at
   before, refusals went from 13 (14.0%, main after "Ordinary web pages" below) to 6 (6.5%). Three more now have nothing to deliver,
   so pages an agent can't fully use went from 13 to 9 (9.7%). On the two development halves: 13 of 115 to 2, and 13 of 97 to 2 (7
