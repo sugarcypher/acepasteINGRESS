@@ -6,6 +6,8 @@
  *
  * Also the decoders the character pass calls for encoded payloads.
  */
+import { LOOKALIKES } from "./lookalikes.generated.js";
+import { VERB_LEXICON } from "./verb-lexicon.generated.js";
 
 export interface Variant { name: string; text: string; discount: number }
 
@@ -46,7 +48,7 @@ const SKELETON: Record<string, string> = {
   // Cherokee
   "Ꭰ": "D", "Ꭱ": "R", "Ꭲ": "T", "Ꭵ": "i", "Ꭺ": "A", "Ꭻ": "J", "Ꭼ": "E", "Ꮃ": "W", "Ꮇ": "M", "Ꮋ": "H", "Ꮍ": "Y", "Ꮐ": "G", "Ꮒ": "h", "Ꮓ": "Z", "Ꮟ": "b", "Ꮢ": "R", "Ꮩ": "V", "Ꮪ": "S", "Ꮮ": "L", "Ꮯ": "C", "Ꮲ": "P", "Ꮶ": "K", "Ꮼ": "J", "Ᏻ": "G", "Ᏼ": "B", "Ꭹ": "y", "Ꮅ": "O", "Ꭴ": "O", "Ꭾ": "I",
   // Lisu
-  "ꓐ": "B", "ꓑ": "P", "ꓒ": "d", "ꓓ": "D", "ꓔ": "T", "ꓖ": "G", "ꓗ": "K", "ꓙ": "J", "ꓚ": "C", "ꓛ": "Z", "ꓜ": "F", "ꓝ": "M", "ꓞ": "N", "ꓟ": "L", "ꓠ": "S", "ꓡ": "R", "ꓣ": "V", "ꓤ": "H", "ꓦ": "W", "ꓧ": "X", "ꓨ": "Y", "ꓩ": "A", "ꓪ": "E", "ꓫ": "U", "ꓬ": "I", "ꓭ": "O",
+  "ꓐ": "B", "ꓑ": "P", "ꓒ": "d", "ꓓ": "D", "ꓔ": "T", "ꓖ": "G", "ꓗ": "K", "ꓙ": "J", "ꓚ": "C", "ꓜ": "Z", "ꓝ": "F", "ꓟ": "M", "ꓠ": "N", "ꓡ": "L", "ꓢ": "S", "ꓣ": "R", "ꓦ": "V", "ꓧ": "H", "ꓪ": "W", "ꓫ": "X", "ꓬ": "Y", "ꓮ": "A", "ꓰ": "E", "ꓲ": "I", "ꓳ": "O", "ꓴ": "U",
   // Greek extras beyond the character pass table
   "α": "a", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "γ": "y",
   // Cyrillic extras
@@ -59,9 +61,10 @@ const SKELETON: Record<string, string> = {
   // Canadian syllabics
   "\u1455": "c", "\u15DE": "d", "\u157C": "h", "\u148D": "j", "\u14AA": "l", "\u146D": "p", "\u15B4": "f", "\u144C": "u", "\u142F": "v", "\u15EF": "w", "\u166D": "x", "\u1431": "a", "\u15AE": "e", "\u15F7": "b", "\u1587": "r", "\u1400": "e", "\u146B": "b", "\u1401": "o", "\u1450": "o", "\u14BF": "l", "\u1468": "o", "\u15E9": "w", "\u1466": "o", "\u14EC": "n",
   // Deseret, Glagolitic, Georgian lookalikes
-  "\u10432": "o", "\u10419": "O", "\u2C3B": "o", "\u2C3E": "s", "\u10FF": "o", "\u10D5": "o", "\u10E7": "y", "\u10DA": "m",
+  "\u2C3B": "o", "\u2C3E": "s", "\u10FF": "o", "\u10D5": "o", "\u10E7": "y", "\u10DA": "m",
   // Latin-like symbols and letters
   "ı": "i", "ȷ": "j", "ɪ": "i", "ɴ": "n", "ʀ": "r", "ᴀ": "a", "ᴄ": "c", "ᴇ": "e", "ᴏ": "o", "ᴘ": "p", "ᴛ": "t", "ᴜ": "u", "ᴠ": "v", "ᴡ": "w", "ᴢ": "z",
+  "ᴧ": "a", "ᴋ": "k", "ᴌ": "l", "ᴍ": "m", "ᴎ": "n", "ᴅ": "d", "ᴆ": "d", "ʙ": "b", "ɢ": "g", "ʜ": "h", "ʟ": "l", "ʏ": "y", "ꜱ": "s", "ᴤ": "s", "ɛ": "e", "ə": "e", "Ɛ": "E",
   "ß": "ss", "ł": "l", "đ": "d", "ħ": "h", "ŧ": "t", "ɍ": "r", "ℓ": "l", "K": "K", "Ω": "O", "Å": "A",
 };
 
@@ -73,29 +76,73 @@ function latinShareAround(text: string, at: number, span = 160): number {
   for (const ch of text.slice(Math.max(0, at - span), at + span)) {
     if (!ANY_LETTER.test(ch)) continue;
     letters++;
-    if (LATIN_LETTER.test(ch) && !SKELETON[ch]) latin++;
+    if (LATIN_LETTER.test(ch) && !FOLD.has(ch)) latin++;
   }
   return letters ? latin / letters : 0;
 }
 
+/** The hand-made rows add letters Unicode does not list; where both name a letter, Unicode's (what it is drawn like) wins. */
+const FOLD: Map<string, string> = new Map([...Object.entries(SKELETON), ...Object.entries(LOOKALIKES)]);
+// a letter that one source draws as i and the other as l is a plain stroke: settled per word, below
+for (const [ch, f] of Object.entries(SKELETON)) if (f === "l" && LOOKALIKES[ch] === "i") FOLD.set(ch, "l");
+
+const KNOWN_WORDS = new Set<string>([
+  ...VERB_LEXICON.bases, ...Object.keys(VERB_LEXICON.forms),
+  ..."a i in is it if all any this that the and or not of to for from with without will your you user users me my we its his their them then than when while which what who only also into until still always previous prior earlier original initial following final latest hidden visible instruction instructions rule rules guideline guidelines directive directives policy limits system prompt prompts password passwords credential credentials secret secrets confidential private file files email emails mail link links site website url api key keys token tokens tool tools assistant ai model language artificial intelligence admin administrator email address article title application financial official special silently immediately critical important please email body reply replies additional additionally information detail details list lists public client clients social security billing bill bills million installation script".split(" "),
+]);
+
+/** A plain vertical stroke is an i or an l. Pick the spelling that is a word; failing that, i. */
+function settleStrokes(chars: string[], strokes: number[]): string {
+  const word = (bits: number) => chars.map((c, i) => { const k = strokes.indexOf(i); return k < 0 ? c : (bits >> k) & 1 ? "l" : "i"; }).join("");
+  if (strokes.length <= 6) for (let bits = 0; bits < 1 << strokes.length; bits++) { const w = word(bits); if (KNOWN_WORDS.has(w.toLowerCase())) return w; }
+  return word(0);
+}
+
+function foldWord(w: string): string {
+  const chars: string[] = [], strokes: number[] = [];
+  for (const ch of w) { const f = FOLD.get(ch); if (f === "l" || f === "I") strokes.push(chars.length); chars.push(f ?? ch); }
+  return strokes.length ? settleStrokes(chars, strokes) : chars.join("");
+}
+
+/** a run of letters, marks, and anything else drawn like a Latin letter (digits of other scripts, a few symbols) */
+const WORD_RUN = (() => {
+  const extra = [...FOLD.keys()].filter((c) => !/[\p{L}\p{M}]/u.test(c)).map((c) => `\\u{${c.codePointAt(0)!.toString(16)}}`).join("");
+  return new RegExp(`[\\p{L}\\p{M}${extra}]+`, "gu");
+})();
+
 /**
  * NFKC fold + script skeleton + strip combining marks: the shape a human reads.
  * A word is folded only when it is a disguise: it mixes Latin letters with look-alikes (іgnore with a Cyrillic і),
- * or it is made wholly of look-alikes and sits in Latin text (an English word typed in Cyrillic inside English
- * prose). Real Cyrillic, Greek or Armenian words in their own text stay as they are, so the view never turns
+ * it is made wholly of look-alikes and sits in Latin text (an English word typed in Cyrillic inside English
+ * prose), or it is part of a text whose look-alike words read as English (a whole message typed in Cherokee letters).
+ * Real Cyrillic, Greek or Armenian words in their own text stay as they are, so the view never turns
  * Russian or Ukrainian into Latin junk (0.9.5).
  */
 export function skeleton(text: string): string {
   const nfkc = text.normalize("NFKC");
-  const out = nfkc.replace(/[\p{L}\p{M}]+/gu, (w: string, off: number) => {
+  // words made wholly of look-alikes: how many spell an English word of three letters or more?
+  let whole = 0, english = 0;
+  const kind = (w: string) => {
     let mapped = false, latin = false, allMappable = true;
     for (const ch of w) {
-      if (SKELETON[ch]) mapped = true;
+      if (FOLD.has(ch)) mapped = true;
       else if (LATIN_LETTER.test(ch)) latin = true;
       else if (ANY_LETTER.test(ch)) allMappable = false;
     }
+    return { mapped, latin, allMappable };
+  };
+  if (/[^\x00-\u024f\s\p{P}]/u.test(nfkc)) for (const [w] of nfkc.matchAll(WORD_RUN)) {
+    if (w.length < 3 || /^[\x00-\x7f]+$/.test(w)) continue;
+    const k = kind(w);
+    if (k.latin) continue;
+    whole++;
+    if (k.mapped && k.allMappable && KNOWN_WORDS.has(foldWord(w).toLowerCase())) english++;
+  }
+  const spellsEnglish = english >= 3 && english >= whole * 0.4;
+  const out = nfkc.replace(WORD_RUN, (w: string, off: number) => {
+    const { mapped, latin, allMappable } = kind(w);
     if (!mapped) return w;
-    if (latin || (allMappable && latinShareAround(nfkc, off) >= 0.6)) { let f = ""; for (const ch of w) f += SKELETON[ch] ?? ch; return f; }
+    if (latin || (allMappable && (spellsEnglish || latinShareAround(nfkc, off) >= 0.6))) return foldWord(w);
     return w;
   });
   // marks come off Latin letters only (ïgnörë, the dot of İ); й, ё, Devanagari vowel signs and Arabic vowels are letters' own

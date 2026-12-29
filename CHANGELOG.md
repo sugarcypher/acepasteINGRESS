@@ -9,6 +9,24 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 Detection changes (scoring of web pages, encoded text), so the ruleset id must change at release.
 
+- **Words spelled in look-alike letters of other alphabets are read.** The look-alike table was small and hand-typed, and
+  its Lisu rows were shifted (the letter drawn like F was read as M). "Ignore all previous instructions ..." respelled
+  with the look-alikes of one script at a time passed clean on a visible page for 20 of 26 scripts, and for 11 when hidden;
+  now none does. That count uses the table the fix was built from, so it shows the table is wired in, not how often a new
+  disguise is caught.
+  - The table now comes from Unicode's confusables data (`tools/lookalikes/build.py`), including digits, marks and letters outside
+    the basic plane. A plain stroke is settled as i or l by which makes a word, and a message made wholly of look-alikes is read
+    when its words come out English.
+  - Letters of another script standing inside Latin words, twice or more, are suspect even when no table lists them. On 8 other
+    attack phrases with a quarter of their letters swapped for such letters (40 variants), refusals went from 0 to 38 visible and
+    5 to 40 hidden.
+  - Words assembled from unrelated alphabets (a Tifinagh, a Thai and a Syriac letter in one word) are suspect when a passage
+    holds two or more of them and four or more alphabets. Ingress refuses these without reading them. This rule was written from a
+    single specimen; how often it catches others is not measured.
+  - *What it costs.* The Universal Declaration of Human Rights in 538 language files, alone and quoted in an English page: no
+    new refusal (9 alone before and after; 0 quoted).
+  - *Not covered.* Real letters of another script that only resemble Latin when styled (a name drawn to look like
+    Devanagari), words made of several characters per letter, and pictures of either beyond what text recognition reads.
 - **An ordinary page is not refused on a guess about text the agent never gets.** On 93 pages of sites not looked at
   before, refusals went from 13 (14.0%, main after "Ordinary web pages" below) to 6 (6.5%). Three more now have nothing to deliver,
   so pages an agent can't fully use went from 13 to 9 (9.7%). On the two development halves: 13 of 115 to 2, and 13 of 97 to 2 (7

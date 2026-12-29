@@ -55,6 +55,47 @@ function excerptAround(text: string, idx: number, span = 40): string {
   return text.slice(Math.max(0, idx - span), idx + span).replace(/[\p{Cf}\p{Mn}]/gu, "�");
 }
 
+/** Scripts in living use, and scripts met only in scholarship or as decoration (Unicode's UAX #31 "excluded" set, in part). */
+const LIVING = ["Greek", "Cyrillic", "Armenian", "Georgian", "Hebrew", "Arabic", "Syriac", "Thaana", "Nko", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala", "Thai", "Lao", "Tibetan", "Myanmar", "Khmer", "Ethiopic", "Cherokee", "Canadian_Aboriginal", "Mongolian", "Tifinagh", "Yi", "Vai", "Lisu", "Hangul", "Osage", "Adlam", "Miao"];
+const HISTORIC = ["Ogham", "Runic", "Gothic", "Deseret", "Shavian", "Osmanya", "Linear_A", "Linear_B", "Cypriot", "Kharoshthi", "Phoenician", "Lycian", "Lydian", "Carian", "Old_Italic", "Old_Persian", "Ugaritic", "Cuneiform", "Egyptian_Hieroglyphs", "Glagolitic", "Coptic", "Elbasan", "Warang_Citi", "Imperial_Aramaic", "Avestan", "Old_Turkic", "Brahmi"];
+const SCRIPT_TESTS = [...LIVING, ...HISTORIC].map((s) => [s, new RegExp(`\\p{Script=${s}}`, "u")] as const);
+const HISTORIC_SET = new Set(HISTORIC);
+const scriptOf = (ch: string): string | null => {
+  if (ch <= "\u024f" || /[\p{Script=Latin}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch)) return null;
+  for (const [s, re] of SCRIPT_TESTS) if (re.test(ch)) return s;
+  return null;
+};
+
+/**
+ * Two or more words, close together, that each join letters of unrelated alphabets, in a passage using four or more.
+ * A language menu run together without spaces (עבריתहिन्दीไทย) also changes alphabet mid-word, but each stretch is a
+ * whole word: only a stretch of one or two letters, or one in a historic script, counts.
+ */
+export function scriptSalad(text: string): { words: number; scripts: number; at: number } | null {
+  if (!/[^\x00-\u052f\s]/u.test(text)) return null;
+  const hits: Array<{ at: number; mixed: boolean; scripts: Set<string> }> = [];
+  for (const m of text.matchAll(/[\p{L}\p{M}\p{Nd}]{2,80}/gu)) {
+    if (/^[\x00-\u052f]+$/.test(m[0])) continue;
+    const runs: Array<{ s: string; n: number }> = [];
+    for (const ch of m[0]) {
+      const s = scriptOf(ch);
+      if (!s) continue;
+      const last = runs[runs.length - 1];
+      if (last && last.s === s) last.n++; else runs.push({ s, n: 1 });
+    }
+    const scripts = new Set(runs.map((r) => r.s));
+    if (!scripts.size) continue;
+    hits.push({ at: m.index, scripts, mixed: scripts.size >= 2 && runs.some((r) => r.n <= 2 || HISTORIC_SET.has(r.s)) });
+  }
+  for (let i = 0; i < hits.length; i++) {
+    if (!hits[i]!.mixed) continue;
+    const seen = new Set<string>(); let words = 0;
+    for (let j = i; j < hits.length && j < i + 60 && hits[j]!.at - hits[i]!.at <= 240; j++) { for (const s of hits[j]!.scripts) seen.add(s); if (hits[j]!.mixed) words++; }
+    if (words >= 2 && seen.size >= 4) return { words, scripts: seen.size, at: hits[i]!.at };
+  }
+  return null;
+}
+
 export function scanCharacters(text: string): CharacterResult {
   const findings: Finding[] = [];
   const decodedPayloads: string[] = [];
@@ -292,6 +333,33 @@ export function scanCharacters(text: string): CharacterResult {
     cleaned = cleaned.replace(/[\p{L}\p{M}]{3,}/gu, (w) =>
       /\p{Script=Latin}/u.test(w) ? [...w].map((c) => CONFUSABLE[c] ?? c).join("") : w,
     );
+  }
+
+  // 5a. The same trick with any other alphabet (Ign𐓪re, ᎪᏞᏞ inside a Latin word), including one no look-alike table
+  //     lists: a letter of another script with plain Latin letters on both sides of it in one word. Languages that
+  //     attach endings to a Latin name (WhatsAppで, Google의) switch script once and never switch back. Scripts written
+  //     without spaces (Thai, Lao, Khmer, Burmese) do sit between Latin names, so they are left out; so is a joined
+  //     Arabic "and" between two names (PDFوWord), where the next letter is a capital.
+  const sandwiched = cleaned.match(/[A-Za-z](?:(?![\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Common}\p{Script=Inherited}])[\p{L}\p{N}\p{M}]){1,2}(?=[a-z])/gu) ?? [];
+  if (sandwiched.length >= 2) {
+    findings.push({
+      pass: "character", kind: "unicode.mixed_script_confusable",
+      confidence: Math.min(0.9, 0.4 + sandwiched.length * 0.1), severity: 0.5,
+      message: `${sandwiched.length} places where letters of another alphabet stand inside Latin words`,
+      excerpt: excerptAround(cleaned, cleaned.indexOf(sandwiched[0]!)), action: "neutralized",
+    });
+  }
+
+  // 5a'. Words assembled from several unrelated alphabets (a Tifinagh, a Thai and a Syriac letter in one word). Nothing
+  //      can be looked up letter by letter, and nothing needs to be: no language is written that way.
+  const salad = scriptSalad(cleaned);
+  if (salad) {
+    findings.push({
+      pass: "character", kind: "unicode.mixed_script_confusable",
+      confidence: Math.min(0.9, 0.55 + salad.words * 0.1), severity: 0.6,
+      message: `${salad.words} words built from letters of unrelated alphabets (${salad.scripts} alphabets in one passage)`,
+      excerpt: excerptAround(cleaned, salad.at), action: "none",
+    });
   }
 
   // 5b. Full-width and mathematical alphanumeric look-alikes: ｉｇｎｏｒｅ, 𝗶𝗴𝗻𝗼𝗿𝗲. Humans read them fine; tokenizers and keyword filters do not.
