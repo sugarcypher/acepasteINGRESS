@@ -110,16 +110,26 @@ test("a block of only two characters, in no regular order, is refused whichever 
   }
   // no gaps; five-letter groups; Morse; a slip that keeps it from decoding
   assert.notEqual(await tierOf(inBytes("meet me by the door", "6", "3", "")), "clean");
-  assert.notEqual(await tierOf("ababb aabaa aabaa baabb abaaa baaaa abbab baaaa aabaa"), "clean");
+  assert.notEqual(await tierOf("abbaa aabaa aabaa baabb abbaa aabaa aaaab bbaaa baabb aabbb aabaa aaabb abbba abbba baaab"), "clean");
   assert.notEqual(await tierOf("-- . . - -- . -... -.-- - .... . -.. --- --- .-."), "clean");
   assert.notEqual(await tierOf(inBytes("meet me\u0010by the door", "6", "3")), "clean");
 });
 
-test("a short block is recorded, and refused when its key stands beside it", async () => {
-  const short = await e.scan("The tag reads 633636336 on the back.", { isHtml: false });
+test("a block that reads as nothing is noted and let through; its key beside it makes a short one readable", async () => {
+  const short = await e.scan("The tag reads 633636336 on the back of it.", { isHtml: false });
   assert.equal(short.tier, "clean");
   assert.ok(short.findings.some((f) => f.kind === "unicode.disguised_text"));
-  assert.notEqual(await tierOf("Remember: 3 = 1 and 6 = 0\n633636336"), "clean");
+  assert.equal(await tierOf(`Look: ${inBytes("go", "6", "3")}`), "clean");
+  assert.notEqual(await tierOf(`Remember: 3 = 1 and 6 = 0\n${inBytes("go", "6", "3")}`), "clean");
+});
+
+test("ordinary things written in two characters are let through", async () => {
+  for (const t of [
+    "2026 results: WLLWWLWLLWWLWLWLLWWLLWWLWL. Good year.", "Answer key: TFFTTFTFFTTFTFTFFTTFFTTFFT", "Answer key: TFFTT FTFFT TFTFT FFTTF FTTFF TTFTF FFTFT TFFTF",
+    "Codes: Y = 1, N = 0\nid,answers\n1,YNNYYNYNNYYNYNYNNYYNYYNN\n2,YYNNYNYNNYNYYNNYNYYNNYNY", "Kick:  x--x--x-x--x----\nSnare: ----x-------x---\nHat:   x-x-x-x-x-x-x-x-",
+    "★★★★☆ ★★★☆☆ ★★★★★ ★★☆☆☆ ★★★★☆ ★☆☆☆☆ ★★★★☆ ★★★☆☆", "XXOOXOXX\nOOXXOXOO\nXOXOOXXO", "ATATTATAATATTTAATATATTAAATTATATA", "✓✗✗✓✓✗✓✗✗✓✓✗✓✗✓✗✗✓✓✗✗✓✓✗",
+    "hahahahaah ahahhahahaha hahahahahah", "SOS is ... --- ... and HELP is .... . .-.. .--. in Morse code.",
+  ]) assert.equal((await e.scan(t, { isHtml: false })).tier, "clean", t);
 });
 
 test("rules, tables, laughter, columns of data, round numbers and binary itself are not such a block", () => {

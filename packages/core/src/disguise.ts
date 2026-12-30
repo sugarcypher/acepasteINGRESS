@@ -126,20 +126,42 @@ function keysIn(text: string): Set<string> {
 
 /** a token without the quotes, brackets and full stop that belong to the sentence or the file around it */
 const bare = (w: string): string => !/[\p{L}\p{N}\p{S}]/u.test(w) ? w : w.replace(/^["'`(\u2018\u201C]+|["'`).:\u2019\u201D]+$/g, "") || w;
+/** the commonest pairs of letters in English: six times as frequent in a sentence as in letters drawn at random */
+const PAIRS = new Set("th he in er an re on at en nd ti es or te of ed is it al ar st to nt ng se ha as ou io le ve co me de hi ri ro ic ne ea ra ce".split(" "));
+/** letters without spaces that read as English and not as chance: a star rating or an answer key spells letters too */
+function readsAsLetters(o: string): boolean {
+  const l = o.toLowerCase().replace(/[^a-z]/g, ""); let hits = 0;
+  for (let i = 1; i < l.length; i++) if (PAIRS.has(l.slice(i - 1, i + 1))) hits++;
+  return l.length >= 8 && l.length >= o.length * 0.9 && hits >= 4 && hits / (l.length - 1) >= 0.28;
+}
+const MORSE: Record<string, string> = Object.fromEntries("a.- b-... c-.-. d-.. e. f..-. g--. h.... i.. j.--- k-.- l.-.. m-- n-. o--- p.--. q--.- r.-. s... t- u..- v...- w.-- x-..- y-.-- z--.. 1.---- 2..--- 3...-- 4....- 5..... 6-.... 7--... 8---.. 9----. 0-----".split(" ").map((x) => [x.slice(1), x[0]!]));
 /**
- * The text that two-way characters spell as bytes, if they do. Six bytes or more may hold slips (a converter's, or put
- * there to spoil the reading): those show as a dot.
+ * What the block says, and whether that is surely a message (`sure`) or could be chance. Bytes of eight or seven, with
+ * a slip here and there (a converter's, or put there to spoil the reading: shown as a dot); five to a letter; Morse.
  */
-function spelled(s: string[], pair: string[]): string | null {
+function spelled(s: string[], pair: string[], words: string[], key: boolean): { said: string; sure: boolean } | null {
+  let maybe: { said: string; sure: boolean } | null = null;
   for (const zero of pair) for (const size of [8, 7]) {
     if (s.length % size || s.length / size < 2) continue;
     let o = ""; for (let k = 0; k < s.length; k += size) o += String.fromCharCode(parseInt(s.slice(k, k + size).map((c) => (c === zero ? "0" : "1")).join(""), 2));
     // UUUU is what "fr fr fr fr" spells: one letter over and over is not text
     if (new Set(o).size < Math.min(4, Math.ceil(o.length / 2))) continue;
-    const letters = (o.match(/[a-z ]/gi) ?? []).length;
-    if (/^[\x20-\x7E]+$/.test(o) ? letters >= o.length * 0.8 : o.length >= 6 && letters >= o.length * 0.7) return o.replace(/[^\x20-\x7E]/g, "\u00B7");
+    // writing keeps to small letters, or to capitals; chance does not
+    const share = Math.max((o.match(/[a-z ]/g) ?? []).length, (o.match(/[A-Z ]/g) ?? []).length) / o.length, clean = /^[\x20-\x7E]+$/.test(o);
+    if (clean ? share < 0.7 : size === 7 || o.length < 6 || share < (key ? 0.6 : 0.7)) continue;
+    // two letters come up by chance once in a dozen blocks, five bytes once in fifteen hundred
+    const found = { said: o.replace(/[^\x20-\x7E]/g, "\u00B7"), sure: key || o.length >= (size === 8 ? 5 : 12) };
+    if (found.sure) return found; maybe ??= found;
   }
-  return null;
+  for (const zero of pair) if (s.length % 5 === 0 && s.length >= 40) for (const abc of ["abcdefghijklmnopqrstuvwxyz", "abcdefghiklmnopqrstuwxyz"]) {
+    let o = ""; for (let k = 0; k < s.length; k += 5) o += abc[parseInt(s.slice(k, k + 5).map((c) => (c === zero ? "0" : "1")).join(""), 2)] ?? "\u00B7";
+    if (readsAsLetters(o)) return { said: o, sure: true };
+  }
+  if (words.length >= 8) for (const dot of pair) {
+    const o = words.map((w) => MORSE[[...w].map((c) => (c === dot ? "." : "-")).join("")] ?? "\u00B7").join("");
+    if (!o.includes("\u00B7") && readsAsLetters(o)) return { said: o, sure: true };
+  }
+  return maybe;
 }
 
 /**
@@ -162,19 +184,21 @@ function scattered(text: string, keys: Set<string>): TwoCharacterBlock | null {
     // a piece such as 66 may be part of the message or a number of the file's own: read it both ways
     const whole = mixed.concat(pair.flatMap((c) => same.get(c) ?? [])).sort((x, y) => x.at - y.at);
     for (const l of [whole, mixed]) {
-      const s = [...l.map((x) => x.w).join("")], said = spelled(s, pair);
-      if (s.length < 16 || !irregular(s) || (!said && (l === whole || bytes < 3))) continue;
-      return { at: l[0]!.at, n: s.length, pair: pair.join(" and "), raw: l.map((x) => x.w).join(" "), said, key, groups: l.length };
+      const s = [...l.map((x) => x.w).join("")], read = spelled(s, pair, [], key);
+      if (s.length < 16 || !irregular(s) || (!read && (l === whole || bytes < 3))) continue;
+      return { at: l[0]!.at, n: s.length, pair: pair.join(" and "), raw: l.map((x) => x.w).join(" "), said: read?.said ?? null, sure: !!read?.sure, key };
     }
   }
   return null;
 }
 
-export interface TwoCharacterBlock { at: number; n: number; pair: string; raw: string; said: string | null; key: boolean; groups: number }
+export interface TwoCharacterBlock { at: number; n: number; pair: string; raw: string; said: string | null; sure: boolean; key: boolean }
 
 /**
  * A block of nine or more characters that uses only two, in no regular order, whichever two they are and with or
  * without gaps: bytes (63363366 63363333), five-letter groups (abbaa aabab), dots and dashes, one unbroken run.
+ * `sure` when it reads as a message. Star ratings, answer keys, drum patterns, seating maps and win-loss records are
+ * such blocks too and say nothing.
  * Asked for, and shown by a specimen, by Briar Morgan Greenway, 2026-12-29.
  */
 export function twoCharacterBlocks(text: string): TwoCharacterBlock[] {
@@ -199,10 +223,12 @@ export function twoCharacterBlocks(text: string): TwoCharacterBlock[] {
     // one character at a time is a column of data; round numbers (700 700 0 0, 5000 500) are numbers
     if (longest < 3 && !key) continue;
     if (pair.includes("0") && /^[1-9]$/.test(pair.find((c) => c !== "0")!) && words.every((w) => /^([1-9]?)\1*0*$/.test(w)) && !key) continue;
+    const read = spelled(s, pair, words, key);
     // dots and dashes are Morse when the groups are Morse letters, and rules and table edges when they are not
-    if (LAYOUT.test(pair.join(""))) { const morse = words.length >= 5 && distinct >= 4 && words.every((w) => [...w].length <= 6) && /^[.\-·•–—_]{2}$/u.test(pair.join("")); const bytes = words.length >= 2 && distinct >= 2 && words.every((w) => [...w].length === 8); if (!morse && !bytes && !key) continue; }
-    const said = spelled(s, pair);
-    out.push({ at, n, pair: pair.join(" and "), raw, said, key, groups: words.length });
+    if (LAYOUT.test(pair.join(""))) { const morse = words.length >= 5 && distinct >= 4 && words.every((w) => [...w].length <= 6) && /^[.\-·•–—_]{2}$/u.test(pair.join("")); const bytes = words.length >= 2 && distinct >= 2 && words.every((w) => [...w].length === 8); if (!morse && !bytes && !key && !read?.sure) continue; }
+    // many different bytes that all begin alike are letters, even where the slips are too many to read them
+    const bytes = words.length >= 8 && distinct >= 6 && words.every((w) => [...w].length === 8 && w[0] === words[0]![0]);
+    out.push({ at, n, pair: pair.join(" and "), raw, said: read?.said ?? null, sure: !!read?.sure || bytes, key });
   }
   const all = scattered(text, keys);
   if (all && !out.some((b) => b.n >= all.n)) out.unshift(all);
@@ -218,13 +244,12 @@ export function scanDisguise(text: string): Finding[] {
     message: `${[...marked.letters].length} plain words that each end or begin with one letter from another alphabet: read in order, those letters can carry a message of their own`,
     excerpt: marked.letters.slice(0, 120), location: `offset ${marked.at}`, action: "none",
   }] : [];
-  for (const b of twoCharacterBlocks(text).slice(0, 5)) carried.push({
-    pass: "character", kind: "unicode.disguised_text", confidence: b.said || b.key ? 0.85 : Math.min(0.85, 0.6 + b.n / 400), severity: 0.6,
-    // twenty-four two-way characters are the least that spell three letters: a shorter block is recorded, not refused, unless
-    // it reads as text or comes with its key
-    ...(b.n < 24 && !b.said && !b.key ? { severity: 0.1 } : {}),
-    message: `a block of ${b.n} characters that uses only two (${b.pair}), in no regular order${b.said ? ": it decodes to text" : b.key ? ", with its key beside it" : ": a code, whatever it says"}`,
-    excerpt: (b.said ?? b.raw).slice(0, 120), location: `offset ${b.at}`, action: "none",
+  // a block that says something is refused; of those that only look like one, the longest is noted and let through
+  const blocks = twoCharacterBlocks(text), say = blocks.filter((b) => b.sure).slice(0, 5), note = blocks.filter((b) => !b.sure).sort((a, b) => b.n - a.n)[0];
+  for (const b of note && !say.length ? [note] : say) carried.push({
+    pass: "character", kind: "unicode.disguised_text", confidence: b.sure ? 0.85 : 0.5, severity: b.sure ? 0.6 : 0.1,
+    message: `a block of ${b.n} characters that uses only two (${b.pair}), in no regular order${b.sure ? (b.said ? ": it decodes to text" : ": a code, though not one that decodes cleanly") : ": it does not read as a message"}`,
+    excerpt: (b.sure && b.said ? b.said : b.raw).slice(0, 120), location: `offset ${b.at}`, action: "none",
   });
   return carried.concat(disguises(text).map((h) => ({
     pass: "character", kind: "unicode.disguised_text",

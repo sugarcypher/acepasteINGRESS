@@ -106,7 +106,7 @@ export function scanCharacters(text: string): CharacterResult {
 
   // judged on the text as it came: the steps below take out the very characters that do the disguising
   findings.push(...scanDisguise(text));
-  for (const b of twoCharacterBlocks(text)) if (b.said) decodedPayloads.push(b.said);
+  for (const b of twoCharacterBlocks(text)) if (b.sure && b.said) decodedPayloads.push(b.said);
 
   // 0. Lone surrogates: never legitimate; replace so downstream re-encoding cannot mangle them
   const lone = cleaned.match(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g);
