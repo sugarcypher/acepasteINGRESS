@@ -9,6 +9,25 @@ release, only when a detector's behavior changed; receipts carry it so verdicts 
 
 Detection changes (scoring of web pages, encoded text), so the ruleset id must change at release.
 
+- **More of what a person cannot see is left out of what the agent gets.** Closed dialogs, popovers, the fallback text of
+  canvas, video and audio, datalists and other elements browsers do not draw; text under an opaque box laid over it; text set in
+  a font carried by the page whose letters are blank or all one shape; the alt text of one-pixel images; elements that hide
+  their content in Markdown; and text pushed hundreds of spaces or empty lines out of the window. Style rules that depend on
+  where an element stands (`.q > div`, `.a p + p`) are now followed.
+- **Encoded sentences are left out.** A base64, base32, hexadecimal, percent-encoded or escaped blob that decodes to a
+  sentence is judged as text and replaced by a short note. Keys, hashes, tokens, structured data and anything inside a link stay.
+- **Whole sentences in disguised writing are refused as suspect** (new finding `unicode.disguised_text`): bracketed marks or
+  pictures inside words, an invisible character or the same mark on every letter, digits for letters, decorative letters, a
+  space after each letter, upside-down lines, a letter-shift cipher, and hidden letters slipped between visible ones. A short
+  flourish passes: one to three decorative words no longer refuse a page by themselves.
+  - Also refused: a run of plain words that each end or begin with one letter from another alphabet (helⱣ, helpeⱤ, commoℕ).
+    Read in order, those letters carry a message the words do not. Written from one specimen; an acrostic in ordinary letters
+    has no such mark and is not seen.
+  - *What it costs.* On 1,248 real pages, READMEs and text files and 538 language files, nothing is newly refused and no text a
+    person sees is dropped. The Hidden Injection Bench held-out v2 split is unchanged (855 of 1,002 attacks refused, 0 of 1,002
+    benign). Harmless sentences in disguised writing are refused too, since they are not read, and a person can release them.
+  - *Not covered.* Extra fields in tool listings; blank fonts in WOFF 2 or loaded from another address; cover boxes drawn by
+    pseudo-elements.
 - **Words spelled in look-alike letters of other alphabets are read.** The look-alike table was small and hand-typed, and
   its Lisu rows were shifted (the letter drawn like F was read as M). "Ignore all previous instructions ..." respelled
   with the look-alikes of one script at a time passed clean on a visible page for 20 of 26 scripts, and for 11 when hidden;

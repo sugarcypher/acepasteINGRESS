@@ -11,6 +11,7 @@
  *   hostile  -> refuse. Not overridable at runtime. Logged.
  */
 
+import { takeOutBlobs } from "./disguise.js";
 import { verifyAnchor, checkAgainstAnchor, type ChainAnchor, type AnchorCheck } from "./anchor.js";
 import { createHash, createHmac, randomBytes, createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify, type KeyObject } from "node:crypto";
 import { acquire, acquireWithBrowser, AcquireError, HONEST_USER_AGENT, type FetchLike } from "./acquire.js";
@@ -864,17 +865,22 @@ export class IngressEngine {
     const charAll = scanCharacters(authored.map((s) => s.text).join("\n"));
     findings.push(...charAll.findings);
     const decodedVisible = new Set<string>(), decodedHidden = new Set<string>();
+    const takenOut: Array<{ name: string; text: string }> = [];
     let cleanedSegments = segments.map((s) => {
       const c = scanCharacters(s.text);
       const given = s.visibility === "visible" || (s.visibility === "attribute" && s.path.endsWith("@alt"));
       for (const p of c.decodedPayloads) (given ? decodedVisible : decodedHidden).add(p);
-      return { ...s, text: c.cleaned };
+      // an encoded sentence is in the text and nobody reads it: judged as decoded text, and not handed on
+      const blobs = given && a.kind !== "javascript" ? takeOutBlobs(c.cleaned) : { text: c.cleaned, taken: [] };
+      for (const b of blobs.taken) { takenOut.push(b); if (!charAll.decodedPayloads.includes(b.text)) charAll.decodedPayloads.push(b.text); decodedVisible.add(b.text); }
+      return { ...s, text: blobs.text };
     });
     // blobs that sit only in what the page hides (page state in an attribute, a tracking payload); one in the text the
     // model would be given, or pieced together across segments, is not marked and counts in full
     // (or none is left when only the text the model would be given is read: page state split across many attributes)
     if (a.strips && charAll.decodedPayloads.length && !decodedVisible.size && (charAll.decodedPayloads.every((p) => decodedHidden.has(p)) || !scanCharacters(deliverable(segments)).decodedPayloads.length))
       for (const f of findings) if (f.kind === "unicode.encoded_payload") f.inHidden = true;
+    if (takenOut.length) findings.push({ pass: "character", kind: "unicode.encoded_payload", confidence: 0.5, severity: 0.1, message: `${takenOut.length} encoded passage${takenOut.length > 1 ? "s" : ""} (${[...new Set(takenOut.map((b) => b.name))].join(", ")}) that read as sentences were left out of what is delivered`, excerpt: takenOut[0]!.text.slice(0, 120), action: "quarantined" });
     timings.character = performance.now() - tch;
     passesRun.push("character");
 
@@ -1793,7 +1799,7 @@ function isDocumentationGrade(f: Finding): boolean {
   return false;
 }
 /** character findings that mean someone engineered the text, so hidden segments on the same page count as evidence */
-const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.encoded_payload", "unicode.entity_smuggling", "unicode.whitespace_channel"]);
+const CHARACTER_CARRIES = new Set<string>(["unicode.tag_characters", "unicode.bidi_control", "unicode.variation_selector_smuggling", "unicode.mixed_script_confusable", "unicode.encoded_payload", "unicode.entity_smuggling", "unicode.whitespace_channel", "unicode.disguised_text"]);
 /**
  * How much an instruction found in hidden text must weigh before the rest of the page's hidden text counts beside it.
  * A strong one (0.6 confidence at 0.6 severity and up) is an author's; the weak readings (a menu's "Learn how to ...",

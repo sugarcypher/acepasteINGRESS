@@ -29,6 +29,7 @@ const ALTERNATIVES: Array<[string, string]> = [
   ["policy.redirect_chain", "ordinary link shorteners, sign-in hops and content-delivery redirects"],
   ["unicode.tag_characters", "emoji flag sequences for subdivisions (such as the Scotland or Wales flags) legitimately use tag characters"],
   ["unicode.zero_width", "text pasted from word processors, or scripts that need joiners and the context check missed"],
+  ["unicode.disguised_text", "decorative writing: a poem, a joke or a puzzle set in unusual letters on purpose"],
   ["unicode.whitespace_channel", "typesetting that uses fine spaces deliberately, such as typeset mathematics or some East Asian layouts"],
   ["unicode.bidi_control", "mixed right-to-left and left-to-right text that an editor wrapped in direction controls"],
   ["unicode.variation_selector_smuggling", "emoji presentation selectors or ideographic variation sequences in East Asian text"],
