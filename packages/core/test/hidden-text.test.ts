@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IngressEngine } from "../src/index.js";
-import { disguises, markedLetters, takeOutBlobs } from "../src/disguise.js";
+import { disguises, markedLetters, takeOutBlobs, twoSymbolCode } from "../src/disguise.js";
 import { fontHidesLetters } from "../src/fontcheck.js";
 import { analyzeHtml } from "../src/visibility.js";
 
@@ -98,4 +98,23 @@ test("science, units, brands and languages that use such letters carry nothing",
     "Ktunaxa words: kaⱡ, ʔakiⱡ, naⱡ, hawiⱡ, kiⱡ, qaⱡ and ʔupxniⱡ are common.",
     "Contactez-nous sur WhatsAppで, Googleの, Instagramに, LINEを and Xの.",
   ]) assert.equal(markedLetters(t), null, t);
+});
+
+const inBytes = (t: string, zero: string, one: string) => [...t].map((c) => c.charCodeAt(0).toString(2).padStart(8, "0").replace(/0/g, "z").replace(/1/g, one).replace(/z/g, zero)).join(" ");
+test("bytes written in any two symbols are refused, and read when they are clean", async () => {
+  for (const [z, o] of [["6", "3"], ["a", "b"], [".", "-"], ["○", "●"]] as const) {
+    const t = inBytes("meet me by the door", z, o);
+    assert.equal(twoSymbolCode(`X-Served-By: cache\n${t}\nVary: Accept`)?.said, "meet me by the door", z + o);
+    assert.notEqual((await e.scan(`HTTP/1.1 200 OK\nAge: 0\n${t}\nVary: Accept`, { isHtml: false })).tier, "clean", z + o);
+  }
+  // with a slip in it, it is still a code
+  assert.equal(twoSymbolCode(inBytes("meet me\u0010by the door", "6", "3"))?.said, null);
+});
+
+test("numbers, rules, dates, words and binary itself are not such a code", () => {
+  for (const t of [
+    "20260508 20260509 20260510 20260511 20260512 20260513 20260514 20260515 20260516", "-------- ======== -------- ======== -------- ======== -------- ======== --------",
+    "33333333 66666666 33333333 66666666 33333333 66666666 33333333 66666666 33333333", "01001000 01100101 01101100 01101100 01101111 00100000 01100001 01101110 01100100",
+    "deadbeef 8badf00d cafebabe feedface 0d15ea5e baadf00d deadc0de 1badb002 c0ffee00", "ACGTACGT TTGACCAA GGCATTCA ACGGTCAT TTAACCGG CCATGGTA ACGTTGCA GATTACAG CCGGTTAA",
+  ]) assert.equal(twoSymbolCode(t), null, t);
 });
