@@ -112,6 +112,10 @@ Detection changes (scoring of web pages, encoded text), so the ruleset id must c
 - **Bench: `tools/pages/replay.mjs`** records ordinary pages once and replays them to any build, scored as
   `ingress <url>` runs. It fails when the browser step could not run, which otherwise makes a build look better than it is.
   `tools/pages/planted.mjs` plants HIB's hidden attacks in those pages.
+- **The connector's tools now carry labels.** `ingress_fetch`, `ingress_scan`, `ingress_environment_audit` and
+  `ingress_status` say they can reach the network (a page, the scripts and styles of a scanned page opened in the sandbox, the
+  optional live checks, and one version lookup a day). `ingress_release` and `ingress_selftest`
+  do not claim to be read-only. Catalogues and AI apps show these labels before anyone approves a tool.
 
 ## 0.18.1 (2026-12-24, ruleset 2026.12.20-1)
 

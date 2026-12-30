@@ -30,6 +30,18 @@ async function proxy(stateDir, mode, downstream = {}, env = {}, proxyEnv = {}) {
 const tool = async (client, name) => (await client.listTools()).tools.find((t) => t.name === name);
 const textOf = (res) => res.content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
 
+test("own tools say which of them reach the network, and which only read", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ingress-proxy-"));
+  const c = await proxy(dir, "clean");
+  try {
+    const own = (await c.listTools()).tools.filter((t) => t.name.startsWith("ingress_"));
+    assert.equal(own.length, 9);
+    assert.ok(own.every((t) => typeof t.annotations?.openWorldHint === "boolean" && typeof t.annotations?.readOnlyHint === "boolean"), "every tool is labelled");
+    assert.deepEqual(own.filter((t) => t.annotations.openWorldHint).map((t) => t.name).sort(), ["ingress_environment_audit", "ingress_fetch", "ingress_scan", "ingress_status"]);
+    assert.deepEqual(own.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ["ingress_release", "ingress_selftest"]);
+  } finally { await c.close(); }
+});
+
 test("clean downstream tools are offered and work; their state is first-seen", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ingress-proxy-"));
   const c = await proxy(dir, "clean");
