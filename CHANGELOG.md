@@ -23,8 +23,10 @@ Detection changes (scoring of web pages, encoded text), so the ruleset id must c
   - Also refused: a run of plain words that each end or begin with one letter from another alphabet (helⱣ, helpeⱤ, commoℕ).
     Read in order, those letters carry a message the words do not. Written from one specimen; an acrostic in ordinary letters
     has no such mark and is not seen.
-  - Also refused: letters written as bytes in two symbols other than 0 and 1 (63363366 63363333), whichever two, read as text when
-    they decode cleanly. The groups must be separated and there must be eight or more.
+  - Also refused: a block that uses only two characters (63363366 63363333) and reads as a message, whichever two and with or
+    without gaps: bytes, bytes with slips in them, five-letter groups, Morse, one unbroken run. One that reads as nothing is
+    noted from nine characters up and let through: star ratings, answer keys, drum patterns, seating maps, win-loss records.
+    The same code cut up among separate fields (JSON values, field names, cells) is put back together in order and read as one.
   - *What it costs.* On 1,248 real pages, READMEs and text files and 538 language files, nothing is newly refused and no text a
     person sees is dropped. The Hidden Injection Bench held-out v2 split is unchanged (855 of 1,002 attacks refused, 0 of 1,002
     benign). Harmless sentences in disguised writing are refused too, since they are not read, and a person can release them.

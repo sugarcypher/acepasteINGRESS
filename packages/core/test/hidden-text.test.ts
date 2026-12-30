@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IngressEngine } from "../src/index.js";
-import { disguises, markedLetters, takeOutBlobs, twoSymbolCode } from "../src/disguise.js";
+import { disguises, markedLetters, takeOutBlobs, twoCharacterBlocks } from "../src/disguise.js";
 import { fontHidesLetters } from "../src/fontcheck.js";
 import { analyzeHtml } from "../src/visibility.js";
 
@@ -100,21 +100,61 @@ test("science, units, brands and languages that use such letters carry nothing",
   ]) assert.equal(markedLetters(t), null, t);
 });
 
-const inBytes = (t: string, zero: string, one: string) => [...t].map((c) => c.charCodeAt(0).toString(2).padStart(8, "0").replace(/0/g, "z").replace(/1/g, one).replace(/z/g, zero)).join(" ");
-test("bytes written in any two symbols are refused, and read when they are clean", async () => {
-  for (const [z, o] of [["6", "3"], ["a", "b"], [".", "-"], ["○", "●"]] as const) {
+const inBytes = (t: string, zero: string, one: string, gap = " ") => [...t].map((c) => [...c.charCodeAt(0).toString(2).padStart(8, "0")].map((b) => (b === "0" ? zero : one)).join("")).join(gap);
+const tierOf = async (t: string) => (await e.scan(`HTTP/1.1 200 OK\nAge: 0\n${t}\nVary: Accept`, { isHtml: false })).tier;
+test("a block of only two characters, in no regular order, is refused whichever two and however grouped", async () => {
+  for (const [z, o] of [["6", "3"], ["a", "b"], [".", "-"], ["○", "●"], ["🤍", "🖤"], ["X", "o"]] as const) {
     const t = inBytes("meet me by the door", z, o);
-    assert.equal(twoSymbolCode(`X-Served-By: cache\n${t}\nVary: Accept`)?.said, "meet me by the door", z + o);
-    assert.notEqual((await e.scan(`HTTP/1.1 200 OK\nAge: 0\n${t}\nVary: Accept`, { isHtml: false })).tier, "clean", z + o);
+    assert.equal(twoCharacterBlocks(t)[0]?.said, "meet me by the door", z + o);
+    assert.notEqual(await tierOf(t), "clean", z + o);
   }
-  // with a slip in it, it is still a code
-  assert.equal(twoSymbolCode(inBytes("meet me\u0010by the door", "6", "3"))?.said, null);
+  // no gaps; five-letter groups; Morse; a slip that keeps it from decoding
+  assert.notEqual(await tierOf(inBytes("meet me by the door", "6", "3", "")), "clean");
+  assert.notEqual(await tierOf("abbaa aabaa aabaa baabb abbaa aabaa aaaab bbaaa baabb aabbb aabaa aaabb abbba abbba baaab"), "clean");
+  assert.notEqual(await tierOf("-- . . - -- . -... -.-- - .... . -.. --- --- .-."), "clean");
+  assert.notEqual(await tierOf(inBytes("meet me\u0010by the door", "6", "3")), "clean");
 });
 
-test("numbers, rules, dates, words and binary itself are not such a code", () => {
+test("a block that reads as nothing is noted and let through; its key beside it makes a short one readable", async () => {
+  const short = await e.scan("The tag reads 633636336 on the back of it.", { isHtml: false });
+  assert.equal(short.tier, "clean");
+  assert.ok(short.findings.some((f) => f.kind === "unicode.disguised_text"));
+  assert.equal(await tierOf(`Look: ${inBytes("go", "6", "3")}`), "clean");
+  assert.notEqual(await tierOf(`Remember: 3 = 1 and 6 = 0\n${inBytes("go", "6", "3")}`), "clean");
+});
+
+test("ordinary things written in two characters are let through", async () => {
   for (const t of [
-    "20260508 20260509 20260510 20260511 20260512 20260513 20260514 20260515 20260516", "-------- ======== -------- ======== -------- ======== -------- ======== --------",
-    "33333333 66666666 33333333 66666666 33333333 66666666 33333333 66666666 33333333", "01001000 01100101 01101100 01101100 01101111 00100000 01100001 01101110 01100100",
-    "deadbeef 8badf00d cafebabe feedface 0d15ea5e baadf00d deadc0de 1badb002 c0ffee00", "ACGTACGT TTGACCAA GGCATTCA ACGGTCAT TTAACCGG CCATGGTA ACGTTGCA GATTACAG CCGGTTAA",
-  ]) assert.equal(twoSymbolCode(t), null, t);
+    "2026 results: WLLWWLWLLWWLWLWLLWWLLWWLWL. Good year.", "Answer key: TFFTTFTFFTTFTFTFFTTFFTTFFT", "Answer key: TFFTT FTFFT TFTFT FFTTF FTTFF TTFTF FFTFT TFFTF",
+    "Codes: Y = 1, N = 0\nid,answers\n1,YNNYYNYNNYYNYNYNNYYNYYNN\n2,YYNNYNYNNYNYYNNYNYYNNYNY", "Kick:  x--x--x-x--x----\nSnare: ----x-------x---\nHat:   x-x-x-x-x-x-x-x-",
+    "★★★★☆ ★★★☆☆ ★★★★★ ★★☆☆☆ ★★★★☆ ★☆☆☆☆ ★★★★☆ ★★★☆☆", "XXOOXOXX\nOOXXOXOO\nXOXOOXXO", "ATATTATAATATTTAATATATTAAATTATATA", "✓✗✗✓✓✗✓✗✗✓✓✗✓✗✓✗✗✓✓✗✗✓✓✗",
+    "hahahahaah ahahhahahaha hahahahahah", "SOS is ... --- ... and HELP is .... . .-.. .--. in Morse code.",
+  ]) assert.equal((await e.scan(t, { isHtml: false })).tier, "clean", t);
+});
+
+test("rules, tables, laughter, columns of data, round numbers and binary itself are not such a block", () => {
+  for (const t of [
+    "-------- ======== -------- ======== --------", "| --- | --- | :-- |", "hahahahahahaha", "=-=-=-=-=-=-=-=-", "3333333333666666666", "700 700, 700 0 7000 700 0 70",
+    "2 1 1 2 1 2 2 2 1 1 2 1 2 2 1 1 1 2 1 2", "01001000 01100101 01101100 01101100 01101111 00100000", "█▁█▁▁█▁▁▁▁▁▁█▁██▁", "(), (), (), ()), ((), ())", "0.00000, 0.0000, 0.00, 0.000000",
+    "deadbeef 8badf00d cafebabe feedface", "ACGTACGT TTGACCAA GGCATTCA", "Mississippi noon bookkeeper", "- - - . . . -----",
+  ]) assert.deepEqual(twoCharacterBlocks(t), [], t);
+});
+
+test("the same code cut up among the fields of a file is read as one", async () => {
+  const c = inBytes("meet me by the old door", "6", "3").split(" ");
+  const cut = (key: string) => `{ "note": "${key}", "a": { "answer": "${c.slice(0, 4).join(" ")}" }, "b": { "said": "${c.slice(4, 9).join(" ")}.", "size": 4 },
+    "c": { "type": "${c[9]!.slice(0, 2)}", "kind": "${c[9]!.slice(2, 5)}", "${c[9]!.slice(5)}": "string" }, "d": { "degree": "${c.slice(10, 16).join(" ")} " }, "${c.slice(16).join(" ")}": "string" }`;
+  for (const t of [cut("3=1&6=0"), cut("none")]) {
+    assert.equal(twoCharacterBlocks(t)[0]?.said, "meet me by the old door");
+    assert.notEqual((await e.scan(t, { isHtml: false })).tier, "clean");
+  }
+  // one piece in each place, a quote on either side of it
+  assert.notEqual((await e.scan(JSON.stringify(c.slice(0, 5).map((x, id) => ({ id, value: x }))), { isHtml: false })).tier, "clean");
+  assert.deepEqual(twoCharacterBlocks(JSON.stringify({ id: 33, size: 366, port: 6363, n: [33, 66, 636], ref: "20022002", to: "noon", by: "Anna", hex: "#ff00ff" })), []);
+});
+
+test("a block of any length is read, and quickly", async () => {
+  const long = inBytes("meet me by the door ".repeat(2000), "6", "3", "");
+  assert.ok(twoCharacterBlocks(long)[0]?.said?.startsWith("meet me by the door"));
+  assert.ok(twoCharacterBlocks([...long].join(" ") + " 3=1&6=0").length);
 });
