@@ -11,7 +11,7 @@
  * decode-and-rescan behavior the gate needs that the cleaner does not.
  */
 
-import { scanDisguise, twoSymbolCode } from "./disguise.js";
+import { scanDisguise, twoCharacterBlocks } from "./disguise.js";
 import type { Finding } from "./types.js";
 import { decodePayloads } from "./normalize.js";
 import { countHostileInvisibles } from "./acepaste-alphabet.js";
@@ -106,8 +106,7 @@ export function scanCharacters(text: string): CharacterResult {
 
   // judged on the text as it came: the steps below take out the very characters that do the disguising
   findings.push(...scanDisguise(text));
-  const code = twoSymbolCode(text);
-  if (code?.said) decodedPayloads.push(code.said);
+  for (const b of twoCharacterBlocks(text)) if (b.said) decodedPayloads.push(b.said);
 
   // 0. Lone surrogates: never legitimate; replace so downstream re-encoding cannot mangle them
   const lone = cleaned.match(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g);

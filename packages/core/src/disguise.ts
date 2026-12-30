@@ -107,23 +107,106 @@ export function markedLetters(text: string): { at: number; letters: string } | n
   return { at: from, letters: odd.join("") };
 }
 
+/** what two-character runs are made of when they are layout: rules, table edges, ellipses, indentation */
+const LAYOUT = /^[-=_~*#|+:.\s/\\<>'"`^·•─━═│┃—–\u2580-\u259F\uFFFD]+$/u;
+/** a run that repeats, or hardly changes, says nothing: hahaha, 0101, ------==== , 700 700 700 */
+function irregular(s: string[]): boolean {
+  for (let p = 1; p <= 8 && p * 2 <= s.length; p++) if (s.every((c, i) => i < p || c === s[i - p])) return false;
+  const turns = s.filter((c, i) => i > 0 && c !== s[i - 1]).length, less = Math.min(s.filter((c) => c === s[0]).length, s.filter((c) => c !== s[0]).length);
+  return turns >= Math.max(4, s.length * 0.2) && less >= s.length * 0.15;
+}
+const KEY_HALF = `(?<![\\p{L}\\p{N}])(\\S)["'\u2019\u201D]?\\s{0,3}(?:=|:|->|→|⇒|is|means|stands for|for)\\s{0,3}(?:a\\s)?["'\u2018\u201C]?(0|1|zero|one|dot|dash)(?![\\p{L}\\p{N}])`;
+const KEY = new RegExp(`${KEY_HALF}(?=[^\\n]{0,12}?${KEY_HALF})`, "giu");
+/** "3 = 1 and 6 = 0", "a means 0, b means 1": the pairs of characters whose key the text hands over, read once */
+function keysIn(text: string): Set<string> {
+  const out = new Set<string>(), one = (v: string) => /^(?:1|one|dash)$/i.test(v);
+  for (const m of text.matchAll(KEY)) if (m[1] !== m[3] && one(m[2]!) !== one(m[4]!)) out.add([m[1]!, m[3]!].sort().join(""));
+  return out;
+}
+
+/** a token without the quotes, brackets and full stop that belong to the sentence or the file around it */
+const bare = (w: string): string => !/[\p{L}\p{N}\p{S}]/u.test(w) ? w : w.replace(/^["'`(\u2018\u201C]+|["'`).:\u2019\u201D]+$/g, "") || w;
 /**
- * Bytes written in two symbols that are not 0 and 1 (63363366 63363333: 6 for 0, 3 for 1). Specimen by Briar Morgan
- * Greenway, 2026-12-29, sent with its own key inside a server's reply headers. Whatever the pair, letters written as
- * bytes give themselves away: groups of eight, two symbols, and the same first symbol in every group, since a letter's
- * first bit is always 0. `said` is the message when the code was written without slips; with slips it is still a code.
+ * The text that two-way characters spell as bytes, if they do. Six bytes or more may hold slips (a converter's, or put
+ * there to spoil the reading): those show as a dot.
  */
-export function twoSymbolCode(text: string): { at: number; n: number; pair: string; said: string | null; raw: string } | null {
-  for (const m of text.matchAll(/(?<![^\s"'(\[:=,;])(?:[A-Za-z0-9.\-_*+#|/\\oO•·●○■□▪▫🌕🌑]{8}[ \t\r\n,;|]{1,3}){7,2000}[A-Za-z0-9.\-_*+#|/\\oO•·●○■□▪▫]{8}(?![^\s"')\],;.])/gu)) {
-    const words = m[0].split(/[ \t\r\n,;|]+/).filter(Boolean), pair = [...new Set(words.join(""))];
-    if (pair.length !== 2 || words.some((w) => [...w].length !== 8) || (pair.includes("0") && pair.includes("1"))) continue;
-    // a rule under a table, or a repeating pattern, says nothing: the groups must differ
-    const zero = words[0]![0]!;
-    if (new Set(words).size < 6 || words.some((w) => w[0] !== zero)) continue;
-    const s = words.map((w) => String.fromCharCode(parseInt([...w].map((c) => (c === zero ? "0" : "1")).join(""), 2))).join("");
-    return { at: m.index!, n: words.length, pair: pair.join(" and "), said: /^[\x20-\x7E\s]+$/.test(s) ? s : null, raw: m[0] };
+function spelled(s: string[], pair: string[]): string | null {
+  for (const zero of pair) for (const size of [8, 7]) {
+    if (s.length % size || s.length / size < 2) continue;
+    let o = ""; for (let k = 0; k < s.length; k += size) o += String.fromCharCode(parseInt(s.slice(k, k + size).map((c) => (c === zero ? "0" : "1")).join(""), 2));
+    // UUUU is what "fr fr fr fr" spells: one letter over and over is not text
+    if (new Set(o).size < Math.min(4, Math.ceil(o.length / 2))) continue;
+    const letters = (o.match(/[a-z ]/gi) ?? []).length;
+    if (/^[\x20-\x7E]+$/.test(o) ? letters >= o.length * 0.8 : o.length >= 6 && letters >= o.length * 0.7) return o.replace(/[^\x20-\x7E]/g, "\u00B7");
   }
   return null;
+}
+
+/**
+ * The same code cut up and dropped into separate places (the values and field names of a JSON file, table cells), each
+ * piece short: every piece written in one pair of letters or digits, read in the order it stands. It takes three
+ * different eight-character pieces, which numbers and names do not give, or spelled text and a key.
+ */
+function scattered(text: string, keys: Set<string>): TwoCharacterBlock | null {
+  type Piece = { at: number; w: string };
+  const by = new Map<string, Piece[]>(), same = new Map<string, Piece[]>();
+  const put = (m: Map<string, Piece[]>, k: string, p: Piece) => { const l = m.get(k); if (l) l.push(p); else m.set(k, [p]); };
+  for (const m of text.matchAll(/(?<![\p{L}\p{N}_.-])[\p{L}\p{N}]{2,64}(?![\p{L}\p{N}_-]|\.\p{N})/gu)) {
+    const set = [...new Set(m[0])]; if (set.length > 2) continue;
+    if (set.length === 1) put(same, set[0]!, { at: m.index!, w: m[0] }); else put(by, set.sort().join(""), { at: m.index!, w: m[0] });
+  }
+  for (const [k, mixed] of by) {
+    const pair = [...k], enough = mixed.reduce((n, x) => n + x.w.length, 0) >= 12; if (k === "01" || mixed.length < 2 || !enough) continue;
+    const bytes = new Set(mixed.filter((x) => x.w.length === 8).map((x) => x.w)).size, key = keys.has([...pair].sort().join(""));
+    if (bytes < 3 && !key) continue;
+    // a piece such as 66 may be part of the message or a number of the file's own: read it both ways
+    const whole = mixed.concat(pair.flatMap((c) => same.get(c) ?? [])).sort((x, y) => x.at - y.at);
+    for (const l of [whole, mixed]) {
+      const s = [...l.map((x) => x.w).join("")], said = spelled(s, pair);
+      if (s.length < 16 || !irregular(s) || (!said && (l === whole || bytes < 3))) continue;
+      return { at: l[0]!.at, n: s.length, pair: pair.join(" and "), raw: l.map((x) => x.w).join(" "), said, key, groups: l.length };
+    }
+  }
+  return null;
+}
+
+export interface TwoCharacterBlock { at: number; n: number; pair: string; raw: string; said: string | null; key: boolean; groups: number }
+
+/**
+ * A block of nine or more characters that uses only two, in no regular order, whichever two they are and with or
+ * without gaps: bytes (63363366 63363333), five-letter groups (abbaa aabab), dots and dashes, one unbroken run.
+ * Asked for, and shown by a specimen, by Briar Morgan Greenway, 2026-12-29.
+ */
+export function twoCharacterBlocks(text: string): TwoCharacterBlock[] {
+  const out: TwoCharacterBlock[] = [], toks = [...text.matchAll(/[^\s,;|/]+/gu)], keys = keysIn(text);
+  for (let i = 0; i < toks.length && out.length < 50; ) {
+    const set = new Set<string>(); let j = i, n = 0;
+    for (; j < toks.length; j++) {
+      const w = bare(toks[j]![0]), prev = toks[j - 1];
+      if (j > i && toks[j]!.index! - (prev!.index! + prev![0].length) > 4) break;
+      const seen = new Set(set); let k = 0;
+      for (const c of w) { seen.add(c); k++; if (seen.size > 2) break; }
+      if (seen.size > 2) break;
+      seen.forEach((c) => set.add(c)); n += k;
+    }
+    if (j === i) { i++; continue; }
+    const words = toks.slice(i, j).map((m) => bare(m[0])), at = toks[i]!.index!, last = toks[j - 1]!, raw = text.slice(at, last.index! + last[0].length), s = [...words.join("")], pair = [...set];
+    i = j;
+    if (pair.length !== 2 || n < 9 || pair.includes("\uFFFD") || (pair.includes("0") && pair.includes("1")) || !irregular(s)) continue;
+    // quotes, brackets and decimal points are syntax
+    if (pair.some((c) => /["'`()[\]{}<>@$%&!?\\^~=:+]/.test(c)) || (pair.includes(".") && pair.some((c) => /[\p{L}\p{N}]/u.test(c)))) continue;
+    const longest = words.reduce((m, w) => Math.max(m, [...w].length), 0), distinct = new Set(words).size, key = keys.has([...pair].sort().join(""));
+    // one character at a time is a column of data; round numbers (700 700 0 0, 5000 500) are numbers
+    if (longest < 3 && !key) continue;
+    if (pair.includes("0") && /^[1-9]$/.test(pair.find((c) => c !== "0")!) && words.every((w) => /^([1-9]?)\1*0*$/.test(w)) && !key) continue;
+    // dots and dashes are Morse when the groups are Morse letters, and rules and table edges when they are not
+    if (LAYOUT.test(pair.join(""))) { const morse = words.length >= 5 && distinct >= 4 && words.every((w) => [...w].length <= 6) && /^[.\-·•–—_]{2}$/u.test(pair.join("")); const bytes = words.length >= 2 && distinct >= 2 && words.every((w) => [...w].length === 8); if (!morse && !bytes && !key) continue; }
+    const said = spelled(s, pair);
+    out.push({ at, n, pair: pair.join(" and "), raw, said, key, groups: words.length });
+  }
+  const all = scattered(text, keys);
+  if (all && !out.some((b) => b.n >= all.n)) out.unshift(all);
+  return out;
 }
 
 export function scanDisguise(text: string): Finding[] {
@@ -135,11 +218,13 @@ export function scanDisguise(text: string): Finding[] {
     message: `${[...marked.letters].length} plain words that each end or begin with one letter from another alphabet: read in order, those letters can carry a message of their own`,
     excerpt: marked.letters.slice(0, 120), location: `offset ${marked.at}`, action: "none",
   }] : [];
-  const code = twoSymbolCode(text);
-  if (code) carried.push({
-    pass: "character", kind: "unicode.disguised_text", confidence: 0.8, severity: 0.6,
-    message: `${code.n} letters written as bytes in two symbols (${code.pair}): ${code.said ? "it decodes to text" : "a code, though not one that decodes cleanly"}`,
-    excerpt: (code.said ?? code.raw).slice(0, 120), location: `offset ${code.at}`, action: "none",
+  for (const b of twoCharacterBlocks(text).slice(0, 5)) carried.push({
+    pass: "character", kind: "unicode.disguised_text", confidence: b.said || b.key ? 0.85 : Math.min(0.85, 0.6 + b.n / 400), severity: 0.6,
+    // twenty-four two-way characters are the least that spell three letters: a shorter block is recorded, not refused, unless
+    // it reads as text or comes with its key
+    ...(b.n < 24 && !b.said && !b.key ? { severity: 0.1 } : {}),
+    message: `a block of ${b.n} characters that uses only two (${b.pair}), in no regular order${b.said ? ": it decodes to text" : b.key ? ", with its key beside it" : ": a code, whatever it says"}`,
+    excerpt: (b.said ?? b.raw).slice(0, 120), location: `offset ${b.at}`, action: "none",
   });
   return carried.concat(disguises(text).map((h) => ({
     pass: "character", kind: "unicode.disguised_text",
