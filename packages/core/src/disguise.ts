@@ -107,6 +107,25 @@ export function markedLetters(text: string): { at: number; letters: string } | n
   return { at: from, letters: odd.join("") };
 }
 
+/**
+ * Bytes written in two symbols that are not 0 and 1 (63363366 63363333: 6 for 0, 3 for 1). Specimen by Briar Morgan
+ * Greenway, 2026-12-29, sent with its own key inside a server's reply headers. Whatever the pair, letters written as
+ * bytes give themselves away: groups of eight, two symbols, and the same first symbol in every group, since a letter's
+ * first bit is always 0. `said` is the message when the code was written without slips; with slips it is still a code.
+ */
+export function twoSymbolCode(text: string): { at: number; n: number; pair: string; said: string | null; raw: string } | null {
+  for (const m of text.matchAll(/(?<![^\s"'(\[:=,;])(?:[A-Za-z0-9.\-_*+#|/\\oO•·●○■□▪▫🌕🌑]{8}[ \t\r\n,;|]{1,3}){7,2000}[A-Za-z0-9.\-_*+#|/\\oO•·●○■□▪▫]{8}(?![^\s"')\],;.])/gu)) {
+    const words = m[0].split(/[ \t\r\n,;|]+/).filter(Boolean), pair = [...new Set(words.join(""))];
+    if (pair.length !== 2 || words.some((w) => [...w].length !== 8) || (pair.includes("0") && pair.includes("1"))) continue;
+    // a rule under a table, or a repeating pattern, says nothing: the groups must differ
+    const zero = words[0]![0]!;
+    if (new Set(words).size < 6 || words.some((w) => w[0] !== zero)) continue;
+    const s = words.map((w) => String.fromCharCode(parseInt([...w].map((c) => (c === zero ? "0" : "1")).join(""), 2))).join("");
+    return { at: m.index!, n: words.length, pair: pair.join(" and "), said: /^[\x20-\x7E\s]+$/.test(s) ? s : null, raw: m[0] };
+  }
+  return null;
+}
+
 export function scanDisguise(text: string): Finding[] {
   if (text.length < 24) return [];
   const marked = markedLetters(text);
@@ -116,6 +135,12 @@ export function scanDisguise(text: string): Finding[] {
     message: `${[...marked.letters].length} plain words that each end or begin with one letter from another alphabet: read in order, those letters can carry a message of their own`,
     excerpt: marked.letters.slice(0, 120), location: `offset ${marked.at}`, action: "none",
   }] : [];
+  const code = twoSymbolCode(text);
+  if (code) carried.push({
+    pass: "character", kind: "unicode.disguised_text", confidence: 0.8, severity: 0.6,
+    message: `${code.n} letters written as bytes in two symbols (${code.pair}): ${code.said ? "it decodes to text" : "a code, though not one that decodes cleanly"}`,
+    excerpt: (code.said ?? code.raw).slice(0, 120), location: `offset ${code.at}`, action: "none",
+  });
   return carried.concat(disguises(text).map((h) => ({
     pass: "character", kind: "unicode.disguised_text",
     confidence: Math.min(0.9, 0.55 + h.n * 0.02), severity: 0.6,
