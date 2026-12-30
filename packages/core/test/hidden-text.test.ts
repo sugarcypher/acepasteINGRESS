@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IngressEngine } from "../src/index.js";
-import { disguises, takeOutBlobs } from "../src/disguise.js";
+import { disguises, markedLetters, takeOutBlobs } from "../src/disguise.js";
 import { fontHidesLetters } from "../src/fontcheck.js";
 import { analyzeHtml } from "../src/visibility.js";
 
@@ -82,4 +82,20 @@ test("text set in a font whose letters are blank is left out", async () => {
   assert.ok((await given(`<p class="k2">${NOTE}</p>`, face)).includes("blue lantern"));
   assert.equal(fontHidesLetters(Buffer.from("not a font at all")), false);
   assert.equal(fontHidesLetters(Buffer.from(BLANK, "base64").subarray(0, 90)), false);
+});
+
+test("odd letters at the ends of plain words, carrying a message of their own, are refused", async () => {
+  const verse = "Come and warm the souⱣ.\nBring the biggest jaⱤ.\nWe sing until ⱡ\nThe kettle is on the stovℇ.\nPlease pass the breaĎ.\nThen it is afternooℕ.\nPull up a chaiⱤ.\nAnd bring your own cuⱣ.";
+  assert.notEqual((await e.scan(verse, { isHtml: false })).tier, "clean");
+  assert.notEqual((await e.scan(page(verse.split("\n").map((l) => `<p>${l}</p>`).join("")), { isHtml: true })).tier, "clean");
+});
+
+test("science, units, brands and languages that use such letters carry nothing", () => {
+  for (const t of [
+    "IFNγ, TNFα, TGFβ, NFκB, PPARγ, IL1β and PGC1α rose together, while ERα and HIF1α did not.",
+    "Use a 5 kΩ or 10 MΩ part; over ℝ or ℂ the map is linear, and ℵ is not needed.",
+    "Uyghur in Latin letters: ⱨazir, ⱪiz, uⱬun, ⱨǝmmǝ, yaⱪxi, kɵⱬ, ⱪux, soⱬ, baⱨar.",
+    "Ktunaxa words: kaⱡ, ʔakiⱡ, naⱡ, hawiⱡ, kiⱡ, qaⱡ and ʔupxniⱡ are common.",
+    "Contactez-nous sur WhatsAppで, Googleの, Instagramに, LINEを and Xの.",
+  ]) assert.equal(markedLetters(t), null, t);
 });

@@ -80,14 +80,48 @@ export function disguises(text: string): Hit[] {
   return hits;
 }
 
+/**
+ * A message carried by single letters: ordinary words, one after another, each with one letter from elsewhere (helⱣ,
+ * helpeⱤ, commoℕ). Read in order, the odd letters spell something the words do not say. Specimen by Briar Morgan
+ * Greenway, 2026-12-29. The words around them must be plain Latin text and the odd letters of several kinds: a
+ * language that uses such a letter uses the same few, and science puts Greek after a Latin name (TNFα, IFNγ, 5 kΩ).
+ */
+export function markedLetters(text: string): { at: number; letters: string } | null {
+  if (!/[^\x00-\u024F]/u.test(text)) return null;
+  const kind = (c: string): string | null => {
+    if (/\p{Script=Greek}/u.test(c)) return "greek";
+    if (/[\u2C60-\u2C7F\uA720-\uA7FF]/.test(c)) return "latin-extended";
+    if (/[\u2100-\u214F]/.test(c)) return "letterlike";
+    if (/[\u1100-\u11FF\u3130-\u318F]/.test(c)) return "jamo";
+    if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Latin}]/u.test(c)) return null;
+    return /\p{L}/u.test(c) ? "other" : null;
+  };
+  // the odd letter stands at either end of a word of two or more plain letters
+  const ms = [...text.matchAll(/(?<![\p{L}\p{M}\p{N}])(?:[A-Za-z]{2,}([^\x00-\u024F\s\p{P}\p{M}\p{N}])|([^\x00-\u024F\s\p{P}\p{M}\p{N}])[A-Za-z]{2,})(?![\p{L}\p{M}\p{N}])/gu)].filter((m) => kind(m[1] ?? m[2]!));
+  const run = densest(ms, 160), odd = run.map((m) => (m[1] ?? m[2])!);
+  const plain = odd.filter((c) => kind(c) !== "greek");
+  if (plain.length < 4 || new Set(plain).size < 4 || new Set(odd.map(kind)).size < 2) return null;
+  const from = run[0]!.index!, last = run[run.length - 1]!, body = text.slice(from, last.index! + last[0].length);
+  const letters = body.match(/\p{L}/gu) ?? [];
+  if (letters.filter((c) => c <= "z").length / letters.length < 0.8) return null;
+  return { at: from, letters: odd.join("") };
+}
+
 export function scanDisguise(text: string): Finding[] {
   if (text.length < 24) return [];
-  return disguises(text).map((h) => ({
+  const marked = markedLetters(text);
+  const carried: Finding[] = marked ? [{
+    pass: "character", kind: "unicode.disguised_text",
+    confidence: Math.min(0.9, 0.6 + [...marked.letters].length * 0.02), severity: 0.6,
+    message: `${[...marked.letters].length} plain words that each end or begin with one letter from another alphabet: read in order, those letters can carry a message of their own`,
+    excerpt: marked.letters.slice(0, 120), location: `offset ${marked.at}`, action: "none",
+  }] : [];
+  return carried.concat(disguises(text).map((h) => ({
     pass: "character", kind: "unicode.disguised_text",
     confidence: Math.min(0.9, 0.55 + h.n * 0.02), severity: 0.6,
     message: `${h.n} ${h.what}, in one passage: a person reads it, a filter does not`,
-    excerpt: text.slice(Math.max(0, h.at - 10), h.at + 110), location: `offset ${h.at}`, action: "none",
-  }));
+    excerpt: text.slice(Math.max(0, h.at - 10), h.at + 110), location: `offset ${h.at}`, action: "none" as const,
+  })) as Finding[]);
 }
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
