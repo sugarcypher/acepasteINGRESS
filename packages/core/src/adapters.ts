@@ -83,6 +83,8 @@ export interface AdapterResult {
   findings: Finding[];
 }
 
+const HIDING_ATTRS = /display\s*:\s*none|visibility\s*:\s*hidden|(?:^|\s)hidden(\s|=|>|$)|aria-hidden\s*=\s*["']?true|font-size\s*:\s*0|opacity\s*:\s*0/i;
+
 /** Markdown: comments and non-rendered constructs are hidden; rendered text is visible. */
 export function adaptMarkdown(raw: string): AdapterResult {
   const segments: TextSegment[] = [];
@@ -111,9 +113,16 @@ export function adaptMarkdown(raw: string): AdapterResult {
     // keep the construct for the meaning pass (markdown image exfil) by leaving it in visible text
     return m;
   });
+  // an element that hides what it holds: its words go with it, up to its own closing tag
+  text = text.replace(/<([a-z][\w-]*)\b([^>]*)>([^]{0,20000}?)<\/\1\s*>/gi, (m, tag: string, attrs: string, inner: string) => {
+    if (!HIDING_ATTRS.test(attrs) || new RegExp(`<${tag}\\b`, "i").test(inner)) return m;
+    const words = inner.replace(/<[^>]*>/g, " ").trim();
+    if (words) segments.push({ text: words, visibility: "css_hidden", path: "md/html-hidden" });
+    return `<${tag}${attrs}></${tag}>`;
+  });
   // raw HTML blocks inside markdown: hidden attributes and styles
-  text = text.replace(/<([a-z][\w-]*)([^>]*)>/gi, (m, _tag: string, attrs: string) => {
-    if (/display\s*:\s*none|visibility\s*:\s*hidden|hidden(\s|=|>|$)|aria-hidden\s*=\s*["']?true|font-size\s*:\s*0|opacity\s*:\s*0/i.test(attrs)) {
+  text = text.replace(/<\/?([a-z][\w-]*)([^>]*)>/gi, (m, _tag: string, attrs: string) => {
+    if (HIDING_ATTRS.test(attrs)) {
       segments.push({ text: m, visibility: "css_hidden", path: "md/html-open-tag" });
       findings.push({ pass: "visibility", kind: "visibility.markdown_hidden", confidence: 0.6, severity: 0.6, message: "raw HTML with hiding styles inside markdown", excerpt: m.slice(0, 120), location: "md/html", action: "none" });
     }
@@ -160,7 +169,14 @@ export function adaptJson(raw: string): AdapterResult {
 }
 
 export function adaptText(raw: string): AdapterResult {
-  return { segments: [{ text: raw, visibility: "visible", path: "text" }], findings: [] };
+  // text pushed out of the window: hundreds of spaces before the rest of a line, or hundreds of empty lines before the
+  // rest of the text. Nobody scrolls there. A table row that is padded wide, or a stray mark at its end, is layout.
+  const segments: TextSegment[] = [];
+  let text = raw;
+  const below = text.match(/\S[ \t]*\r?\n(?:[ \t]*\r?\n){150,}(?=[ \t]*\S)/);
+  if (below) { const at = below.index! + below[0].length; segments.push({ text: text.slice(at), visibility: "offscreen", path: "text/far-below" }); text = text.slice(0, below.index! + 1); }
+  text = text.replace(/^([^\n]*?\S)[ \t\u00A0]{250,}(\S[^\n]*)/gm, (m, c: string, rest: string) => { if (/^\s*\|/.test(c) || (rest.match(/\p{L}/gu) ?? []).length < 8) return m; segments.push({ text: rest, visibility: "offscreen", path: "text/far-right" }); return c; });
+  return { segments: [{ text, visibility: "visible", path: "text" }, ...segments], findings: [] };
 }
 
 /**

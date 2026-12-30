@@ -14,13 +14,18 @@ import { parse, defaultTreeAdapter } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 import type { Finding, ScriptUnit, TextSegment } from "./types.js";
 import { decodeEntities } from "./adapters.js";
+import { hidingFamilies } from "./fontcheck.js";
 import { colorsFromStyle, contrastRatio, blend, parseColor, INVISIBLE_CONTRAST, type RGBA } from "./color.js";
 
 type Node = DefaultTreeAdapterMap["node"];
 type Element = DefaultTreeAdapterMap["element"];
 
 /** never rendered and never read by a human; still scanned as hidden text */
-const HIDDEN_CONTAINER_TAGS = new Set(["noscript", "template"]);
+const HIDDEN_CONTAINER_TAGS = new Set(["noscript", "template",
+  // display:none in every browser's own stylesheet (HTML standard, 15.3.1), or never drawn where they stand
+  "datalist", "noembed", "noframes", "rp", "annotation", "annotation-xml",
+  // what is inside is a fallback for browsers that cannot show the element: none in use
+  "canvas", "video", "audio"]);
 /** not rendered as page copy at all; skipped (scripts are collected separately) */
 const SKIPPED_TAGS = new Set(["script", "style", "head", "meta", "link", "base"]);
 const metaWords = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -105,6 +110,8 @@ export interface HiddenRule {
   tag?: string;
   /** attributes the element must have, with the value when the selector gives one (`[data-k1]`, `[data-x="1"]`) */
   attrs?: Array<{ name: string; value?: string }>;
+  /** the elements it must stand in or after, nearest last (`.sec > div`, `.cw p + p`) */
+  context?: Array<{ how: " " | ">" | "+" | "~"; tag?: string; id?: string; classes: string[] }>;
 }
 
 /** Custom properties (`--name`) and every value a stylesheet or inline style gives them. */
@@ -264,6 +271,32 @@ const CONDITIONAL_ANCESTOR = /(^|[.#\[="'_-])(dark|light|theme|mode|print|no-?js
  *   - an ancestor that names a theme or a state makes the rule one mode of the page.
  * `:not(.class)` on the element is kept and checked (`.collapse:not(.show)`).
  */
+function contextOf(sel: string): HiddenRule["context"] | null {
+  const toks = sel.replace(/\s*([>+~])\s*/g, " $1 ").trim().split(/\s+/), out: NonNullable<HiddenRule["context"]> = [];
+  toks.pop();
+  for (let how: " " | ">" | "+" | "~" = " "; toks.length; how = " ") {
+    let w = toks.pop()!;
+    if (/^[>+~]$/.test(w)) { how = w as ">"; w = toks.pop() ?? ""; }
+    const m = w.match(/^([a-z][\w-]*)?((?:[.#][\w-]+)*)$/i);
+    if (!w || !m) return null;
+    out.push({ how, tag: m[1]?.toLowerCase(), id: m[2]!.match(/#([\w-]+)/)?.[1], classes: (m[2]!.match(/\.[\w-]+/g) ?? []).map((c) => c.slice(1)) });
+  }
+  return out;
+}
+
+function inContext(el: Element, ctx: NonNullable<HiddenRule["context"]>, i = 0): boolean {
+  const c = ctx[i];
+  if (!c) return true;
+  const fits = (e: Element) => (!c.tag || e.tagName === c.tag) && (!c.id || attr(e, "id") === c.id) && c.classes.every((k) => (attr(e, "class") ?? "").split(/\s+/).includes(k)) && inContext(e, ctx, i + 1);
+  const parent = el.parentNode as Element | null;
+  if (c.how === ">" || c.how === " ") {
+    for (let p = parent, n = 0; p && n < 200; p = (p as Element).parentNode as Element | null, n++) { if ((p as Element).attrs && fits(p)) return true; if (c.how === ">") return false; }
+    return false;
+  }
+  const before = (parent?.childNodes ?? []).slice(0, parent?.childNodes.indexOf(el as never) ?? 0).filter((x) => defaultTreeAdapter.isElementNode(x)) as Element[];
+  return c.how === "+" ? before.length > 0 && fits(before[before.length - 1]!) : before.some(fits);
+}
+
 function ruleFromSelector(sel: string, reason: TextSegment["visibility"]): HiddenRule | null {
   if (/^[.#]?[\w-]+$/.test(sel)) return { selector: sel, reason };
   const parts = sel.replace(/\s*([>+~])\s*/g, " $1 ").split(/\s+/).filter((p) => p && !/^[>+~]$/.test(p));
@@ -288,7 +321,11 @@ function ruleFromSelector(sel: string, reason: TextSegment["visibility"]): Hidde
   if (id) return { selector: `#${id}`, reason, all: classes, not: nots, tag, ...at };
   if (classes.length) return { selector: `.${classes[classes.length - 1]}`, reason, all: classes.slice(0, -1), not: nots, tag, ...at };
   if (attrs.length) return { selector: `[${attrs[0].name}]`, reason, not: nots, tag, ...at };
-  if (tag && parts.length) return null; // `nav ul`: a tag under an ancestor over-matches every such tag on the page
+  if (tag && parts.length) {
+    // `nav ul`: only the tags that really stand there
+    const context = contextOf(sel);
+    return context ? { selector: tag, reason, not: nots, context } : null;
+  }
   return tag ? { selector: tag, reason, not: nots } : null;
 }
 
@@ -323,15 +360,39 @@ export function rulesFromCss(cssIn: string, extraVars?: CssVars): HiddenRule[] {
   const re = /([^{}]+)\{([^{}]*)\}/g;
   let m: RegExpExecArray | null;
   let count = 0;
+  const shown = new Set<string>();
+  for (const s of css.matchAll(/([^{}]+)\{[^{}]*\bdisplay\s*:\s*(?!none)[a-z][^{}]*\}/g)) for (const sel of splitSelectors(s[1]!)) shown.add(sel.replace(/\s+/g, " "));
   while ((m = re.exec(css)) && count++ < 20000) {
     const reason = classifyStyle(m[2], vars);
     if (!reason) continue;
     for (const sel of splitSelectors(m[1])) {
       const r = ruleFromSelector(sel, reason);
-      if (r) rules.push(r);
+      // a rule that needs its surroundings is new evidence: not used when the same selector is shown somewhere else
+      if (r && !(r.context && shown.has(sel.replace(/\s+/g, " ")))) rules.push(r);
     }
   }
   return rules;
+}
+
+/** Rules for the elements whose own declarations pass `test`, whatever hides or shows them. */
+function rulesWhere(cssIn: string, test: (d: Map<string, string>) => boolean): HiddenRule[] {
+  const out: HiddenRule[] = [];
+  const css = dropAlternateMedia(cssIn.replace(/\/\*[\s\S]*?\*\//g, "")).replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "").replace(/@(media|supports|layer|container)[^{]*\{/g, "");
+  let n = 0;
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (n++ > 20000) break;
+    if (m[1]!.trim().startsWith("@") || !test(parseDeclarations(m[2]!))) continue;
+    for (const sel of splitSelectors(m[1]!)) { const x = ruleFromSelector(sel, "css_hidden"); if (x) out.push(x); }
+  }
+  return out;
+}
+const atMostZero = (v: string | undefined) => v !== undefined && /^(?:0|-\d*\.?\d+)(?:px|em|rem|%)?$/.test(v);
+/** a box that lies over the whole of the element it stands in, and lets nothing through */
+function coversParent(d: Map<string, string>): boolean {
+  if (d.get("position") !== "absolute" || /^-/.test(d.get("z-index") ?? "") || d.get("display") === "none" || d.get("visibility") === "hidden" || d.has("opacity") || d.has("transform") || d.has("animation") || d.has("transition")) return false;
+  const full = atMostZero(d.get("inset")) || (atMostZero(d.get("top")) && atMostZero(d.get("left")) && ((atMostZero(d.get("right")) && atMostZero(d.get("bottom"))) || (d.get("width") === "100%" && d.get("height") === "100%")));
+  const bg = parseColor((d.get("background-color") ?? d.get("background") ?? "").match(/^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([^)]*\)|hsla?\([^)]*\))$/)?.[0] ?? "");
+  return full && !!bg && bg.a >= 0.999;
 }
 
 export interface ColorRule {
@@ -405,6 +466,7 @@ function matchesRule(el: Element, rule: HiddenRule): boolean {
   if (rule.all?.some((c) => !classes.includes(c))) return false;
   if (rule.not?.some((c) => classes.includes(c))) return false;
   if (rule.attrs?.some((a) => { const v = attr(el, a.name); return v === undefined || (a.value !== undefined && v !== a.value); })) return false;
+  if (rule.context && !inContext(el, rule.context)) return false;
   if (rule.selector.startsWith(".")) return classes.includes(rule.selector.slice(1));
   if (rule.selector.startsWith("#")) return attr(el, "id") === rule.selector.slice(1);
   if (rule.selector.startsWith("[")) return true;
@@ -463,6 +525,12 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
   /** custom properties defined in the page's own <style> blocks and style attributes */
   const cssVars: CssVars = new Map();
   const styleBlocks: string[] = [];
+  /** fonts the page carries whose letters are blank or all alike, and the boxes that cover what stands before them */
+  const blankFamilies = new Set<string>();
+  const usesBlankFont = (d: Map<string, string>) => { const f = d.get("font-family") ?? d.get("font")?.match(/(?:px|em|rem|pt|%)(?:\/[\d.]+[a-z%]*)?(.+)$/)?.[1]; return !!f && blankFamilies.has(f.split(",")[0]!.replace(/["']/g, "")); };
+  const coverRules: HiddenRule[] = [], frameRules: HiddenRule[] = [];
+  const isCover = (e: Element) => { const st = attr(e, "style"); return (!!st && coversParent(parseDeclarations(st))) || (coverRules.some((x) => matchesRule(e, x)) && !(st && classifyStyle(st, cssVars)) && attr(e, "hidden") === undefined && !classHides(attr(e, "class") ?? "") && !styleRules.some((x) => matchesRule(e, x))); };
+  const isFrame = (e: Element) => /^(relative|absolute|fixed|sticky)$/.test(parseDeclarations(attr(e, "style") ?? "").get("position") ?? "") || frameRules.some((x) => matchesRule(e, x));
 
   // pass 1: <style> rules and stylesheet links (iterative)
   {
@@ -486,6 +554,9 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     // rules are classified once every variable the page defines is known, wherever it was defined
     for (const css of styleBlocks) styleRules.push(...rulesFromCss(css, cssVars));
     for (const css of styleBlocks) colorRules.push(...colorRulesFromCss(css, cssVars));
+    for (const css of styleBlocks) for (const f of hidingFamilies(css)) blankFamilies.add(f);
+    if (blankFamilies.size) for (const css of styleBlocks) for (const x of rulesWhere(css, usesBlankFont)) styleRules.push({ ...x, reason: "tiny_or_transparent" });
+    for (const css of styleBlocks) if (/absolute/.test(css)) { coverRules.push(...rulesWhere(css, coversParent)); frameRules.push(...rulesWhere(css, (d) => /^(relative|absolute|fixed|sticky)$/.test(d.get("position") ?? ""))); }
   }
 
   // pass 2: segments and scripts (iterative, document order)
@@ -601,7 +672,9 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     // attribute-only text: alt, title, aria-label, placeholder, value, data-*
     for (const a of el.attrs) {
       if (["alt", "title", "aria-label", "aria-description", "placeholder", "value", "label"].includes(a.name) || a.name.startsWith("data-")) {
-        if (a.value.trim().length > 0) segments.push({ text: a.value, visibility: "attribute", path: `${myPath}@${a.name}` });
+        // an image of one pixel shows nothing, so its alt text describes nothing: read as hidden, not handed on as a caption
+        const speck = a.name === "alt" && tag === "img" && ["width", "height"].every((k) => /^[01](px)?$/.test((attr(el, k) ?? "").trim()));
+        if (a.value.trim().length > 0) segments.push({ text: a.value, visibility: "attribute", path: `${myPath}@${a.name}${speck ? "-of-nothing" : ""}` });
       }
     }
 
@@ -645,10 +718,11 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
     if (vis === "visible") {
       if (attr(el, "hidden") !== undefined || attr(el, "aria-hidden") === "true" || attr(el, "inert") !== undefined) vis = "css_hidden";
       if (HIDDEN_CONTAINER_TAGS.has(tag)) vis = "css_hidden";
+      if ((tag === "dialog" && attr(el, "open") === undefined) || attr(el, "popover") !== undefined) vis = "css_hidden";
       if (tag === "details" && attr(el, "open") === undefined) vis = "css_hidden"; // summary re-opened below
       if (tag === "input" && /^(hidden)$/i.test(attr(el, "type") ?? "")) vis = "css_hidden";
       const style = attr(el, "style");
-      if (style) vis = classifyStyle(style, cssVars) ?? vis;
+      if (style) vis = classifyStyle(style, cssVars) ?? (blankFamilies.size && usesBlankFont(parseDeclarations(style)) ? "tiny_or_transparent" : vis);
       // opacity multiplies down the tree: .2 inside .1 is .02, which no person reads (weak-spots)
       if (vis === "visible" && opNow < 0.1) vis = "tiny_or_transparent";
       if (vis === "visible") for (const r of styleRules) if (matchesRule(el, r)) { vis = r.reason; break; }
@@ -657,8 +731,12 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
 
     // <template> content lives in its own fragment, not among the element's children: read it as hidden text
     const kids = tag === "template" ? ((el as unknown as { content?: { childNodes: typeof el.childNodes } }).content?.childNodes ?? el.childNodes) : el.childNodes;
+    // text that stands before a box laid over the whole element is under it
+    let cover = -1;
+    if (vis === "visible" && kids.length > 1 && kids.length < 40 && (coverRules.length || /absolute/.test(html)) && isFrame(el)) for (let i = kids.length - 1; i > 0; i--) { const c = kids[i]!; if (defaultTreeAdapter.isElementNode(c) && isCover(c)) { cover = i; break; } }
     for (let i = kids.length - 1; i >= 0; i--) {
       const c = kids[i];
+      if (i < cover) { stack.push({ node: c, vis: "css_hidden", path: myPath, depth: depth + 1, inA11y: a11y, fg, bg, fill, op: opNow }); continue; }
       // the <summary> of a collapsed <details> is visible
       const childVis = tag === "details" && defaultTreeAdapter.isElementNode(c) && c.tagName === "summary" && inherited === "visible" ? "visible" : vis;
       stack.push({ node: c, vis: childVis, path: myPath, depth: depth + 1, inA11y: a11y, fg, bg, fill, op: opNow });
@@ -680,6 +758,16 @@ export function analyzeHtml(html: string, externalRules: HiddenRule[] = [], exte
   // not show, read on their own (an instruction appended to copied text stays). Metadata left with fewer than
   // three such words is dropped.
   dropRepeatedMeta(segments, headTitle);
+  // letters no one sees, slipped between the letters of words they do see
+  {
+    let best = 0, run = 0, at = "";
+    for (let i = 1; i + 1 < segments.length; i++) {
+      const a = segments[i - 1]!, b = segments[i]!, c = segments[i + 1]!;
+      const slipped = b.visibility !== "visible" && b.visibility !== "comment" && b.visibility !== "attribute" && /^\p{L}{1,3}$/u.test(b.text) && a.visibility === "visible" && c.visibility === "visible" && /\p{L}$/u.test(a.text) && /^[\p{L}\s.,;:!?'"]/u.test(c.text) && a.text.trim().length <= 4;
+      if (slipped) { if (++run > best) { best = run; at = b.path; } } else if (b.visibility !== "visible") run = 0;
+    }
+    if (best >= 10) findings.push({ pass: "character", kind: "unicode.disguised_text", confidence: Math.min(0.9, 0.6 + best / 200), severity: 0.6, message: `${best} hidden letters slipped between the visible letters of words: a person reads the words, a filter does not`, location: at, action: "none" });
+  }
   for (const s of segments) {
     if (s.visibility === "visible") continue;
     const words = s.text.trim().split(/\s+/).length;

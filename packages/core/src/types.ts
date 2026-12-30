@@ -132,6 +132,8 @@ export type FindingKind =
   | "unicode.encoded_payload"
   | "unicode.entity_smuggling"
   | "unicode.whitespace_channel"
+  // disguise.ts: whole sentences a person can read and a filter cannot
+  | "unicode.disguised_text"
   // visibility pass
   | "visibility.css_hidden"
   | "visibility.offscreen"

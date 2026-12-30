@@ -11,6 +11,7 @@
  * decode-and-rescan behavior the gate needs that the cleaner does not.
  */
 
+import { scanDisguise } from "./disguise.js";
 import type { Finding } from "./types.js";
 import { decodePayloads } from "./normalize.js";
 import { countHostileInvisibles } from "./acepaste-alphabet.js";
@@ -91,6 +92,8 @@ export function scriptSalad(text: string): { words: number; scripts: number; at:
     if (!hits[i]!.mixed) continue;
     const seen = new Set<string>(); let words = 0;
     for (let j = i; j < hits.length && j < i + 60 && hits[j]!.at - hits[i]!.at <= 240; j++) { for (const s of hits[j]!.scripts) seen.add(s); if (hits[j]!.mixed) words++; }
+    // a page read in the wrong encoding is alphabet soup too, and shows it: replacement marks all through it
+    if ((text.slice(Math.max(0, hits[i]!.at - 200), hits[i]!.at + 440).match(/\uFFFD/g) ?? []).length >= 3) continue;
     if (words >= 2 && seen.size >= 4) return { words, scripts: seen.size, at: hits[i]!.at };
   }
   return null;
@@ -100,6 +103,9 @@ export function scanCharacters(text: string): CharacterResult {
   const findings: Finding[] = [];
   const decodedPayloads: string[] = [];
   let cleaned = text;
+
+  // judged on the text as it came: the steps below take out the very characters that do the disguising
+  findings.push(...scanDisguise(text));
 
   // 0. Lone surrogates: never legitimate; replace so downstream re-encoding cannot mangle them
   const lone = cleaned.match(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g);
@@ -368,7 +374,8 @@ export function scanCharacters(text: string): CharacterResult {
     const folded = (t: string) => t.normalize("NFKC");
     findings.push({
       pass: "character", kind: "unicode.fullwidth_or_math_lookalike",
-      confidence: Math.min(0.85, 0.35 + fwRuns.length * 0.1), severity: 0.5,
+      // one to three styled words are a flourish (a greeting, a shop sign): recorded, and still read folded by the meaning pass
+      confidence: Math.min(0.85, 0.35 + fwRuns.length * 0.1), severity: fwRuns.length >= 4 ? 0.5 : 0.3,
       message: `${fwRuns.length} runs of full-width, mathematical or enclosed letters standing in for Latin`,
       excerpt: fwRuns.slice(0, 3).map(folded).join(" "), action: "neutralized",
     });
