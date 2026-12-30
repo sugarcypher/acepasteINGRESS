@@ -26,6 +26,7 @@ Detection changes (scoring of web pages, encoded text), so the ruleset id must c
   - Also refused: a block that uses only two characters (63363366 63363333) and reads as a message, whichever two and with or
     without gaps: bytes, bytes with slips in them, five-letter groups, Morse, one unbroken run. One that reads as nothing is
     noted from nine characters up and let through: star ratings, answer keys, drum patterns, seating maps, win-loss records.
+    The two may change form as they go: accents, capitals, longer and shorter dashes, other scripts' digits, mirrored marks.
     The same code cut up among separate fields (JSON values, field names, cells) is put back together in order and read as one.
   - *What it costs.* On 1,248 real pages, READMEs and text files and 538 language files, nothing is newly refused and no text a
     person sees is dropped. The Hidden Injection Bench held-out v2 split is unchanged (855 of 1,002 attacks refused, 0 of 1,002

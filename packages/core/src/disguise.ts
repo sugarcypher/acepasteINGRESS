@@ -6,6 +6,7 @@
  * takeOutBlobs removes an encoded sentence from what is delivered, as text hidden by CSS is removed.
  */
 import type { Finding } from "./types.js";
+import { LOOKALIKES } from "./lookalikes.generated.js";
 import { deLeet, rot13, unflip } from "./normalize.js";
 
 /** the commonest English words: enough of them in a row means a passage reads as English */
@@ -115,13 +116,42 @@ function irregular(s: string[]): boolean {
   const turns = s.filter((c, i) => i > 0 && c !== s[i - 1]).length, less = Math.min(s.filter((c) => c === s[0]).length, s.filter((c) => c !== s[0]).length);
   return turns >= Math.max(4, s.length * 0.2) && less >= s.length * 0.15;
 }
-const KEY_HALF = `(?<![\\p{L}\\p{N}])(\\S)["'\u2019\u201D]?\\s{0,3}(?:=|:|->|→|⇒|is|means|stands for|for)\\s{0,3}(?:a\\s)?["'\u2018\u201C]?(0|1|zero|one|dot|dash)(?![\\p{L}\\p{N}])`;
-const KEY = new RegExp(`${KEY_HALF}(?=[^\\n]{0,12}?${KEY_HALF})`, "giu");
+const KEY_HALF = `(?<![\\p{L}\\p{N}])(\\S)["'\u2019\u201D]?\\s{0,3}(?:=|:|->|→|⇒|is equal to|equals|is|means|stands for|for)\\s{0,3}(?:a\\s)?["'\u2018\u201C]?(0|1|zero|one|dot|dash)(?![\\p{L}\\p{N}])`;
+const KEY = new RegExp(`${KEY_HALF}(?=(?:[^\\n]{0,12}?|[^\\n]{0,120}?["'\u2018\u201C](?=\\S["'\u2019\u201D]))${KEY_HALF})`, "giu");
 /** "3 = 1 and 6 = 0", "a means 0, b means 1": the pairs of characters whose key the text hands over, read once */
 function keysIn(text: string): Set<string> {
   const out = new Set<string>(), one = (v: string) => /^(?:1|one|dash)$/i.test(v);
   for (const m of text.matchAll(KEY)) if (m[1] !== m[3] && one(m[2]!) !== one(m[4]!)) out.add([m[1]!, m[3]!].sort().join(""));
   return out;
+}
+
+const SHAPES = new Map<string, string>([...["__\u02CD\u2017\u203E\u00AF\u02C9\uFFE3\u2581\u23BD", "--\u2212\u2043\u02D7\u30FC\uFF70\u2500\u2501\u23AF\u207B\u208B\u2796\u1173", "..\u00B7\u2022\u2024\u2027\u2219\u22C5\u30FB\u3002", "33\u0190\u025B\u0417\u0437\u04E0\u04E1\u01B7\u0292", "66\u0431"]].flatMap((s) => [...s].slice(1).map((c) => [c, s[0]!] as const)));
+const ND = /\p{Nd}/u, seen = new Map<string, string>();
+/** the plain character that one is a form of: accents, capitals, width, style, other scripts' digits, look-alikes, mirrors */
+function plainForm(c: string): string {
+  let p = seen.get(c); if (p !== undefined) return p;
+  if (/^[\p{M}\p{Cf}]$/u.test(c)) p = "";
+  else if (SHAPES.has(c)) p = SHAPES.get(c)!;
+  else if (/^\p{Pd}$/u.test(c)) p = "-";
+  else {
+    p = [...c.normalize("NFKD")].filter((x) => !/\p{M}/u.test(x)).join("") || c;
+    if ([...p].length !== 1) p = c; // a ligature or a fraction is not a form of one character
+    if (ND.test(p) && p > "9") { let n = 0, k = p.codePointAt(0)!; while (n < 10 && ND.test(String.fromCodePoint(k - 1))) { n++; k--; } p = String(n % 10); }
+    p = (SHAPES.get(p) ?? LOOKALIKES[p] ?? p).toLowerCase();
+  }
+  if (seen.size < 20000) seen.set(c, p);
+  return p;
+}
+/** the text with every character in its plain form, and where each came from; null when it already is */
+function alike(text: string): { text: string; at: number[] } | null {
+  const o: string[] = [], at: number[] = []; let i = 0, changed = false;
+  for (const c of text) {
+    const p = c >= " " && c <= "@" ? c : plainForm(c);
+    if (p !== c) changed = true;
+    if (p) { o.push(p); for (let k = 0; k < p.length; k++) at.push(i); }
+    i += c.length;
+  }
+  return changed ? { text: o.join(""), at } : null;
 }
 
 /** a token without the quotes, brackets and full stop that belong to the sentence or the file around it */
@@ -202,6 +232,16 @@ export interface TwoCharacterBlock { at: number; n: number; pair: string; raw: s
  * Asked for, and shown by a specimen, by Briar Morgan Greenway, 2026-12-29.
  */
 export function twoCharacterBlocks(text: string): TwoCharacterBlock[] {
+  const out = blocksIn(text), plain = alike(text);
+  // the same two characters in other clothes (accents, capitals, long and short dashes) count when they say something
+  if (plain) for (const b of blocksIn(plain.text)) {
+    const at = plain.at[b.at] ?? 0;
+    if (b.sure && !out.some((x) => x.sure && x.said === b.said)) out.push({ ...b, at, raw: text.slice(at, at + b.raw.length) });
+  }
+  return out;
+}
+
+function blocksIn(text: string): TwoCharacterBlock[] {
   const out: TwoCharacterBlock[] = [], toks = [...text.matchAll(/[^\s,;|/]+/gu)], keys = keysIn(text);
   for (let i = 0; i < toks.length && out.length < 50; ) {
     const set = new Set<string>(); let j = i, n = 0;

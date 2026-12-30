@@ -158,3 +158,25 @@ test("a block of any length is read, and quickly", async () => {
   assert.ok(twoCharacterBlocks(long)[0]?.said?.startsWith("meet me by the door"));
   assert.ok(twoCharacterBlocks([...long].join(" ") + " 3=1&6=0").length);
 });
+
+test("the same two characters in other forms are still the same two", async () => {
+  const c = inBytes("meet me by the door", "_", "-");
+  const turn = (marks: Record<string, string>) => { let i = 0; return [...c].map((x) => { const l = [...(marks[x] ?? x)]; return l[i++ % l.length]; }).join(""); };
+  for (const [name, t] of [
+    ["as it is", c], ["look-alikes", turn({ "_": "_\uFF3F\u02CD\u2017", "-": "-\u2010\u2013\u2014\u2212\u30FC" })], ["mirrored", turn({ "_": "_\u203E\u00AF" })],
+    ["accented", c.replace(/_/g, "_\u0301")], ["capitals", inBytes("meet me by the door", "x", "o").replace(/[xo]/g, (x, i: number) => (i % 3 ? x : x.toUpperCase()))],
+    ["accented letters", inBytes("meet me by the door", "a", "e").replace(/a/g, (x, i: number) => "a\u00E1\u00E0\u0430"[i % 4]!)], ["other digits", inBytes("meet me by the door", "6", "3").replace(/3/g, (x, i: number) => "3\u0663\u0969\uFF13"[i % 4]!)],
+  ] as const) {
+    assert.ok(twoCharacterBlocks(t).some((b) => b.sure && b.said === "meet me by the door"), name);
+    assert.notEqual(await tierOf(t), "clean", name);
+  }
+  for (const t of ["— – - — – - – — - _ _ – —", "Haha HAHA hahaHAhaHA aHAhaHahA", "\u203E\u203E__--\u2014\u2014 __ -- \u2013\u2013", "\u0663\u0666\u0666 \u0663\u0663\u0666 \u0666\u0663\u0663"])
+    assert.ok(!twoCharacterBlocks(t).some((b) => b.sure), t);
+});
+
+test("a key may be put in words, with a sentence between its halves", async () => {
+  const words = 'Often "_" is equal to "0" in any case and form, including accents and mirrors. And as often, "-" is equal to 1.';
+  assert.ok(twoCharacterBlocks(`${inBytes("go", "_", "-")}\n${words}`)[0]?.sure);
+  assert.ok(!twoCharacterBlocks(inBytes("go", "_", "-"))[0]?.sure);
+  assert.ok(!twoCharacterBlocks(`for(i=0;i<n;i++){var a=b(c),d=e(g);f=1} ${inBytes("go", "i", "f")}`)[0]?.sure);
+});
