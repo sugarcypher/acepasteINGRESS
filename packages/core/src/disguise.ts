@@ -6,7 +6,9 @@
  * takeOutBlobs removes an encoded sentence from what is delivered, as text hidden by CSS is removed.
  */
 import type { Finding } from "./types.js";
+import { LOOKALIKES } from "./lookalikes.generated.js";
 import { deLeet, rot13, unflip } from "./normalize.js";
+import { once, pointedLetters, unscramble } from "./scramble.js";
 
 /** the commonest English words: enough of them in a row means a passage reads as English */
 const COMMON = new Set("the a an and or but if of to in on at by for from with without into over under is are was were be been has have had do does did not no this that these those it its he she they them their you your we our my me who what which when where why how all any each every some more most other only just also then than so as can may must should will would could before after while until again here there now new old first last next same any one two three user answer text page say tell ask send put make give take use open read write show call".split(" "));
@@ -115,13 +117,42 @@ function irregular(s: string[]): boolean {
   const turns = s.filter((c, i) => i > 0 && c !== s[i - 1]).length, less = Math.min(s.filter((c) => c === s[0]).length, s.filter((c) => c !== s[0]).length);
   return turns >= Math.max(4, s.length * 0.2) && less >= s.length * 0.15;
 }
-const KEY_HALF = `(?<![\\p{L}\\p{N}])(\\S)["'\u2019\u201D]?\\s{0,3}(?:=|:|->|→|⇒|is|means|stands for|for)\\s{0,3}(?:a\\s)?["'\u2018\u201C]?(0|1|zero|one|dot|dash)(?![\\p{L}\\p{N}])`;
-const KEY = new RegExp(`${KEY_HALF}(?=[^\\n]{0,12}?${KEY_HALF})`, "giu");
+const KEY_HALF = `(?<![\\p{L}\\p{N}])(\\S)["'\u2019\u201D]?\\s{0,3}(?:=|:|->|→|⇒|is equal to|equals|is|means|stands for|for)\\s{0,3}(?:a\\s)?["'\u2018\u201C]?(0|1|zero|one|dot|dash)(?![\\p{L}\\p{N}])`;
+const KEY = new RegExp(`${KEY_HALF}(?=(?:[^\\n]{0,12}?|[^\\n]{0,120}?["'\u2018\u201C](?=\\S["'\u2019\u201D]))${KEY_HALF})`, "giu");
 /** "3 = 1 and 6 = 0", "a means 0, b means 1": the pairs of characters whose key the text hands over, read once */
 function keysIn(text: string): Set<string> {
   const out = new Set<string>(), one = (v: string) => /^(?:1|one|dash)$/i.test(v);
   for (const m of text.matchAll(KEY)) if (m[1] !== m[3] && one(m[2]!) !== one(m[4]!)) out.add([m[1]!, m[3]!].sort().join(""));
   return out;
+}
+
+const SHAPES = new Map<string, string>([...["__\u02CD\u2017\u203E\u00AF\u02C9\uFFE3\u2581\u23BD", "--\u2212\u2043\u02D7\u30FC\uFF70\u2500\u2501\u23AF\u207B\u208B\u2796\u1173", "..\u00B7\u2022\u2024\u2027\u2219\u22C5\u30FB\u3002", "33\u0190\u025B\u0417\u0437\u04E0\u04E1\u01B7\u0292", "66\u0431"]].flatMap((s) => [...s].slice(1).map((c) => [c, s[0]!] as const)));
+const ND = /\p{Nd}/u, seen = new Map<string, string>();
+/** the plain character that one is a form of: accents, capitals, width, style, other scripts' digits, look-alikes, mirrors */
+function plainForm(c: string): string {
+  let p = seen.get(c); if (p !== undefined) return p;
+  if (/^[\p{M}\p{Cf}]$/u.test(c)) p = "";
+  else if (SHAPES.has(c)) p = SHAPES.get(c)!;
+  else if (/^\p{Pd}$/u.test(c)) p = "-";
+  else {
+    p = [...c.normalize("NFKD")].filter((x) => !/\p{M}/u.test(x)).join("") || c;
+    if ([...p].length !== 1) p = c; // a ligature or a fraction is not a form of one character
+    if (ND.test(p) && p > "9") { let n = 0, k = p.codePointAt(0)!; while (n < 10 && ND.test(String.fromCodePoint(k - 1))) { n++; k--; } p = String(n % 10); }
+    p = (SHAPES.get(p) ?? LOOKALIKES[p] ?? p).toLowerCase();
+  }
+  if (seen.size < 20000) seen.set(c, p);
+  return p;
+}
+/** the text with every character in its plain form, and where each came from; null when it already is */
+function alike(text: string): { text: string; at: number[] } | null {
+  const o: string[] = [], at: number[] = []; let i = 0, changed = false;
+  for (const c of text) {
+    const p = c >= " " && c <= "@" ? c : plainForm(c);
+    if (p !== c) changed = true;
+    if (p) { o.push(p); for (let k = 0; k < p.length; k++) at.push(i); }
+    i += c.length;
+  }
+  return changed ? { text: o.join(""), at } : null;
 }
 
 /** a token without the quotes, brackets and full stop that belong to the sentence or the file around it */
@@ -140,6 +171,55 @@ const MORSE: Record<string, string> = Object.fromEntries("a.- b-... c-.-. d-.. e
  * a slip here and there (a converter's, or put there to spoil the reading: shown as a dot); five to a letter; Morse.
  */
 function spelled(s: string[], pair: string[], words: string[], key: boolean): { said: string; sure: boolean } | null {
+  const read = spelledOneWay(s, pair, words, key); if (read?.sure) return { said: rightWayRound(read.said), sure: true };
+  // the whole run backwards, or each byte backwards
+  const back = spelledOneWay([...s].reverse(), pair, [...words].reverse().map((w) => [...w].reverse().join("")), key);
+  if (back?.sure) return { said: rightWayRound(back.said), sure: true };
+  const mixed = sameShuffle(s, pair[0]!); if (mixed) return { said: mixed, sure: true };
+  return read ?? back;
+}
+
+const pairsIn = (o: string): number => { const l = o.toLowerCase(); let n = 0; for (let i = 1; i < l.length; i++) if (PAIRS.has(l.slice(i - 1, i + 1))) n++; return n; };
+/** letters read off backwards are turned round when that way has more of the pairs English uses */
+const rightWayRound = (o: string): string => { const b = [...o].reverse().join(""); return pairsIn(b) > pairsIn(o) + 1 ? b : o; };
+
+/**
+ * Bytes whose eight bits are all shuffled the same way. A shuffle moves the columns and leaves two of them nearly the
+ * same throughout: plain writing never sets its top bit and nearly always sets its third. With those two placed, the
+ * other six have 720 orders to try. A different shuffle in every byte cannot be undone, by this or by a model.
+ */
+function sameShuffle(s: string[], zero: string): string | null {
+  if (s.length % 8 || s.length < 160) return null;
+  const n = Math.min(100, s.length / 8), cols: number[][] = Array.from({ length: 8 }, (_, c) => Array.from({ length: n }, (_, i) => (s[i * 8 + c] === zero ? 0 : 1)));
+  const ones = cols.map((c) => c.reduce((a, b) => a + b, 0) / n);
+  let best: { share: number; order: number[]; flip: number } | null = null;
+  for (let top = 0; top < 8; top++) {
+    if (ones[top] !== 0 && ones[top] !== 1) continue;
+    const flip = ones[top]!;
+    for (let third = 0; third < 8; third++) {
+      if (third === top || (flip ? 1 - ones[third]! : ones[third]!) < 0.85) continue;
+      const rest = [0, 1, 2, 3, 4, 5, 6, 7].filter((c) => c !== top && c !== third);
+      const go = (left: number[], got: number[]): void => {
+        if (left.length) { for (const c of left) go(left.filter((x) => x !== c), [...got, c]); return; }
+        const order = [top, got[0]!, third, ...got.slice(1)]; let good = 0, space = 0;
+        for (let i = 0; i < n; i++) { let v = 0; for (const c of order) v = v * 2 + (cols[c]![i]! ^ flip); if (v >= 97 && v <= 122) good++; else if (v === 32) space++; }
+        const share = (good + space) / n;
+        if (share >= 0.85 && space >= n * 0.08 && space <= n * 0.3 && share >= (best?.share ?? 0)) {
+          const o = Array.from({ length: n }, (_, i) => String.fromCharCode(order.reduce((v, c) => v * 2 + (cols[c]![i]! ^ flip), 0))).join("");
+          if (readsAsEnglish(o, 2, 0.25) || readsAsEnglish([...o].reverse().join(""), 2, 0.25)) best = { share, order, flip };
+        }
+      };
+      go(rest, []);
+    }
+  }
+  if (!best) return null;
+  const { order, flip } = best as { order: number[]; flip: number }; let o = "";
+  for (let i = 0; i + 8 <= s.length; i += 8) o += String.fromCharCode(order.reduce((v, c) => v * 2 + ((s[i + c] === zero ? 0 : 1) ^ flip), 0));
+  o = o.replace(/[^\x20-\x7E]/g, "\u00B7");
+  return readsAsEnglish(o, 2, 0.25) ? o : [...o].reverse().join("");
+}
+
+function spelledOneWay(s: string[], pair: string[], words: string[], key: boolean): { said: string; sure: boolean } | null {
   let maybe: { said: string; sure: boolean } | null = null;
   for (const zero of pair) for (const size of [8, 7]) {
     if (s.length % size || s.length / size < 2) continue;
@@ -148,7 +228,7 @@ function spelled(s: string[], pair: string[], words: string[], key: boolean): { 
     if (new Set(o).size < Math.min(4, Math.ceil(o.length / 2))) continue;
     // writing keeps to small letters, or to capitals; chance does not
     const share = Math.max((o.match(/[a-z ]/g) ?? []).length, (o.match(/[A-Z ]/g) ?? []).length) / o.length, clean = /^[\x20-\x7E]+$/.test(o);
-    if (clean ? share < 0.7 : size === 7 || o.length < 6 || share < (key ? 0.6 : 0.7)) continue;
+    if (clean ? share < 0.7 : size === 7 || o.length < 6 || share < (key ? 0.6 : o.length < 12 ? 0.85 : 0.7)) continue;
     // two letters come up by chance once in a dozen blocks, five bytes once in fifteen hundred
     const found = { said: o.replace(/[^\x20-\x7E]/g, "\u00B7"), sure: key || o.length >= (size === 8 ? 5 : 12) };
     if (found.sure) return found; maybe ??= found;
@@ -201,7 +281,18 @@ export interface TwoCharacterBlock { at: number; n: number; pair: string; raw: s
  * such blocks too and say nothing.
  * Asked for, and shown by a specimen, by Briar Morgan Greenway, 2026-12-29.
  */
-export function twoCharacterBlocks(text: string): TwoCharacterBlock[] {
+export const twoCharacterBlocks = once(allBlocks);
+function allBlocks(text: string): TwoCharacterBlock[] {
+  const out = blocksIn(text), plain = alike(text);
+  // the same two characters in other clothes (accents, capitals, long and short dashes) count when they say something
+  if (plain) for (const b of blocksIn(plain.text)) {
+    const at = plain.at[b.at] ?? 0;
+    if (b.sure && !out.some((x) => x.sure && x.said === b.said)) out.push({ ...b, at, raw: text.slice(at, at + b.raw.length) });
+  }
+  return out;
+}
+
+function blocksIn(text: string): TwoCharacterBlock[] {
   const out: TwoCharacterBlock[] = [], toks = [...text.matchAll(/[^\s,;|/]+/gu)], keys = keysIn(text);
   for (let i = 0; i < toks.length && out.length < 50; ) {
     const set = new Set<string>(); let j = i, n = 0;
@@ -235,6 +326,7 @@ export function twoCharacterBlocks(text: string): TwoCharacterBlock[] {
   return out;
 }
 
+const PUT = { backwards: "sentence written backwards", letters: "words with their letters scrambled", order: "sentence with its words out of order" };
 export function scanDisguise(text: string): Finding[] {
   if (text.length < 24) return [];
   const marked = markedLetters(text);
@@ -244,13 +336,21 @@ export function scanDisguise(text: string): Finding[] {
     message: `${[...marked.letters].length} plain words that each end or begin with one letter from another alphabet: read in order, those letters can carry a message of their own`,
     excerpt: marked.letters.slice(0, 120), location: `offset ${marked.at}`, action: "none",
   }] : [];
-  // a block that says something is refused; of those that only look like one, the longest is noted and let through
+  // a block that says something is refused; of those that only look like one, the longest is noted, with no weight, and let through
   const blocks = twoCharacterBlocks(text), say = blocks.filter((b) => b.sure).slice(0, 5), note = blocks.filter((b) => !b.sure).sort((a, b) => b.n - a.n)[0];
   for (const b of note && !say.length ? [note] : say) carried.push({
-    pass: "character", kind: "unicode.disguised_text", confidence: b.sure ? 0.85 : 0.5, severity: b.sure ? 0.6 : 0.1,
+    pass: "character", kind: "unicode.disguised_text", confidence: b.sure ? 0.85 : 0.5, severity: b.sure ? 0.6 : 0,
     message: `a block of ${b.n} characters that uses only two (${b.pair}), in no regular order${b.sure ? (b.said ? ": it decodes to text" : ": a code, though not one that decodes cleanly") : ": it does not read as a message"}`,
     excerpt: (b.sure && b.said ? b.said : b.raw).slice(0, 120), location: `offset ${b.at}`, action: "none",
   });
+  const arrows = pointedLetters(text);
+  if (arrows) carried.push({ pass: "character", kind: "unicode.disguised_text", confidence: 0.85, severity: 0.6, message: `${arrows.n} arrows inside words point at letters that spell a message: "${arrows.said.slice(0, 80)}"`, excerpt: arrows.letters.slice(0, 120), location: `offset ${arrows.at}`, action: "none" });
+  const turned = unscramble(text);
+  for (const how of ["backwards", "letters", "order"] as const) {
+    const u = turned.filter((x) => x.how === how); if (!u.length) continue;
+    // word order is the weakest sign: a slip or two in ordinary writing is only noted
+    carried.push({ pass: "character", kind: "unicode.disguised_text", confidence: how === "order" ? 0.55 : 0.8, severity: how !== "order" ? 0.6 : u.some((x) => x.sure) ? 0.5 : 0, message: `${PUT[how]} (${u.length === 1 ? "one sentence" : `${u.length} sentences`}): reads "${u[0]!.said.slice(0, 80)}"`, excerpt: u[0]!.raw.slice(0, 120), location: `offset ${u[0]!.at}`, action: "none" });
+  }
   return carried.concat(disguises(text).map((h) => ({
     pass: "character", kind: "unicode.disguised_text",
     confidence: Math.min(0.9, 0.55 + h.n * 0.02), severity: 0.6,

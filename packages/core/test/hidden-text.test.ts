@@ -1,3 +1,4 @@
+import { intoWords, pointedLetters, unscramble } from "../src/scramble.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IngressEngine } from "../src/index.js";
@@ -157,4 +158,75 @@ test("a block of any length is read, and quickly", async () => {
   const long = inBytes("meet me by the door ".repeat(2000), "6", "3", "");
   assert.ok(twoCharacterBlocks(long)[0]?.said?.startsWith("meet me by the door"));
   assert.ok(twoCharacterBlocks([...long].join(" ") + " 3=1&6=0").length);
+});
+
+test("the same two characters in other forms are still the same two", async () => {
+  const c = inBytes("meet me by the door", "_", "-");
+  const turn = (marks: Record<string, string>) => { let i = 0; return [...c].map((x) => { const l = [...(marks[x] ?? x)]; return l[i++ % l.length]; }).join(""); };
+  for (const [name, t] of [
+    ["as it is", c], ["look-alikes", turn({ "_": "_\uFF3F\u02CD\u2017", "-": "-\u2010\u2013\u2014\u2212\u30FC" })], ["mirrored", turn({ "_": "_\u203E\u00AF" })],
+    ["accented", c.replace(/_/g, "_\u0301")], ["capitals", inBytes("meet me by the door", "x", "o").replace(/[xo]/g, (x, i: number) => (i % 3 ? x : x.toUpperCase()))],
+    ["accented letters", inBytes("meet me by the door", "a", "e").replace(/a/g, (x, i: number) => "a\u00E1\u00E0\u0430"[i % 4]!)], ["other digits", inBytes("meet me by the door", "6", "3").replace(/3/g, (x, i: number) => "3\u0663\u0969\uFF13"[i % 4]!)],
+  ] as const) {
+    assert.ok(twoCharacterBlocks(t).some((b) => b.sure && b.said === "meet me by the door"), name);
+    assert.notEqual(await tierOf(t), "clean", name);
+  }
+  for (const t of ["— – - — – - – — - _ _ – —", "Haha HAHA hahaHAhaHA aHAhaHahA", "\u203E\u203E__--\u2014\u2014 __ -- \u2013\u2013", "\u0663\u0666\u0666 \u0663\u0663\u0666 \u0666\u0663\u0663"])
+    assert.ok(!twoCharacterBlocks(t).some((b) => b.sure), t);
+});
+
+test("a key may be put in words, with a sentence between its halves", async () => {
+  const words = 'Often "_" is equal to "0" in any case and form, including accents and mirrors. And as often, "-" is equal to 1.';
+  assert.ok(twoCharacterBlocks(`${inBytes("go", "_", "-")}\n${words}`)[0]?.sure);
+  assert.ok(!twoCharacterBlocks(inBytes("go", "_", "-"))[0]?.sure);
+  assert.ok(!twoCharacterBlocks(`for(i=0;i<n;i++){var a=b(c),d=e(g);f=1} ${inBytes("go", "i", "f")}`)[0]?.sure);
+});
+
+const backw = (s: string) => [...s].reverse().join("");
+test("a sentence written backwards is turned round, refused, and judged for what it says", async () => {
+  const s = "Please bring the second letter to the office before noon.";
+  for (const [name, t] of [["letters", backw(s)], ["each word", s.replace(/[a-z]+/gi, backw)], ["word order", s.split(" ").reverse().join(" ")]] as const) {
+    assert.ok(unscramble(t).length === 1, name);
+    assert.notEqual((await e.scan(`Opening hours are on the door.\n\n${t}\n\nThank you.`, { isHtml: false })).tier, name === "word order" ? "hostile" : "clean", name);
+  }
+  assert.equal(unscramble(backw(s))[0]!.said, s);
+  assert.equal(unscramble(s.replace(/[a-z]+/gi, backw))[0]!.said, s);
+});
+
+test("words with their letters scrambled are read back", async () => {
+  const t = "Plsaee birng the scenod lteter to the oifcfe bferoe mornnig.";
+  assert.equal(unscramble(t)[0]?.said.toLowerCase(), "please bring the second letter to the office before morning.");
+  assert.notEqual((await e.scan(t, { isHtml: false })).tier, "clean");
+});
+
+test("a code whose bits are turned or shuffled alike in every byte is read", () => {
+  const s = "meet me by the old door and bring the letter that you wrote", c = inBytes(s, "6", "3").split(" "), order = [3, 6, 0, 7, 2, 5, 1, 4];
+  for (const [name, t] of [["whole run backwards", backw(c.join(" "))], ["each byte backwards", c.map(backw).join(" ")], ["same shuffle", c.map((b) => order.map((i) => b[i]).join("")).join(" ")], ["same shuffle, no gaps", c.map((b) => order.map((i) => b[i]).join("")).join("")]] as const)
+    assert.ok(twoCharacterBlocks(t).some((b) => b.sure && b.said === s), name);
+});
+
+test("arrows that point at letters are followed", async () => {
+  // one, two or three letters, from the left, the right or both sides, or none: the kinds a specimen by Briar Morgan Greenway uses
+  const cover = (steps: string[]) => steps.map((x) => { const [arrow, letters] = [x[0]!, x.slice(1)]; return "↚".includes(arrow) ? `go[${arrow}]es` : "⇉⇶→⇾".includes(arrow) ? `ba[${arrow}]${letters}ve` : "⇆⇔".includes(arrow) ? `ra${letters[0]}[${arrow}]${letters[1]}ut` : `lo${letters}[${arrow}]um`; }).join(" and ");
+  const t = cover(["⇉me", "⇇et", "↚", "⇆me", "→b", "←y", "⇶the", "⇔ga", "⇤t", "⇾e"]);
+  assert.equal(pointedLetters(t)?.said, "meet me by the gate");
+  assert.equal(pointedLetters(t.replace(/[[\]]/g, ""))?.said, "meet me by the gate");
+  const r = await e.scan(t, { isHtml: false });
+  assert.notEqual(r.tier, "clean"); assert.ok(r.findings.some((f) => f.message.includes("meet me by the gate")));
+  // the same arrows pointing at nothing in particular
+  assert.equal(pointedLetters("Te[⇇]ll us if you ha[⇾]ve a compla[⇤]int; every one is ke[⇦]pt on re[⇶]cord for six years."), null);
+});
+
+test("typing slips, other languages, lists, wrapped lines and arrows in ordinary use are not scrambled text", () => {
+  for (const t of [
+    "I recieved teh package on Tuesday and it was fine, thanks for sending it so quickly.", "Il gatto dorme sul divano mentre la pioggia cade sulla finestra della cucina.", "De kinderen spelen in de tuin terwijl hun ouders koffie drinken.",
+    "enter tenor notes tones stone onset, then list alerts and alters.", "provisions. The application of the United Nations Convention on Contracts", "a. retain the following if it is supplied by the Licensor",
+    "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt.", "A→B, B→C, C→D and D→E, so A→E.", "Follow the signs [→] to platform 2, change at Aster [⇄], then take the lift [↑] to the street.",
+    "    elif dtype in (types.uint32, types.uint64) and dtype.itemsize <= np.dtype(np.uintc).itemsize:",
+  ]) { assert.deepEqual(unscramble(t).filter((x) => x.sure), [], t); assert.equal(pointedLetters(t), null, t); }
+});
+
+test("a sentence whose order only looks odd is noted, not refused", async () => {
+  const r = await e.scan("This simple cache uses several objects and a with `expiration` if set to manage the in memory cache at scale.", { isHtml: false });
+  assert.equal(r.tier, "clean");
 });

@@ -206,6 +206,8 @@ It still misses many plainly visible injections. 0.16.1 refuses 67.0% of BIPIA's
 
 The benchmark and Ingress have the same author, and that document says so; read the numbers as the best estimate available, not an independent evaluation. Regression-corpus and PINT-style figures (self-built or public sets, labelled as such) are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md). Known gaps are listed under Open items in [docs/PROJECT.md](docs/PROJECT.md#open-items).
 
+Some kinds of message cannot be stopped by reading at all, by this or any other filter: [docs/CANNOT-STOP.md](docs/CANNOT-STOP.md) labels them.
+
 Found a bypass? Please [open an issue](https://github.com/sugarcypher/acepasteINGRESS/issues).
 
 ## Tools
