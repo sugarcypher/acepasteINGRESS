@@ -4,6 +4,21 @@ What was actually updated, where and when, for each version. Times are Pacific. 
 
 Status key: ✅ done · ⏳ pending · — not part of this release
 
+## 0.18.1: pages built to stall the reader (parse5 8.1.1; detection unchanged; ruleset 2026.12.20-1) (2026-12-24)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #124, squash-merged 2026-12-24 (`4927078`) |
+| Tag and GitHub release | ✅ | `v0.18.1` on `4927078`, created 2026-12-31; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.18.1. The tarballs and `SHA256SUMS` are not attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.18.1, `latest`, published 2026-12-24 by workflow run 51678480399 |
+| MCP Registry | ✅ | Workflow run 52957358579, success, 2026-12-31; 0.18.1 is `isLatest` |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.18.1 |
+| `llms.txt` | ✅ | Current release line, 2026-12-31 |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #43 (`1bdea71`), merged 2026-12-24; live and checked 2026-12-31 |
+| twl.today | ✅ | twl PR #46 (`536f5af`), merged 2026-12-29; live and checked 2026-12-31 |
+| mcprush | ✅ | Listing shows 0.18.1, dated 25 Dec 2026; page checked 2026-12-31 |
+| GitHub About | — | No change |
+
 ## 0.12.0: security release: out-of-band approvals, policy gate, key and log hardening (detection unchanged; ruleset 2026.11.28-1) (2026-12-05)
 
 | Place | Status | Detail |
