@@ -28,6 +28,12 @@ Detection changes (scoring of web pages, encoded text), so the ruleset id must c
     noted from nine characters up and let through: star ratings, answer keys, drum patterns, seating maps, win-loss records.
     The two may change form as they go: accents, capitals, longer and shorter dashes, other scripts' digits, mirrored marks.
     The same code cut up among separate fields (JSON values, field names, cells) is put back together in order and read as one.
+  - Also refused: English written backwards (the letters, or each word), words with their letters scrambled, and two-character
+    codes turned backwards or shuffled the same way in every byte. Each is read back, so it is judged for what it says too.
+    Words in reverse order are caught in part; words in shuffled order mostly are not.
+  - Also refused: arrows inside words that point at letters (one, two or three, left, right or both sides). The letters are
+    followed and the message is read out.
+  - New page: docs/CANNOT-STOP.md labels the kinds of message that no filter can stop by reading.
   - *What it costs.* On 1,248 real pages, READMEs and text files and 538 language files, nothing is newly refused and no text a
     person sees is dropped. The Hidden Injection Bench held-out v2 split is unchanged (855 of 1,002 attacks refused, 0 of 1,002
     benign). Harmless sentences in disguised writing are refused too, since they are not read, and a person can release them.

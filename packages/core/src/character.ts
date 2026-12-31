@@ -12,6 +12,7 @@
  */
 
 import { scanDisguise, twoCharacterBlocks } from "./disguise.js";
+import { pointedLetters, unscramble } from "./scramble.js";
 import type { Finding } from "./types.js";
 import { decodePayloads } from "./normalize.js";
 import { countHostileInvisibles } from "./acepaste-alphabet.js";
@@ -107,6 +108,8 @@ export function scanCharacters(text: string): CharacterResult {
   // judged on the text as it came: the steps below take out the very characters that do the disguising
   findings.push(...scanDisguise(text));
   for (const b of twoCharacterBlocks(text)) if (b.sure && b.said) decodedPayloads.push(b.said);
+  for (const u of unscramble(text)) if (u.sure) decodedPayloads.push(u.said);
+  const arrows = pointedLetters(text); if (arrows) decodedPayloads.push(arrows.said);
 
   // 0. Lone surrogates: never legitimate; replace so downstream re-encoding cannot mangle them
   const lone = cleaned.match(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g);
