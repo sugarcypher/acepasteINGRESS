@@ -1,0 +1,10 @@
+{
+  "name": "ingress-drawerrr-challenge",
+  "private": true,
+  "type": "module",
+  "description": "Drawerrr prompt-injection challenge adapters for AcePaste Ingress (runs locally, no network).",
+  "dependencies": {
+    "@acepaste/ingress": "0.18.1"
+  },
+  "license": "FSL-1.1-ALv2"
+}
