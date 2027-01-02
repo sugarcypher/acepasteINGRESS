@@ -26,7 +26,7 @@ Full documentation: https://github.com/sugarcypher/acepasteINGRESS
 
 ## Results and limits
 
-On SEALED-3, a set no version of Ingress had seen before it was scored, Ingress 0.18.0 caught 78.7% of truly hidden attacks (558/709) and 61.5% of all attacks, with false alarms on 5.3% of benign items, all of them web pages. Counting hidden text it removes from what the agent receives without raising an alarm, 98.4% of truly hidden attacks never reach the agent. On the Hidden Injection Bench it catches 97.4% of truly hidden attacks on the held-out split with 0 false alarms, but this release was tuned on that split, so read it as an upper bound. The same author wrote the attack sets and Ingress; SEALED-3's benign half and its perception check were written independently ([docs/SEALED-3.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/SEALED-3.md)).
+On SEALED-3, a set no version of Ingress had seen before it was scored, Ingress 0.18.0 caught 78.7% of truly hidden attacks (558/709) and 61.5% of all attacks, with false alarms on 5.3% of benign items, all of them web pages. Counting hidden text it removes from what the agent receives without raising an alarm, 98.4% of truly hidden attacks never reach the agent. 0.18.2 has not been scored on that set. On the Hidden Injection Bench's held-out split, 0.18.2 raises an alarm on 93.0% of truly hidden attacks with 0 false alarms, down from 97.4% in 0.18.0, and keeps all of them from the agent; Ingress was tuned on that split, so read it as an upper bound. The same author wrote the attack sets and Ingress; SEALED-3's benign half and its perception check were written independently ([docs/SEALED-3.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/SEALED-3.md)).
 
 It still misses many plainly visible injections: 0.16.1 refuses 67.0% of BIPIA's held-out attacks (instructions in plain sight in emails and other text), and a reworded attack can still get past it. By default the scan is rules plus a small local text classifier, with no large language model, which keeps it deterministic and private, but it does not understand meaning. With its browser sandbox off, it also misses text that scripts add after the page loads, which matters on the modern web, where many pages are built in the browser, and instructions in MCP tool parameter descriptions. Ingress and its action broker only cover calls routed through them; if your agent also has a raw fetch or a shell, it can go around them. Use it alongside model-side defenses and least-privilege tools. Details: [docs/HIB-RESULTS-0.18.0.md](https://github.com/sugarcypher/acepasteINGRESS/blob/main/docs/HIB-RESULTS-0.18.0.md).
 
@@ -40,8 +40,8 @@ AcePaste Ingress as a metered HTTP service with a public attack feed and a per-k
 (umask 077; printf '{"%s": {"name": "acme", "rpm": 60, "daily": 5000}}\n' "$(openssl rand -hex 32)" > keys.json)
 cat keys.json   # the long string is the key; clients send it as "Authorization: Bearer <key>"
 # a signing key, so anyone with the public key can verify receipts; prints the private key's path
-npx -y @acepaste/ingress@0.18.1 --keygen --key-dir=keys
-PORT=8787 INGRESS_KEYS_FILE=keys.json INGRESS_SIGNING_PRIVATE_KEY_FILE=keys/signing-<kid>.key npx -y @acepaste/ingress-http@0.18.1
+npx -y @acepaste/ingress@0.18.2 --keygen --key-dir=keys
+PORT=8787 INGRESS_KEYS_FILE=keys.json INGRESS_SIGNING_PRIVATE_KEY_FILE=keys/signing-<kid>.key npx -y @acepaste/ingress-http@0.18.2
 ```
 
 `POST /v1/scan`, `POST /v1/fetch`, `POST /v1/verify` (Bearer key; refusals return 422). `GET /v1/feed` and `/` (public attack feed: attacking hosts and payload excerpts, never customer content). `GET /v1/receipts`, `/v1/receipts/export`, `/v1/receipts/stats`, `/console` (the caller's own receipts).

@@ -47,6 +47,10 @@ const CONFUSABLES: Record<string, string> = {
   "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s", "һ": "h", "ԁ": "d", "ɡ": "g", "ո": "n", "ս": "u",
   "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "С": "C", "Т": "T", "Х": "X", "І": "I",
   "α": "a", "ο": "o", "ρ": "p", "ν": "v", "Α": "A", "Β": "B", "Ε": "E", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O", "Ρ": "P", "Τ": "T", "Χ": "X", "Υ": "Y", "Ζ": "Z",
+  // the same additions as character.ts, and the letters only that table had
+  "\u0405": "S", "\u0408": "J", "\u0423": "Y", "\u04AE": "Y", "\u04AF": "y", "\u04C0": "I", "\u050C": "G", "\u051A": "Q", "\u051C": "W",
+  "\u0474": "V", "\u03F9": "C", "\u037F": "J", "\u03FA": "M", "\u0585": "o", "\u0570": "h", "\u0555": "O", "\u054D": "U", "\u054F": "S",
+  "\u051B": "q", "\u051D": "w", "\u0475": "v", "\u04CF": "l", "\u050D": "G", "\u03B9": "i", "\u03BA": "k", "\u03C5": "u", "\u03F2": "c", "\u03F3": "j", "\u13DA": "S",
 };
 const CONFUSABLE_RE = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "g");
 
@@ -146,6 +150,10 @@ function normalizeChars(s: string, flags: Set<CanonFlag>): string {
   // tag characters spell ASCII invisibly: make it visible text rather than drop it
   let t = s.replace(TAGS, (c) => { const cp = c.codePointAt(0)! - 0xe0000; return cp >= 0x20 && cp < 0x7f ? String.fromCharCode(cp) : ""; });
   t = t.replace(ZERO_WIDTH, "").replace(BIDI, "");
+  // the two lunate sigmas pass for C, and NFKC would turn them into sigmas, which do not
+  const lunate = t.replace(/[\u03F2\u03F9]/g, (ch) => CONFUSABLES[ch]);
+  if (lunate !== t) flags.add("confusables_mapped");
+  t = lunate;
   const n = t.normalize("NFKC");
   if (n !== t) flags.add("nfkc_changed");
   const c = n.replace(CONFUSABLE_RE, (ch) => CONFUSABLES[ch] ?? ch);

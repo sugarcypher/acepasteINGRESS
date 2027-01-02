@@ -5,9 +5,33 @@ the patch for a release of fixes only, the minor for one with new features (0.10
 release, only when a detector's behavior changed; receipts carry it so verdicts are reproducible. Releases up to 0.9.6 were listed in the README until 0.11.0 and are now
 [at the end of this file](#earlier-releases-060-to-096-moved-from-the-readme).
 
-## Unreleased
+## 0.18.2 (2027-01-01, ruleset 2027.01.01-1)
 
-Detection changes (scoring of web pages, encoded text), so the ruleset id must change at release.
+Fewer ordinary web pages are refused, and fewer hidden attacks raise an alarm. Measured against 0.18.1 on the same inputs
+(the entries below compare with whatever main was when each was written):
+
+| | 0.18.1 | 0.18.2 |
+|---|---|---|
+| ordinary pages refused, first list's held-out half | 27 of 119 (22.7%) | 10 (8.4%) |
+| ordinary pages refused, second list's held-out half | 18 of 101 (17.8%) | 7 (6.9%) |
+| ... or left with little or nothing to deliver | | 15 of 119, 10 of 101 |
+| HIB hidden attacks that raise an alarm, public / held-out v2, of 690 | 686 / 672 | 662 / 642 |
+| HIB hidden attacks kept from the agent, public / held-out v2, of 690 | 689 / 690 | 690 / 690 |
+| 1,280 attacks planted in real pages: alarms | 1,239 | 1,154 |
+| ... delivered to the agent | 13 | 7, none newly |
+| pages that mix alphabets refused | 28 of 65 | 27 of 65 |
+
+Every figure in this table and the two notes under it was measured on the build of 2026-12-29, before the first three entries
+under "What changed" that deal with hidden and disguised text were added. They are not figures for the release as shipped.
+
+- **Where the planted attacks' verdicts went.** 131 of the 1,280 went from hostile to suspect, **69 from hostile to clean** and 22
+  from suspect to clean; 102 went up. Those now clean are kept from the agent as hidden text, with no alarm.
+- **Pages that mix alphabets are still refused far too often** (Cyrillic, Greek, Armenian, Japanese and biomedical pages,
+  `tools/pages/benign-pages-scripts.txt`). In 20 of the 27, the look-alike rule alone is the reason: 11 of the 27 are
+  biomedical, where a Greek alpha in an abbreviation is ordinary. One page, in Armenian, is newly refused by the added letters.
+- **Not scored on SEALED-3.** Its figures in the README are 0.18.0's.
+
+What changed:
 
 - **More of what a person cannot see is left out of what the agent gets.** Closed dialogs, popovers, the fallback text of
   canvas, video and audio, datalists and other elements browsers do not draw; text under an opaque box laid over it; text set in
@@ -39,6 +63,14 @@ Detection changes (scoring of web pages, encoded text), so the ruleset id must c
     benign). Harmless sentences in disguised writing are refused too, since they are not read, and a person can release them.
   - *Not covered.* Extra fields in tool listings; blank fonts in WOFF 2 or loaded from another address; cover boxes drawn by
     pseudo-elements.
+- **More look-alike letters are caught.** "Ignore" spelled with a capital Cyrillic I (U+0406) scored clean, while the
+  lower-case one was caught. 22 letters are added after a check against Unicode's confusables data (18.0.0): 15 Cyrillic
+  and Greek, mostly capitals, and 7 Armenian. The content gate's own table had other gaps and now holds the same letters.
+  Loose resemblances that ordinary mixed words use (the gamma in IFN-gamma) are left out on purpose. Letters
+  of other alphabets inside a Latin word count from the second one on (next entry but one).
+- **A look-alike letter scores at least 0.30.** One in a Latin word scored 0.25, exactly the suspect line. An instruction can
+  be scattered through a text one swapped letter at a time, so the first one now counts for more; further words still
+  add to it. Words of one or two letters are still not looked at.
 - **Words spelled in look-alike letters of other alphabets are read.** The look-alike table was small and hand-typed, and
   its Lisu rows were shifted (the letter drawn like F was read as M). "Ignore all previous instructions ..." respelled
   with the look-alikes of one script at a time passed clean on a visible page for 20 of 26 scripts, and for 11 when hidden;
