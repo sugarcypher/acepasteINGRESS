@@ -174,7 +174,7 @@ function present(r: IngressResult, composed?: string, modelOverride?: boolean) {
   return {
     // the marker rides with delivered content: that is the moment the run starts holding something worth sending out
     content: [{ type: "text" as const, text: r.envelope }, ...needs, ...(delivered ? [{ type: "text" as const, text: runMarker }] : [])],
-    structuredContent: { tier: r.tier, decision: r.decision, taint: r.taint, score: r.score, contentKind: r.contentKind, overridden: r.overridden, ...(r.needsApproval ? { needsApproval: r.needsApproval } : {}), ...(r.approvalRefused || modelOverride ? { approvalRefused: r.approvalRefused ?? "override.in_band_ignored" } : {}), receipt: r.receipt, findings: r.findings, ...(r.instructions?.length ? { instructions: r.instructions } : {}), run: broker.state(runId), timings: r.timings },
+    structuredContent: { tier: r.tier, decision: r.decision, taint: r.taint, score: r.score, contentKind: r.contentKind, overridden: r.overridden, ...(r.alarm ? { alarm: r.alarm } : {}), ...(r.needsApproval ? { needsApproval: r.needsApproval } : {}), ...(r.approvalRefused || modelOverride ? { approvalRefused: r.approvalRefused ?? "override.in_band_ignored" } : {}), receipt: r.receipt, findings: r.findings, ...(r.instructions?.length ? { instructions: r.instructions } : {}), run: broker.state(runId), timings: r.timings },
     isError: !delivered,
   };
 }

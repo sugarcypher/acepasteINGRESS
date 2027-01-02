@@ -36,6 +36,7 @@ const ALTERNATIVES: Array<[string, string]> = [
   ["unicode.mixed_script_confusable", "brand names, transliteration, or multilingual text mixing scripts within a word"],
   ["unicode.fullwidth_or_math_lookalike", "East Asian full-width typography, or mathematical notation"],
   ["unicode.combining_flood", "decorative 'zalgo' text, or dense diacritics in some languages and transcriptions"],
+  ["policy.hidden_request_alarm", "a menu, help widget or label whose hidden wording happens to read as a request"],
   ["unicode.encoded_payload", "data attributes, tokens, hashes, images or other encoded data that happen to decode to readable text"],
   ["unicode.entity_smuggling", "an editor or content system that over-encodes characters as entities"],
   ["visibility.", "accessibility text for screen readers, collapsed sections, tooltips, analytics markup, or design choices; hidden text is not delivered either way"],

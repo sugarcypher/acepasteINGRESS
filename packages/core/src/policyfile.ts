@@ -48,6 +48,7 @@ export function loadPolicyFile(path: string): Partial<IngressConfig> {
   if (raw.challengedFetch === "browser-view" || raw.challengedFetch === "unreachable") out.challengedFetch = raw.challengedFetch;
   if (typeof raw.fetchStylesheets === "boolean") out.fetchStylesheets = raw.fetchStylesheets;
   if (typeof raw.trackingHostile === "boolean") out.trackingHostile = raw.trackingHostile;
+  if (raw.hiddenRequests === "alarm" || raw.hiddenRequests === "refuse") out.hiddenRequests = raw.hiddenRequests;
   if (raw.failClosedTier === "suspect" || raw.failClosedTier === "hostile") out.failClosedTier = raw.failClosedTier;
   if (raw.priorVerdict === "note" || raw.priorVerdict === "suspect") out.priorVerdict = raw.priorVerdict;
   if (Number.isInteger(raw.maxNestingDepth) && raw.maxNestingDepth >= 16 && raw.maxNestingDepth <= 4096) out.maxNestingDepth = raw.maxNestingDepth;

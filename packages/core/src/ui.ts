@@ -57,6 +57,7 @@ export interface UiHandle { url: string; port: number; token: string; server: Se
  */
 export const UI_SETTINGS: ReadonlyArray<{ key: string; label: string; help: string; values: readonly (string | boolean)[]; strict: string | boolean; def: string | boolean }> = [
   { key: "trackingHostile", label: "Tracking pixels are hostile", help: "An image that reports the visit to a known advertising or analytics host refuses the page on its own. Off: it counts at 0.2 and adds to other findings.", values: [false, true], strict: true, def: false },
+  { key: "hiddenRequests", label: "A faint hidden request", help: "Text a person does not see that faintly reads as a request to an AI. Alarm: it is left out, the page is delivered and you are told. Refuse: the whole page is held.", values: ["alarm", "refuse"], strict: "refuse", def: "alarm" },
   { key: "priorVerdict", label: "A host refused before is suspect", help: "A page from a host that was refused before starts as suspect. Off: the earlier verdict is only noted.", values: ["note", "suspect"], strict: "suspect", def: "note" },
   { key: "cloakingCheck", label: "Check for cloaking", help: "Fetch a page a second time as a person's browser would and compare, so a site cannot show the agent something else.", values: [false, true], strict: true, def: true },
   { key: "fetchStylesheets", label: "Read stylesheets", help: "Fetch a page's stylesheets to find text they hide.", values: [false, true], strict: true, def: true },

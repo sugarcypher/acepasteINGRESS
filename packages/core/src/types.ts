@@ -248,6 +248,7 @@ export type FindingKind =
   // cloaking pass
   | "cloaking.agent_targeted_divergence"
   | "cloaking.agent_only_withheld"
+  | "policy.hidden_request_alarm"
   // code behavior pass
   | "code.download_execute"
   | "code.encoded_execution"
@@ -274,6 +275,11 @@ export interface Finding {
   location?: string;
   /** meaning pass: the match was in text a human would not see */
   inHidden?: boolean;
+  /**
+   * What a faint sign in withheld text would weigh if it counted. It does not refuse the page; where it would have, the
+   * result carries an alarm (IngressResult.alarm), so nothing is dropped in silence.
+   */
+  faint?: { confidence: number; severity: number };
   /** what the engine did about it */
   action: "none" | "neutralized" | "quarantined";
   /** Kith & Revere evidence model, attached by the engine: a finding is a conclusion, never a Fact */
@@ -492,6 +498,11 @@ export interface IngressResult {
   needsApproval?: { receiptDigest: string; rawDigest: string; url: string; why: string };
   /** an approval or override was offered and not honored, with the reason code (never the payload) */
   approvalRefused?: ApprovalRefusal;
+  /**
+   * Text on this page that a person does not see looks like a request to an AI. It was left out of what is delivered, the
+   * page itself was not refused, and whoever runs the agent should know. Never quotes the text.
+   */
+  alarm?: { kinds: FindingKind[]; score: number; message: string };
   /** timing in milliseconds per pass, for the speed budget */
   timings: Partial<Record<PassName | "total", number>>;
   /**
@@ -513,6 +524,11 @@ export interface IngressConfig {
    * "legacy": the in-band `override: true` boolean delivers suspect text as in 0.11.1 (local CLI only; documented).
    */
   overrideMode: "strict" | "legacy";
+  /**
+   * A faint request to an AI in text a person does not see: "alarm" (default) leaves it out, delivers the page and raises
+   * an alarm; "refuse" holds the whole page as suspect, as releases up to 0.18.1 did.
+   */
+  hiddenRequests: "alarm" | "refuse";
   /** HMAC secret that signs approval records. Must not be the receipt signing key. Keep it away from the agent. */
   approvalKey?: string;
   /** ECDSA P-256 public key (PEM) whose private half signs approval records */
@@ -679,4 +695,5 @@ export const DEFAULT_CONFIG: IngressConfig = {
   knownBenign: true,
   layerA: true,
   trackingHostile: false,
+  hiddenRequests: "alarm",
 };
