@@ -2,7 +2,7 @@
 
 What was actually updated, where and when, for each version. Times are Pacific. For where each thing lives and the steps to follow, see [RELEASING.md](RELEASING.md).
 
-Status key: ✅ done · ⏳ pending · — not part of this release
+Status key: ✅ done · ⏳ pending · — not part of this release · ❔ not recorded
 
 ## 0.18.1: pages built to stall the reader (parse5 8.1.1; detection unchanged; ruleset 2026.12.20-1) (2026-12-24)
 
@@ -18,6 +18,144 @@ Status key: ✅ done · ⏳ pending · — not part of this release
 | twl.today | ✅ | twl PR #46 (`536f5af`), merged 2026-12-29; live and checked 2026-12-31 |
 | mcprush | ✅ | Listing shows 0.18.1, dated 25 Dec 2026; page checked 2026-12-31 |
 | GitHub About | — | No change |
+
+## 0.18.0: more hidden text found, more hidden requests read; SEALED-3 results (ruleset 2026.12.20-1) (2026-12-20)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #120, squash-merged 05:19 (`3c76e85`) |
+| Tag and GitHub release | ✅ | `v0.18.0` on `3c76e85`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.18.0, published 05:20. Tarballs and `SHA256SUMS` attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.18.0, published 05:23 to 05:26 by workflow run 50630425984, with provenance |
+| MCP Registry | ✅ | Workflow run 50630767879, success; 0.18.0 listed 05:24 |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.18.0 |
+| `llms.txt` | ❔ | `llms-full.txt` at 0.18.0; the current release line in `llms.txt` still said 0.13.0, corrected 2026-12-31 (#137) |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #39 (`d861467`), merged 05:29 |
+| twl.today | ✅ | twl PR #41 (`4e3a3ee`), merged 05:29 |
+| mcprush | ❔ | Date of this version's listing not recorded |
+
+## 0.17.0: `ingress setup` keeps a working install when something goes wrong (detection unchanged) (ruleset 2026.12.16-1) (2026-12-20)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #119, squash-merged 00:45 (`e348ed1`) |
+| Tag and GitHub release | ✅ | `v0.17.0` on `e348ed1`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.17.0, published 00:46. Tarballs and `SHA256SUMS` attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.17.0, published 00:50 to 00:53 by workflow run 50603611157, with provenance |
+| MCP Registry | ✅ | Workflow run 50603914866, success; 0.17.0 listed 00:50 |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.17.0 |
+| `llms.txt` | ❔ | `llms-full.txt` at 0.17.0; the current release line in `llms.txt` still said 0.13.0, corrected 2026-12-31 (#137) |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #37 (`e5e6733`), merged 00:59 |
+| twl.today | ✅ | twl PR #40 (`052e608`), merged 00:59 |
+| mcprush | ❔ | Date of this version's listing not recorded |
+
+## 0.16.2: the HTTP service explains a bad keys or signing key file (detection unchanged) (ruleset 2026.12.16-1) (2026-12-19)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #116, squash-merged 16:37 (`39b8f7d`) |
+| Tag and GitHub release | — | Not tagged, no GitHub release. 0.17.0 followed about eight hours later |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.16.2, published 16:45 to 16:49 by workflow run 50560647975, with provenance. Dry run first: 50560360550 |
+| MCP Registry | — | Not listed; the registry goes from 0.16.1 to 0.17.0 |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.16.2 |
+| `llms.txt` | ❔ | `llms-full.txt` at 0.16.2; the current release line in `llms.txt` still said 0.13.0, corrected 2026-12-31 (#137) |
+| acepaste.xyz | — | No change; the page went from 0.16.1 to 0.17.0 |
+| twl.today | — | No change; the page went from 0.16.1 to 0.17.0 |
+| mcprush | ❔ | Date of this version's listing not recorded |
+
+## 0.16.1: `ingress setup` upgrades existing entries; npx by full path (detection unchanged) (ruleset 2026.12.16-1) (2026-12-19)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #112, squash-merged 07:18 (`56c8aef`) |
+| Tag and GitHub release | ✅ | `v0.16.1` on `56c8aef`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.16.1, published 07:19. Tarballs and `SHA256SUMS` attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.16.1, published 07:25 to 07:26 by workflow run 50504055400, with provenance |
+| MCP Registry | ✅ | Workflow run 50505007248, success; 0.16.1 listed 07:28 |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.16.1 |
+| `llms.txt` | ❔ | `llms-full.txt` at 0.16.1; the current release line in `llms.txt` still said 0.13.0, corrected 2026-12-31 (#137) |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #33 (`a085001`), merged 07:28; results for 0.16.1 in PR #34 (`05d7440`), 16:25 |
+| twl.today | ✅ | twl PR #38 (`7226fea`), merged 07:28 |
+| mcprush | ❔ | Date of this version's listing not recorded |
+
+## 0.16.0: `ingress setup`, one command to add Ingress to every AI app it finds (detection unchanged) (ruleset 2026.12.16-1) (2026-12-18)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #110, squash-merged 2026-12-18 13:42 (`81fe6cd`) |
+| Tag and GitHub release | ✅ | `v0.16.0` on `81fe6cd`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.16.0, published 2026-12-19 07:00. Tarballs and `SHA256SUMS` attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.16.0, published 2026-12-19 07:04 to 07:07 by workflow run 50502179276, with provenance |
+| MCP Registry | ✅ | Workflow run 50502854461, success; 0.16.0 listed 2026-12-19 07:07, run from `fcb556f` |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.16.0 |
+| `llms.txt` | ❔ | `llms-full.txt` at 0.16.0; the current release line in `llms.txt` still said 0.13.0, corrected 2026-12-31 (#137) |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #31 (`a8fa05f`), merged 2026-12-19 07:08 |
+| twl.today | ✅ | twl PR #37 (`ebe3380`), merged 2026-12-19 07:07 |
+| mcprush | ❔ | Date of this version's listing not recorded |
+
+## 0.15.0: requests hidden in tool output, fewer false refusals on email and how-to pages (ruleset 2026.12.16-1) (2026-12-16)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #108, squash-merged 2026-12-16 23:56 (`c39d4d4`). The first publish run (50005245688) failed; #109 (`83f115a`) made the fake system header check linear on Node 22, and 0.15.0 shipped from that commit |
+| Tag and GitHub release | ✅ | `v0.15.0` on `83f115a`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.15.0, published 2026-12-17 12:26. Tarballs and `SHA256SUMS` attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.15.0, published 2026-12-17 12:30 to 12:34 by workflow run 50149928149, with provenance |
+| MCP Registry | ✅ | Workflow run 50151986055, success; 0.15.0 listed 2026-12-17 12:37 |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.15.0 |
+| `llms.txt` | ❔ | `llms-full.txt` at 0.15.0; the current release line in `llms.txt` still said 0.13.0, corrected 2026-12-31 (#137) |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #28 (`16fe19e`), merged 2026-12-17 12:36 |
+| twl.today | ✅ | twl PR #30 (`b229780`), merged 2026-12-17 12:36 |
+| mcprush | ❔ | Date of this version's listing not recorded |
+
+## 0.14.0: Layer A, sentence windows, published-file fingerprints, `ingress selftest` and `ingress ui` (ruleset 2026.12.13-1) (2026-12-13)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #99, squash-merged 05:42 (`5ea9c03`) |
+| Tag and GitHub release | ✅ | `v0.14.0` on `5ea9c03`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.14.0, published 05:42. Tarballs and `SHA256SUMS` attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.14.0, published 13:10 to 13:13 without provenance, so not by the publish workflow. Its runs that morning were one dry run (49117315133) and two failures (49116948399, 49117677604) |
+| MCP Registry | ✅ | Workflow run 49187729275, success; 0.14.0 listed 16:51, run from `42a7d60` |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.14.0 |
+| `llms.txt` | ❔ | `llms-full.txt` at 0.14.0; the current release line in `llms.txt` still said 0.13.0, corrected 2026-12-31 (#137) |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #26 (`c066e4d`), merged 16:49 |
+| twl.today | — | No change; the page went from 0.13.0 to 0.15.0 |
+| mcprush | ❔ | Date of this version's listing not recorded |
+
+## 0.13.0: receipt chain anchors, two new detectors; `approval-keygen` writes a key file (breaking) (ruleset 2026.12.09-1) (2026-12-09)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #80, squash-merged 12:37 (`7a245b1`) |
+| Tag and GitHub release | ✅ | `v0.13.0` on `7a245b1`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.13.0, published 12:37. The tarballs and `SHA256SUMS` are not attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.13.0, published 12:38 to 12:42, not by the publish workflow (no provenance) |
+| MCP Registry | ✅ | Workflow run 48400857597, success; 0.13.0 listed 12:43 |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.13.0 |
+| `llms.txt` | ✅ | Current release line 0.13.0 (the file was added in #74) |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #23 (`12c3112`), merged 12:42 |
+| twl.today | ✅ | twl PR #25 (`06779d5`), merged 12:43 |
+| mcprush | ❔ | Date of this version's listing not recorded |
+
+## 0.12.2: key file written atomically, step-by-step install docs (detection unchanged) (ruleset 2026.11.28-1) (2026-12-08)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #65, squash-merged 17:41 (`0e8c27a`) |
+| Tag and GitHub release | ✅ | `v0.12.2` on `0e8c27a`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.12.2, published 17:41. The tarballs and `SHA256SUMS` are not attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.12.2, published 17:42 to 17:45, not by the publish workflow (no provenance). npm records commit `f3700b5` |
+| MCP Registry | ✅ | Workflow run 48207401879, success; 0.12.2 listed 17:44. A first run (48206972305) started before npm had the version and failed |
+| GitHub Action default | ❔ | Still 0.12.1 at this release; 0.13.0 moved it on |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #19 (`fa63217`), merged 17:43 |
+| twl.today | ✅ | twl PR #22 (`0bbdd53`), merged 17:42 |
+| mcprush | ❔ | Date of this version's listing not recorded |
+
+## 0.12.1: optional Pro Rules subscription (ruleset 2026.11.28-1) (2026-12-05)
+
+| Place | Status | Detail |
+|---|---|---|
+| Release PR | ✅ | #41, squash-merged 17:34 (`c34c44f`) |
+| Tag and GitHub release | ✅ | `v0.12.1` on `c34c44f`; release https://github.com/sugarcypher/acepasteINGRESS/releases/tag/v0.12.1, published 17:34. The tarballs and `SHA256SUMS` are not attached |
+| npm (3 packages) | ✅ | `@acepaste/ingress`, `-http` and `-mcp` 0.12.1, published 17:36 to 17:40, not by the publish workflow (no provenance) |
+| MCP Registry | ✅ | Workflow run 47594497181, success; 0.12.1 listed 17:43 |
+| GitHub Action default | ✅ | `integrations/github-action/action.yml` default 0.12.1 |
+| acepaste.xyz | ✅ | ACE-ASTE-PRO PR #18 (`707c518`), merged 19:47 |
+| twl.today | ✅ | twl PR #21 (`8703186`), merged 19:48 |
+| mcprush | ❔ | Date of this version's listing not recorded |
 
 ## 0.12.0: security release: out-of-band approvals, policy gate, key and log hardening (detection unchanged; ruleset 2026.11.28-1) (2026-12-05)
 
