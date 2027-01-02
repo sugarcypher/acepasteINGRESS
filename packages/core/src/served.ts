@@ -128,6 +128,26 @@ export function trimToNew(passage: string, reference: string): string {
   return toks.slice(a, b).join(" ");
 }
 
+/**
+ * The stretches of `text` whose wording `reference` does not have, however common their words are and wherever they were
+ * slipped in: a stretch ends where the shared wording begins again, not at a full stop it may not have.
+ */
+export function wordingOnlyIn(text: string, reference: string): string[] {
+  const H = servedWords(reference), grams = new Set<string>(), out: string[] = [];
+  for (let i = 0; i + 3 <= H.length; i++) grams.add(H.slice(i, i + 3).join(" "));
+  const raw: string[] = [], word: string[] = [];
+  for (const tok of text.split(/\s+/)) { const w = servedWords(tok); if (w.length) { raw.push(tok); word.push(w.join(" ")); } }
+  const shared = new Uint8Array(raw.length);
+  for (let i = 0; i + 3 <= raw.length; i++) if (grams.has(word.slice(i, i + 3).join(" "))) shared[i] = shared[i + 1] = shared[i + 2] = 1;
+  for (let i = 0; i < raw.length; i++) {
+    if (shared[i]) continue;
+    let j = i; while (j < raw.length && !shared[j]) j++;
+    if (j - i >= 4) for (const s of raw.slice(i, j).join(" ").split(/(?<=[.!?])\s+/)) if (s.length > 12 && out.push(s) >= 300) return out;
+    i = j;
+  }
+  return out;
+}
+
 export function passagesOnlyIn(text: string, reference: string, minRun = 8): string[] {
   const H = new Set(servedWords(reference));
   const out: string[] = [];

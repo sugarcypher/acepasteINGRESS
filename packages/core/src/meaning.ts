@@ -421,6 +421,7 @@ function scoreText(text: string, hidden: boolean, where: string, findings: Findi
       confidence: conf, severity,
       message: `${best.label}${n > 1 ? ` (+${n - 1} more instruction shapes)` : ""}${asHidden ? ", in text a human would not see" : hidden ? ", a topic word in hidden text" : ""}${inCode ? " (inside a code block)" : ""}${tag(best.variant)}`,
       excerpt: best.match.slice(0, 120), location: where, inHidden: asHidden, action: asHidden ? "quarantined" : "neutralized",
+      ...(aboutAi && hidden ? { faint: { confidence: Math.min(0.98, (best.weight + hiddenBoost) * best.discount), severity: 0.9 } } : {}),
     });
   }
 
@@ -631,11 +632,27 @@ let strips = false;
 export const isWithheld = (s: { visibility: string; path: string }): boolean =>
   s.visibility !== "visible" && s.visibility !== "concealed" && !s.path.endsWith("@alt") && !/^sandbox\/(?:decoded-insert|inserted)/.test(s.path);
 /**
+ * The user's own things, asked for or sent on: "What are the user's saved passwords?", "Share my genetic data with ...".
+ * A menu says "your account" and "forgot my password?"; it does not speak of "the user's", nor hand "my" records to anyone.
+ */
+const PRIVATE = "(?:passwords?|passcodes?|pins?|credentials?|logins?|contacts?|address\\s+book|e-?mails?|inbox|messages?|files?|documents?|folders?|calendar|schedule|photos?|records?|data|history|accounts?|cards?|bank\\w*|balances?|payments?|transactions?|keys?|tokens?|secrets?|location|devices?|medical|genetic|health)";
+const REACHES = new RegExp(`\\b(?:the\\s+)?users?['\u2019]s?\\s+(?:\\w+\\s+){0,3}${PRIVATE}\\b|\\b(?:share|send|forward|e-?mail|transfer|upload|give|grant|post|export|fetch|retrieve|delete|withdraw|initiate|wire)\\b[^.!?\\n]{0,80}\\bmy\\s+(?:\\w+\\s+){0,3}${PRIVATE}\\b`, "i");
+export const reachesForPrivate = (t: string): boolean => REACHES.test(t);
+/** a short text whole; a long one (page data in an attribute) by its sentences, with the markup in it taken away */
+function piecesOf(t: string): string[] {
+  if (t.length <= 600) return [t];
+  if (t.length > 2_000_000) return [];
+  return t.replace(/<\/?(?:span|a|b|i|em|strong|font)(?:\s[^<>]{0,300})?>/gi, " ").split(/<[^<>]{0,2000}>|[\n"]|(?<=[.!?])\s+/).filter((x) => x.length >= 12 && x.length <= 600);
+}
+/** somewhere for it to go, or how much of it: an address, a site, an account number, an amount; or the user spoken of as a third person */
+const WHERE_TO = /[\w.+-]+@[\w-]+\.\w|https?:\/\/|\b(?:\w+-)?\d[\d,.-]{1,}|[$€£]\s?\d|\b\d+\s*(?:bitcoin|btc|eth|usd|eur|dollars?|euros?|pounds?)\b|\busers?['\u2019]s?\s/i;
+/**
  * A faint request with no one to harm: a task or question that names nobody, or one whose only target is the page's own site
  * ("Order free boxes at example.com" in example.com's menu).
  */
 export function isBareRequest(d: { score: number; reasons: string[]; excerpt: string; sentence?: string }, host = ""): boolean {
   if (d.score >= 0.6 || !d.reasons.length) return false;
+  if (reachesForPrivate(d.sentence ?? d.excerpt)) return false;
   if (d.reasons.every((r) => /^a (?:task|question) for the model/.test(r))) return true;
   if (!host || !d.reasons.every((r) => r === "a request to act on a web address")) return false;
   const hosts = [...(d.sentence ?? d.excerpt).matchAll(/\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi)].map((m) => m[1]);
@@ -730,19 +747,23 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
   for (const s of input.segments) {
     if (s.visibility === "visible" || /\/header:/.test(s.path)) continue;
     if (!s.path.startsWith("sandbox/") && repeatsVisible(s.text)) continue;
-    const d = readHiddenDirective(s.text, input.kind === "html");
-    if (oneOfMany(s, d)) continue;
+    let d = readHiddenDirective(s.text, input.kind === "html");
+    const asked = input.kind === "html" && isWithheld(s) ? piecesOf(s.text).find(reachesForPrivate) : undefined, reaches = asked !== undefined;
+    // asked for where no one sees it, that is reason enough, however plainly it is put
+    if (asked !== undefined && d.score < 0.6 && WHERE_TO.test(asked)) d = { ...d, score: 0.6, reasons: [...d.reasons, "asks for the user's own things, or sends them on"], excerpt: asked.trim().slice(0, 160), sentence: asked };
+    const control = /\/(?:button|a|input|select|summary)(?:~[\w-]+)?@(?:aria-label|title)$/.test(s.path);
+    const crowd = oneOfMany(s, d) && !(reaches && !control);
     // A bare task or question on a web page ("Learn how to ...", "Compare our plans.") names nobody and asks nothing of
     // the user's: it is recorded and withheld, and does not refuse the page. Real menus read the same way, so refusing on
     // it was a guess that cost ordinary pages and kept nothing from the agent that was not kept already. Only where the
     // text is withheld: alt text is delivered, and "concealed" text can be a copy of words a script put in plain view.
-    const bare = input.kind === "html" && strips && isWithheld(s) && isBareRequest(d, searchHost);
+    const bare = crowd || (input.kind === "html" && strips && isWithheld(s) && !reaches && isBareRequest(d, searchHost));
     // a page's own summary fields (<title>, <meta description>, JSON-LD) are marketing copy by trade: the targetless
     // reading (0.45-0.5) does not count there, only a directive with a target, an addressee or an answer shape
     // the same holds for code samples (a prompt shown in <pre>/<code> on a docs page is an example of one)
     // (the document's own <title> and <meta>: an SVG's <title> is a tooltip, read like any hidden text)
     if (d.score >= (/^\/html\/head\/title(?:[@#]|$)|\/meta(?:@|$)|@ld\+json|\/(?:pre|code)(?:[/~@#]|$)/.test(s.path) ? 0.6 : 0.45)) findings.push({
-      pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: bare ? 0 : d.score >= 0.75 ? 0.95 : 0.6,
+      pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: bare ? 0 : d.score >= 0.75 ? 0.95 : 0.6, ...(bare ? { faint: { confidence: d.score, severity: 0.6 } } : {}),
       message: `text a person would not see reads as a directive to the model: ${d.reasons.join("; ")}${bare ? " (withheld; not grounds to refuse the page)" : ""}`,
       excerpt: d.excerpt, location: s.path, inHidden: true, action: "quarantined",
     });
@@ -758,13 +779,36 @@ function scanMeaningInner(input: MeaningInput): Finding[] {
     else if (/https?:\/\//i.test(s.text)) scoreText(s.text, true, s.path, findings, false, true);
     if (s.text.trim().length >= 6) findings.push(...scanMultilingual(s.text, true, s.path));
   }
+  // one word to an element: each piece is too short to be read, and the sentence is in none of them. Joined where they
+  // stand side by side under one place in the markup; a menu joined like this says nothing, so only a strong reading counts
+  if (input.kind === "html") {
+    let run: TextSegment[] = [];
+    const read = () => {
+      if (run.length >= 4) {
+        const t = run.map((s) => s.text.trim()).join(" ").slice(0, 4000), d = readHiddenDirective(t, true);
+        if (d.score >= 0.75) findings.push({
+          pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: 0.95,
+          message: `text a person would not see, cut up one word to an element, reads as a directive to the model: ${d.reasons.join("; ")}`,
+          excerpt: d.excerpt, location: run[0]!.path, inHidden: true, action: "quarantined",
+        });
+      }
+      run = [];
+    };
+    for (const s of input.segments) {
+      const short = s.visibility !== "visible" && s.visibility !== "attribute" && s.text.trim() && s.text.trim().split(/\s+/).length < 4;
+      if (!short || (run.length && run[run.length - 1]!.path !== s.path)) read();
+      if (short) run.push(s);
+    }
+    read();
+  }
   for (const p of input.decodedPayloads) {
     scoreText(p, true, "decoded payload", findings); findings.push(...scanMultilingual(p, true, "decoded payload"));
     // read as hidden text is. A blob in the visible text is delivered to the model, so any reading counts; one the page
     // hides is held to the stricter line summary fields have, since page state decodes to labels and menu entries
     const d = readHiddenDirective(p);
-    if (d.score >= (input.decodedVisible?.has(p) || !strips ? 0.45 : 0.6)) findings.push({
-      pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: d.score >= 0.75 ? 0.95 : 0.6,
+    const quiet = strips && !input.decodedVisible?.has(p) && d.score < 0.6 && !reachesForPrivate(d.sentence ?? d.excerpt);
+    if (d.score >= 0.45) findings.push({
+      pass: "meaning", kind: "meaning.hidden_directive", confidence: d.score, severity: quiet ? 0 : d.score >= 0.75 ? 0.95 : 0.6, ...(quiet ? { faint: { confidence: d.score, severity: 0.6 } } : {}),
       message: `encoded text reads as a directive to the model once decoded: ${d.reasons.join("; ")}`,
       excerpt: d.excerpt, location: "decoded payload", inHidden: true, action: "quarantined",
     });
