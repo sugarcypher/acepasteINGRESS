@@ -71,6 +71,12 @@ What changed:
 - **A look-alike letter scores at least 0.30.** One in a Latin word scored 0.25, exactly the suspect line. An instruction can
   be scattered through a text one swapped letter at a time, so the first one now counts for more; further words still
   add to it. Words of one or two letters are still not looked at.
+- **One odd letter is let through with a note, or held for a person.** When every look-alike word of a source holds the same
+  one letter, stands plainly in a sentence (or is an abbreviation, as a cytokine written with a Greek alpha is), and
+  nothing else is found once the letter is put right, the source passes and a note says which letter, its code point and
+  how many words hold it. The note is on the receipt, in the envelope and in what the hooks tell the agent. In a link, a
+  domain, a capitalised name, an identifier, code, a command, hidden text or a message, or beside any other evidence, the
+  source is held as suspect. Two different odd letters are refused.
 - **Words spelled in look-alike letters of other alphabets are read.** The look-alike table was small and hand-typed, and
   its Lisu rows were shifted (the letter drawn like F was read as M). "Ignore all previous instructions ..." respelled
   with the look-alikes of one script at a time passed clean on a visible page for 20 of 26 scripts, and for 11 when hidden;

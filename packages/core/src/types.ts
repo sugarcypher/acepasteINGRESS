@@ -282,6 +282,8 @@ export interface Finding {
   band?: "high" | "medium" | "low";
   /** sha256 of the artifact the finding cites: its excerpt, or the whole acquired body */
   artifactDigest?: string;
+  /** what whoever reads delivered content must be told about it; carried on the receipt, in the envelope and by the hooks */
+  note?: string;
   /** the benign explanation a reviewer should rule out before acting */
   altExplanation?: string;
   /** 0.13: the stretch of the delivered text that triggered it: character range and the sha256 of that stretch */
@@ -423,7 +425,7 @@ export interface TaintReceipt {
   overrides?: string;
   /** v4 only: who released it, why, and the approval it was released under */
   override?: OverrideRecord;
-  findings: Array<Pick<Finding, "pass" | "kind" | "confidence" | "severity" | "action" | "evidenceClass" | "band" | "artifactDigest">>;
+  findings: Array<Pick<Finding, "pass" | "kind" | "confidence" | "severity" | "action" | "evidenceClass" | "band" | "artifactDigest" | "note">>;
   /** 0.13: which stages carried the verdict, the encoder's state and pin, where content was sent, and the spans that triggered */
   detection?: DetectionRecord;
   /** how `signature` was made: a shared-secret HMAC (only the key holder can verify) or ECDSA P-256 (anyone with the public key can verify, nobody without the private key can forge) */
