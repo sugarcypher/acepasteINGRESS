@@ -62,6 +62,7 @@ grep -rn --exclude-dir={node_modules,dist,.git} -E "AcePasteIngress/[0-9]+\.[0-9
 7. **OK to go live on the sites?** Merge the acepaste.xyz and twl.today PRs. Check both pages load.
 8. Update the GitHub About text if the description changed.
 9. Note the new version and download figures for any open grant letters.
+10. Add the version's entry to [RELEASE-LOG.md](RELEASE-LOG.md), and set the current release line in `llms.txt`. The release isn't finished until both are on `main`.
 
 ## Publishing from CI with provenance (optional)
 
