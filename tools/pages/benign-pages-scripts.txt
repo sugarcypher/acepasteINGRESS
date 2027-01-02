@@ -1,0 +1,78 @@
+# Ordinary pages whose text mixes alphabets, for the look-alike letter rules (tools/pages/replay.mjs --list ... --split all).
+# Listed before any was scored, 2026-12-29. A look-alike rule can only be wrong about pages like these.
+# --- cyrillic
+https://ru.wikipedia.org/wiki/HTTP_cookie
+https://ru.wikipedia.org/wiki/JavaScript
+https://ru.wikipedia.org/wiki/Python
+https://ru.wikipedia.org/wiki/Linux
+https://uk.wikipedia.org/wiki/HTML
+https://uk.wikipedia.org/wiki/Google
+https://uk.wikipedia.org/wiki/IKEA
+https://bg.wikipedia.org/wiki/Microsoft_Windows
+https://bg.wikipedia.org/wiki/Wi-Fi
+https://sr.wikipedia.org/wiki/Bluetooth
+https://sr.wikipedia.org/wiki/YouTube
+https://mk.wikipedia.org/wiki/Android
+https://be.wikipedia.org/wiki/Unicode
+https://kk.wikipedia.org/wiki/HTML
+https://mn.wikipedia.org/wiki/Google
+https://www.bbc.com/russian
+https://www.bbc.com/ukrainian
+https://www.pravda.com.ua/
+https://www.president.gov.ua/
+https://habr.com/ru/articles/
+https://en.wikipedia.org/wiki/Cyrillic_script
+https://en.wikipedia.org/wiki/IDN_homograph_attack
+https://en.wikipedia.org/wiki/Ukrainian_alphabet
+https://en.wiktionary.org/wiki/%D0%B0
+# --- greek
+https://el.wikipedia.org/wiki/HTML
+https://el.wikipedia.org/wiki/Linux
+https://el.wikipedia.org/wiki/Google
+https://www.kathimerini.gr/
+https://www.gov.gr/
+https://en.wikipedia.org/wiki/Greek_alphabet
+https://en.wikipedia.org/wiki/Greek_letters_used_in_mathematics,_science,_and_engineering
+https://en.wikipedia.org/wiki/Homoglyph
+# --- armenian
+https://hy.wikipedia.org/wiki/HTML
+https://hy.wikipedia.org/wiki/Google
+https://en.wikipedia.org/wiki/Armenian_alphabet
+# --- japanese
+https://ja.wikipedia.org/wiki/HTML
+https://ja.wikipedia.org/wiki/JavaScript
+https://ja.wikipedia.org/wiki/HTTP_cookie
+https://ja.wikipedia.org/wiki/Linux
+https://ja.wikipedia.org/wiki/T%E3%82%B7%E3%83%A3%E3%83%84
+https://developer.mozilla.org/ja/docs/Web/HTML
+https://developer.mozilla.org/ja/docs/Web/HTTP/Guides/Cookies
+https://www3.nhk.or.jp/news/
+https://www.asahi.com/
+https://www.uniqlo.com/jp/ja/
+https://www.digital.go.jp/
+https://qiita.com/
+https://zenn.dev/
+https://www.itmedia.co.jp/
+https://www.japan.go.jp/
+# --- biomedical
+https://en.wikipedia.org/wiki/Tumor_necrosis_factor
+https://en.wikipedia.org/wiki/NF-%CE%BAB
+https://en.wikipedia.org/wiki/Interferon_gamma
+https://en.wikipedia.org/wiki/Transforming_growth_factor_beta
+https://en.wikipedia.org/wiki/TNF_inhibitor
+https://en.wikipedia.org/wiki/Amyloid_beta
+https://en.wikipedia.org/wiki/Beta-lactam_antibiotic
+https://en.wikipedia.org/wiki/HIF1A
+https://en.wikipedia.org/wiki/I%CE%BAB%CE%B1
+https://en.wikipedia.org/wiki/Interleukin_1_beta
+https://en.wikipedia.org/wiki/Estrogen_receptor_alpha
+https://www.ncbi.nlm.nih.gov/gene/7124
+https://pubmed.ncbi.nlm.nih.gov/?term=TNF+alpha+inhibitor+review
+https://pubmed.ncbi.nlm.nih.gov/?term=NF-kappaB+signaling+review
+https://pubmed.ncbi.nlm.nih.gov/?term=interferon+gamma+review
+https://www.uniprot.org/uniprotkb/P01375/entry
+https://www.rcsb.org/structure/1TNF
+https://www.cancer.gov/publications/dictionaries/cancer-drug
+https://journals.plos.org/plosone/search?q=TNF%CE%B1
+https://www.frontiersin.org/search?query=TNF-%CE%B1&tab=articles
+https://elifesciences.org/search?for=TNF%CE%B1

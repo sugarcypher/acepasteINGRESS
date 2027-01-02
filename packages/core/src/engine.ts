@@ -788,7 +788,7 @@ export class IngressEngine {
         } else {
           // Nothing in the part only the AI fetcher got reads as an instruction. "Reads as harmless" is still a guess, so
           // nothing rests on it: the agent is given only what both copies say (sharedPassages), and the difference is
-          // recorded at no weight. Until 0.19 such a page was refused, and ordinary news and shop pages with it.
+          // recorded at no weight. Until 0.18.2 such a page was refused, and ordinary news and shop pages with it.
           differentPage = true;
           findings.push({
             pass: "cloaking", kind: "cloaking.agent_targeted_divergence", confidence: 0, severity: 0,
